@@ -1,0 +1,44 @@
+# server
+server:
+  port: 9527
+  servlet:
+    context-path: /api # 编码路径
+spring:
+  application:
+    name: aiZhiKuResource-backend
+  # 配置数据库
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://localhost:3306/ai_zhiku?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai
+    username: root
+    password: yzh521
+
+# 配置MyBatis-Plus
+mybatis-plus:
+  configuration:
+    # 输出SQL日志，仅在开发环境使用
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+    map-underscore-to-camel-case: false # 关闭下划线转驼峰
+  global-config:
+    db-config:
+      # 逻辑删除
+      logic-delete-field: isDelete # 逻辑删除字段
+      logic-delete-value: 1 # 逻辑删除值
+      logic-not-delete-value: 0 # 逻辑未删除值
+
+# knife4j的增强配置，不需要增强可以不配
+knife4j:
+  enable: true
+  openapi:
+    title: 接口测试文档
+    version: v1.0
+    group:
+      default:
+        group-name: 默认分组
+        api-rule: package
+        api-rule-resources:
+          - com.yzh.aizhikuresourcebackend.controller
+  basic:
+    enable: false
+    username: test
+    password: 123456
