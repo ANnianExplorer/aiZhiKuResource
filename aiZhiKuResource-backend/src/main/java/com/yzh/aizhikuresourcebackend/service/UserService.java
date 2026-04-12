@@ -1,10 +1,15 @@
 package com.yzh.aizhikuresourcebackend.service;
 
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.yzh.aizhikuresourcebackend.domain.dto.user.UserQueryRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.user.UserRegisterRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.yzh.aizhikuresourcebackend.domain.vo.user.UserLoginVO;
+import com.yzh.aizhikuresourcebackend.domain.vo.user.UserVO;
 import jakarta.servlet.http.HttpServletRequest;
+
+import java.util.List;
 
 /**
 * @author yzh
@@ -45,6 +50,9 @@ public interface UserService extends IService<User> {
      */
     Boolean userLogout(HttpServletRequest request);
 
+
+
+
     /**
      * 将User对象转换为UserLoginVO对象
      * @param user User对象
@@ -53,7 +61,23 @@ public interface UserService extends IService<User> {
     UserLoginVO getUserLoginVO(User user);
 
     /**
+     * 将User对象转换为UserVO对象
+     * @param user User对象
+     * @return UserVO对象
+     */
+    UserVO getUserVO(User user);
+
+    /**
+     * 将User列表转换为UserVO列表
+     * @param userList User列表
+     * @return UserVO列表
+     */
+    List<UserVO> getUserVOList(List<User> userList);
+
+    /**
      * 获取加密后的密码
      */
     String getEncryptPassword(String password);
+
+    QueryWrapper<User> getQueryWrapper(UserQueryRequest userQueryRequest);
 }
