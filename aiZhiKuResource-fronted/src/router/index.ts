@@ -3,6 +3,8 @@ import UserLoginPage from '@/pages/user/UserLoginPage.vue'
 import UserRegisterPage from '@/pages/user/UserRegisterPage.vue'
 import UserManagePage from '@/pages/admin/UserManagePage.vue'
 import HomePage from '@/pages/HomePage.vue'
+import ACCESS_ENUM from '@/access/accessEnum'
+import NoAuth from '@/views/NoAuth.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -42,8 +44,13 @@ const router = createRouter({
       name: '用户管理',
       component: UserManagePage,
       meta: {
-
+        access: ACCESS_ENUM.ADMIN,
       },
+    },
+    {
+      path: '/noAuth',
+      name: '无权限',
+      component: NoAuth,
     },
   ],
 })

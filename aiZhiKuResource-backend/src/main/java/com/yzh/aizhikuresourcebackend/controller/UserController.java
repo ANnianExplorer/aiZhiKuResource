@@ -4,13 +4,16 @@ import com.yzh.aizhikuresourcebackend.common.BaseResponse;
 import com.yzh.aizhikuresourcebackend.common.ResultUtils;
 import com.yzh.aizhikuresourcebackend.domain.dto.user.UserLoginRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.user.UserRegisterRequest;
+import com.yzh.aizhikuresourcebackend.domain.dto.user.UserUpdateRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.vo.user.UserLoginVO;
+import com.yzh.aizhikuresourcebackend.domain.vo.user.UserVO;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.service.UserService;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.BeanUtils;
 import org.springframework.web.bind.annotation.*;
 
 /**
@@ -66,5 +69,24 @@ public class UserController {
      @PostMapping("/logout")
      public BaseResponse<Boolean> userLogout(HttpServletRequest request) {
          return ResultUtils.success(userService.userLogout(request));
+     }
+
+     /**
+     * 更新用户信息接口
+     */
+     @PostMapping("/update")
+     public BaseResponse<User> updateByUser(@RequestBody UserUpdateRequest updateRequest, HttpServletRequest request) {
+         ThrowUtils.throwIf(updateRequest == null, ErrorCode.PARAMS_ERROR);
+         // 1. 要先判断当前用户是否登录
+         User user = userService.getCurrentUser(request);
+         ThrowUtils.throwIf(user == null, ErrorCode.NOT_LOGIN_ERROR);
+         // 2. 登录用户可以编辑自己的信息
+         // 但必须是自己才能编辑自己的信息
+         ThrowUtils.throwIf(!user.getId().equals(updateRequest.getId()), ErrorCode.OPERATION_ERROR, "只能编辑自己的信息");
+         BeanUtils.copyProperties(updateRequest, user);
+         boolean update = userService.updateById(user);
+         ThrowUtils.throwIf(!update, ErrorCode.OPERATION_ERROR, "更新失败");
+
+         return ResultUtils.success(user);
      }
 }

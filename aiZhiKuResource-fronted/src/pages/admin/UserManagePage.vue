@@ -13,7 +13,19 @@
     </a-form>
     <a-table :columns="column" :dataSource="dataList" :pagination="pagination" @change="doTableChange">
       <template #bodyCell="{ column, record }">
-        <template v-if="column.dataIndex === 'userAvatar'">
+        <template v-if="['userAccount', 'userName', 'userProfile'].includes(column.dataIndex)">
+          <div>
+            <a-input
+              v-if="editableData[record.id]"
+              v-model:value="editableData[record.id][column.dataIndex]"
+              style="margin: -5px 0"
+            />
+            <template v-else>
+              {{ record[column.dataIndex] }}
+            </template>
+          </div>
+        </template>
+        <template v-else-if="column.dataIndex === 'userAvatar'">
           <a-image :src="record.userAvatar" :width="120" />
         </template>
         <template v-else-if="column.dataIndex === 'userRole'">
@@ -31,18 +43,65 @@
           {{ dayjs(record.updateTime).format('YYYY-MM-DD HH:mm:ss') }}
         </template>
         <template v-else-if="column.key === 'action'">
-          <a-button danger @click="doDelete(record.id)">删除</a-button>
+          <a-space>
+            <div class="editable-row-operations">
+              <span v-if="editableData[record.id]">
+                <a-typography-link @click="save(record.id)">保存</a-typography-link>
+                <a-divider type="vertical" />
+                <a-popconfirm title="确定取消吗?" @confirm="cancel(record.id)">
+                  <a>取消</a>
+                </a-popconfirm>
+              </span>
+              <span v-else>
+                <a @click="edit(record.id)">行内编辑</a>
+              </span>
+            </div>
+            <a-button type="primary" size="small" @click="showModal(record)">查看</a-button>
+            <a-button danger size="small" @click="doDelete(record.id)">删除</a-button>
+          </a-space>
         </template>
       </template>
     </a-table>
+
+    <!-- 用户信息弹窗 -->
+    <a-modal
+      v-model:open="isModalVisible"
+      title="用户信息"
+      @ok="handleModalUpdate"
+      @cancel="handleModalCancel"
+      ok-text="更新"
+      cancel-text="取消"
+    >
+      <a-form :model="currentUser" :label-col="{ span: 4 }" :wrapper-col="{ span: 20 }">
+        <a-form-item label="账号">
+          <a-input v-model:value="currentUser.userAccount" disabled />
+        </a-form-item>
+        <a-form-item label="用户名">
+          <a-input v-model:value="currentUser.userName" />
+        </a-form-item>
+        <a-form-item label="头像">
+          <a-input v-model:value="currentUser.userAvatar" />
+        </a-form-item>
+        <a-form-item label="简介">
+          <a-textarea v-model:value="currentUser.userProfile" />
+        </a-form-item>
+        <a-form-item label="角色">
+          <a-select v-model:value="currentUser.userRole">
+            <a-select-option value="user">普通用户</a-select-option>
+            <a-select-option value="admin">管理员</a-select-option>
+          </a-select>
+        </a-form-item>
+      </a-form>
+    </a-modal>
   </div>
 </template>
 
 <script setup lang="ts">
-import { deleteUser, listUserVoByPage } from '@/api/adminUserController'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { deleteUser, listUserVoByPage, updateUser } from '@/api/adminUserController'
+import { computed, onMounted, reactive, ref, type UnwrapRef } from 'vue'
 import { message } from 'ant-design-vue'
 import dayjs from 'dayjs'
+import { cloneDeep } from 'lodash-es'
 
 const column = [
   {
@@ -131,6 +190,55 @@ const doTableChange = (page: any) => {
   searchParams.pageSize = page.pageSize
   fetchData()
 }
+
+const editableData: UnwrapRef<Record<string, any>> = reactive({});
+
+// 编辑数据
+const edit = (id: string) => {
+  editableData[id] = cloneDeep(dataList.value.find((item: any) => id === item.id));
+};
+
+const save = async (id: string) => {
+  const updatedUser = { ...editableData[id] };
+  Object.assign(dataList.value.find((item: any) => id === item.id), updatedUser);
+  delete editableData[id];
+  // 调用后端更新API
+  const res = await updateUser(updatedUser);
+  if (res.data.code === 0) {
+    message.success('更新成功');
+    fetchData();
+  } else {
+    message.error('更新失败');
+  }
+};
+
+const cancel = (id: string) => {
+  delete editableData[id];
+};
+
+// 弹窗状态和当前用户信息
+const isModalVisible = ref(false);
+const currentUser = ref<any>({});
+
+const showModal = (record: any) => {
+  currentUser.value = cloneDeep(record);
+  isModalVisible.value = true;
+};
+
+const handleModalUpdate = async () => {
+  const res = await updateUser(currentUser.value);
+  if (res.data.code === 0) {
+    message.success('更新成功');
+    isModalVisible.value = false;
+    fetchData();
+  } else {
+    message.error('更新失败，' + res.data.message);
+  }
+};
+
+const handleModalCancel = () => {
+  isModalVisible.value = false;
+};
 
 // 删除数据
 const doDelete = async (id: string) => {

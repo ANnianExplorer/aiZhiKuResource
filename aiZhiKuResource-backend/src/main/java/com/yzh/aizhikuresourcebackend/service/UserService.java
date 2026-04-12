@@ -50,9 +50,6 @@ public interface UserService extends IService<User> {
      */
     Boolean userLogout(HttpServletRequest request);
 
-
-
-
     /**
      * 将User对象转换为UserLoginVO对象
      * @param user User对象

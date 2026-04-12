@@ -6,11 +6,12 @@
 
 <script setup lang="ts">
 import BasicLayout from "@/layouts/BasicLayout.vue"
-import { useLoginUserStore } from '@/stores/useLoginUserStore'
-
-// 编写远程获取数据代码，获取用户信息，适合作为全局状态的数据：已登录用户信息（每个页面几乎都要用）
-const loginUserStore = useLoginUserStore()
-loginUserStore.fetchLoginUser()
+// todo 已经改为在 access/index.ts 中处理，全局校验
+// import { useLoginUserStore } from '@/stores/useLoginUserStore'
+//
+// // 编写远程获取数据代码，获取用户信息，适合作为全局状态的数据：已登录用户信息（每个页面几乎都要用）
+// const loginUserStore = useLoginUserStore()
+// loginUserStore.fetchLoginUser()
 
 </script>
 
