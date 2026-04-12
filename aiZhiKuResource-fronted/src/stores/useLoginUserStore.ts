@@ -1,14 +1,14 @@
 import { defineStore } from "pinia";
 import { ref } from "vue";
-import { getLoginUserUsingGet } from '@/api/userController'
+import { getCurrentUser } from '@/api/userController'
 
 export const useLoginUserStore = defineStore("loginUser", () => {
-  const loginUser = ref<any>({
+  const loginUser = ref<API.UserLoginVO>({
     userName: "未登录",
   });
 
   async function fetchLoginUser() {
-    const res = await getLoginUserUsingGet();
+    const res = await getCurrentUser();
     if (res.data.code === 0 && res.data.data) {
       loginUser.value = res.data.data;
     }
