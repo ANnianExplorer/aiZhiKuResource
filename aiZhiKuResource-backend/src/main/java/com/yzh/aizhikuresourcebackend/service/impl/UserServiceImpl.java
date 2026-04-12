@@ -1,13 +1,17 @@
 package com.yzh.aizhikuresourcebackend.service.impl;
 
+import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjUtil;
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.yzh.aizhikuresourcebackend.constant.UserConstant;
+import com.yzh.aizhikuresourcebackend.domain.dto.user.UserQueryRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.user.UserRegisterRequest;
 import com.yzh.aizhikuresourcebackend.domain.enums.UserEnums;
 import com.yzh.aizhikuresourcebackend.domain.vo.user.UserLoginVO;
+import com.yzh.aizhikuresourcebackend.domain.vo.user.UserVO;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
@@ -19,6 +23,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.util.DigestUtils;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
 * @author yzh
@@ -149,6 +156,34 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     }
 
     /**
+     * 将User对象转换为UserVO对象
+     * @param user User对象
+     * @return UserVO对象
+     */
+    @Override
+    public UserVO getUserVO(User user) {
+        UserVO userVO = new UserVO();
+        BeanUtils.copyProperties(user, userVO);
+        return userVO;
+    }
+
+    /**
+     * 将User对象列表转换为UserVO对象列表
+     * @param userList User对象列表
+     * @return UserVO对象列表
+     */
+    @Override
+    public List<UserVO> getUserVOList(List<User> userList) {
+        if (CollUtil.isEmpty(userList)) {
+            return new ArrayList<>();
+        }
+        return userList.stream()
+                // 使用的是stream流，将User对象转换为UserVO对象，lambda表达式中调用了getUserVO方法，
+                // 将User对象转换为UserVO对象，最后将转换后的UserVO对象收集到一个List中返回。
+                .map(this::getUserVO).toList();
+    }
+
+    /**
      * 获取加密后的密码
      */
     @Override
@@ -157,6 +192,33 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         // 可以加盐，也可以使用更安全的加密算法，这里为了简单起见，直接使用MD5加密
         String slat = "yzh"; // 盐值，应该放在配置文件中，不能硬编码在代码中
         return DigestUtils.md5DigestAsHex((slat + password).getBytes());
+    }
+
+    /**
+     * 根据用户查询请求构建查询条件
+     * @param userQueryRequest 用户查询请求
+     * @return 查询条件
+     */
+    @Override
+    public QueryWrapper<User> getQueryWrapper(UserQueryRequest userQueryRequest) {
+        if (userQueryRequest == null) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "请求参数为空");
+        }
+        Long id = userQueryRequest.getId();
+        String userAccount = userQueryRequest.getUserAccount();
+        String userName = userQueryRequest.getUserName();
+        String userProfile = userQueryRequest.getUserProfile();
+        String userRole = userQueryRequest.getUserRole();
+        String sortField = userQueryRequest.getSortField();
+        String sortOrder = userQueryRequest.getSortOrder();
+        QueryWrapper<User> queryWrapper = new QueryWrapper<>();
+        queryWrapper.eq(ObjUtil.isNotNull(id), "id", id);
+        queryWrapper.eq(StrUtil.isNotBlank(userRole), "userRole", userRole);
+        queryWrapper.like(StrUtil.isNotBlank(userAccount), "userAccount", userAccount);
+        queryWrapper.like(StrUtil.isNotBlank(userName), "userName", userName);
+        queryWrapper.like(StrUtil.isNotBlank(userProfile), "userProfile", userProfile);
+        queryWrapper.orderBy(StrUtil.isNotEmpty(sortField), sortOrder.equals("ascend"), sortField);
+        return queryWrapper;
     }
 }
 
