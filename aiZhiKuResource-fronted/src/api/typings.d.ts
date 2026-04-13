@@ -111,6 +111,23 @@ declare namespace API {
     updateTime?: string
   }
 
+  type UserOnlyUpdateRequest = {
+    id?: number
+    userName?: string
+    userAvatar?: string
+    userProfile?: string
+    editTime?: string
+    createTime?: string
+    updateTime?: string
+  }
+
+  type UserPasswordEditRequest = {
+    id?: number
+    oldPassword?: string
+    newPassword?: string
+    checkPassword?: string
+  }
+
   type UserQueryRequest = {
     current?: number
     pageSize?: number
@@ -135,6 +152,11 @@ declare namespace API {
     userAvatar?: string
     userProfile?: string
     userRole?: string
+  }
+
+  type UserUpdateWrapperRequest = {
+    updateRequest?: UserOnlyUpdateRequest
+    editRequest?: UserPasswordEditRequest
   }
 
   type UserVO = {

@@ -54,16 +54,38 @@
     ok-text="确认"
     cancel-text="取消"
   >
+    <div v-if="loginUserStore.loginUser.createTime" style="margin-bottom: 16px; text-align: center; color: gray;">
+      <span style="font-size: 16px;">
+        加入于 {{ new Date(loginUserStore.loginUser.createTime).toLocaleDateString() }}，
+        您已陪伴我们走过 <span style="color: orangered; font-weight: bold; font-size: 18px;">{{ joinDays }}</span> 天 🎉
+      </span>
+      <br/>
+      <small v-if="loginUserStore.loginUser.updateTime">上次更新时间：{{ new Date(loginUserStore.loginUser.updateTime).toLocaleString() }}</small>
+    </div>
+
     <a-form :model="updateUserForm" :label-col="{ span: 4 }" :wrapper-col="{ span: 20 }">
       <a-form-item label="用户名">
         <a-input v-model:value="updateUserForm.userName" placeholder="请输入用户名" />
       </a-form-item>
       <a-form-item label="头像">
+        <a-avatar :src="updateUserForm.userAvatar" :size="64" style="margin-bottom: 8px; display: block;" />
         <!-- TODO: 暂时不更新头像，等文件上传功能完成后在此增加文件上传组件 -->
         <a-input v-model:value="updateUserForm.userAvatar" disabled placeholder="暂时不支持更新头像" />
       </a-form-item>
       <a-form-item label="简介">
         <a-textarea v-model:value="updateUserForm.userProfile" placeholder="请输入简介" />
+      </a-form-item>
+
+      <a-divider style="margin: 12px 0;">修改密码（不修改请留空）</a-divider>
+
+      <a-form-item label="旧密码" :required="isPasswordEditing">
+        <a-input-password v-model:value="updateUserForm.oldPassword" placeholder="请输入旧密码" />
+      </a-form-item>
+      <a-form-item label="新密码" :required="isPasswordEditing">
+        <a-input-password v-model:value="updateUserForm.newPassword" placeholder="如果修改密码，请输入新密码" />
+      </a-form-item>
+      <a-form-item label="确认密码" :required="isPasswordEditing">
+        <a-input-password v-model:value="updateUserForm.checkPassword" placeholder="如果修改密码，请输入确认密码" />
       </a-form-item>
     </a-form>
   </a-modal>
@@ -72,7 +94,8 @@
 <script lang="ts" setup>
 import { computed, h, ref } from 'vue'
 import { HomeOutlined, LogoutOutlined, EditOutlined } from '@ant-design/icons-vue'
-import { MenuProps, message } from 'ant-design-vue'
+import { message } from 'ant-design-vue'
+import type { MenuProps } from 'ant-design-vue'
 import { useRouter } from 'vue-router'
 import { useLoginUserStore } from '@/stores/useLoginUserStore'
 import { userLogout, updateByUser } from '@/api/userController'
@@ -135,13 +158,67 @@ const handleUpdateModalCancel = () => {
   isUpdateModalVisible.value = false
 }
 
+const joinDays = computed(() => {
+  const createTime = loginUserStore.loginUser.createTime;
+  if (!createTime) return 0;
+  const start = new Date(createTime).getTime();
+  const now = new Date().getTime();
+  return Math.floor((now - start) / (1000 * 60 * 60 * 24));
+});
+
+const isPasswordEditing = computed(() => {
+  return !!(updateUserForm.value.oldPassword || updateUserForm.value.newPassword || updateUserForm.value.checkPassword);
+});
+
 const handleUpdateUserInfo = async () => {
-  const res = await updateByUser(updateUserForm.value)
+  const { id, userName, userAvatar, userProfile, oldPassword, newPassword, checkPassword } = updateUserForm.value;
+
+  if (isPasswordEditing.value) {
+    if (!oldPassword || !newPassword || !checkPassword) {
+      message.error('修改密码时，旧密码、新密码和确认密码均不能为空');
+      return;
+    }
+    if (newPassword !== checkPassword) {
+      message.error('两次输入的新密码不一致');
+      return;
+    }
+  }
+
+  const updateBody: any = {
+    updateRequest: {
+      id,
+      userName,
+      userAvatar,
+      userProfile,
+    },
+  };
+
+  if (isPasswordEditing.value) {
+    updateBody.editRequest = {
+      id,
+      oldPassword,
+      newPassword,
+      checkPassword,
+    };
+  }
+
+  const res = await updateByUser(updateBody)
   if (res.data.code === 0) {
     message.success('修改成功')
     isUpdateModalVisible.value = false
-    // 刷新全局状态中的当前登录用户信息
-    loginUserStore.fetchLoginUser()
+
+    // 如果修改了密码，则退出登录并重定向到登录页
+    if (isPasswordEditing.value) {
+      await userLogout();
+      loginUserStore.setLoginUser({
+        userName: '未登录',
+      });
+      message.info('密码已修改，请重新登录');
+      await router.push('/user/login');
+    } else {
+      // 刷新全局状态中的当前登录用户信息
+      loginUserStore.fetchLoginUser()
+    }
   } else {
     message.error('修改失败，' + res.data.message)
   }
@@ -149,7 +226,7 @@ const handleUpdateUserInfo = async () => {
 
 // 路由跳转时间（菜单）
 const router = useRouter()
-const doMenuClick = ({ key }) => {
+const doMenuClick = ({ key }: { key: string }) => {
   router.push({
     path: key,
   })
@@ -165,7 +242,7 @@ router.afterEach((to) => {
 const filterMenus = (menus = [] as MenuProps['items']) => {
   return menus?.filter((menu) => {
     // 管理员才能看到 /admin 开头的菜单
-    if (menu?.key?.startsWith('/admin')) {
+    if (menu?.key?.toString().startsWith('/admin')) {
       const loginUser = loginUserStore.loginUser
       if (!loginUser || loginUser.userRole !== 'admin') {
         return false

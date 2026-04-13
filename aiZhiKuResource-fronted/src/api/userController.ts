@@ -46,7 +46,10 @@ export async function userRegister(
 }
 
 /** 此处后端没有提供注释 POST /user/update */
-export async function updateByUser(body: API.UserUpdateRequest, options?: { [key: string]: any }) {
+export async function updateByUser(
+  body: API.UserUpdateWrapperRequest,
+  options?: { [key: string]: any }
+) {
   return request<API.BaseResponseUser>('/user/update', {
     method: 'POST',
     headers: {

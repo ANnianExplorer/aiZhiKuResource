@@ -2,9 +2,8 @@ package com.yzh.aizhikuresourcebackend.controller;
 
 import com.yzh.aizhikuresourcebackend.common.BaseResponse;
 import com.yzh.aizhikuresourcebackend.common.ResultUtils;
-import com.yzh.aizhikuresourcebackend.domain.dto.user.UserLoginRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.user.UserRegisterRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.user.UserUpdateRequest;
+import com.yzh.aizhikuresourcebackend.domain.dto.user.*;
+import com.yzh.aizhikuresourcebackend.domain.dto.user.userUpdate.UserUpdateWrapperRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.vo.user.UserLoginVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.user.UserVO;
@@ -75,7 +74,9 @@ public class UserController {
      * 更新用户信息接口
      */
      @PostMapping("/update")
-     public BaseResponse<User> updateByUser(@RequestBody UserUpdateRequest updateRequest, HttpServletRequest request) {
+     public BaseResponse<User> updateByUser(@RequestBody UserUpdateWrapperRequest wRequest, HttpServletRequest request) {
+         UserPasswordEditRequest editRequest = wRequest.getEditRequest();
+         UserOnlyUpdateRequest updateRequest = wRequest.getUpdateRequest();
          ThrowUtils.throwIf(updateRequest == null, ErrorCode.PARAMS_ERROR);
          // 1. 要先判断当前用户是否登录
          User user = userService.getCurrentUser(request);
@@ -84,6 +85,14 @@ public class UserController {
          // 但必须是自己才能编辑自己的信息
          ThrowUtils.throwIf(!user.getId().equals(updateRequest.getId()), ErrorCode.OPERATION_ERROR, "只能编辑自己的信息");
          BeanUtils.copyProperties(updateRequest, user);
+         // 3. 修改密码
+         if (editRequest != null) {
+             ThrowUtils.throwIf(editRequest.getOldPassword() == null || editRequest.getNewPassword() == null, ErrorCode.PARAMS_ERROR, "密码不能为空");
+             ThrowUtils.throwIf(!user.getUserPassword().equals(userService.getEncryptPassword(editRequest.getOldPassword())), ErrorCode.PARAMS_ERROR, "旧密码错误");
+             ThrowUtils.throwIf(!editRequest.getNewPassword().equals(editRequest.getCheckPassword()), ErrorCode.PARAMS_ERROR, "新密码与确认密码不相同");
+             user.setUserPassword(userService.getEncryptPassword(editRequest.getNewPassword()));
+         }
+
          boolean update = userService.updateById(user);
          ThrowUtils.throwIf(!update, ErrorCode.OPERATION_ERROR, "更新失败");
 
