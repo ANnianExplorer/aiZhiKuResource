@@ -1,7 +1,5 @@
 package com.yzh.aizhikuresourcebackend.domain.dto.user.userUpdate;
 
-import com.yzh.aizhikuresourcebackend.domain.dto.user.UserOnlyUpdateRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.user.UserPasswordEditRequest;
 import lombok.Data;
 
 /**

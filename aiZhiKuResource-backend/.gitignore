@@ -31,3 +31,6 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### c ###
+application-local.yml

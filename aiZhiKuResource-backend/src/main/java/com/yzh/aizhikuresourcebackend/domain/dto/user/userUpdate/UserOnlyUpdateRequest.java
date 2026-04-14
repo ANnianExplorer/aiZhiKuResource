@@ -1,4 +1,4 @@
-package com.yzh.aizhikuresourcebackend.domain.dto.user;
+package com.yzh.aizhikuresourcebackend.domain.dto.user.userUpdate;
 
 import lombok.Data;
 

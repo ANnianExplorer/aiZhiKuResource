@@ -1,9 +1,8 @@
-package com.yzh.aizhikuresourcebackend.domain.dto.user;
+package com.yzh.aizhikuresourcebackend.domain.dto.user.userUpdate;
 
 import lombok.Data;
 
 import java.io.Serializable;
-import java.util.Date;
 
 @Data
 public class UserPasswordEditRequest implements Serializable {

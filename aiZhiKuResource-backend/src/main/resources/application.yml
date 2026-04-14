@@ -4,6 +4,8 @@ server:
   servlet:
     context-path: /api # 编码路径
 spring:
+  profiles:
+    active: local # 激活开发环境配置
   application:
     name: aiZhiKuResource-backend
   # 配置数据库
