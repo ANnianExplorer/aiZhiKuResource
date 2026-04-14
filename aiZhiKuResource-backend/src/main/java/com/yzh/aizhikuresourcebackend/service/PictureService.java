@@ -1,10 +1,14 @@
 package com.yzh.aizhikuresourcebackend.service;
 
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.yzh.aizhikuresourcebackend.domain.dto.picture.PictureQueryRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.PictureUploadRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.vo.picture.PictureVO;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
@@ -24,4 +28,35 @@ public interface PictureService extends IService<Picture> {
     PictureVO uploadPicture(MultipartFile multipartFile,
                             PictureUploadRequest pictureUploadRequest,
                             User loginUser);
+
+    /**
+     * 获取图片列表封装的方法，可以为原有的图片关联创建用户的信息
+     * @param picturePage 图片分页信息
+     * @param request 请求
+     * @return 图片列表
+     */
+    Page<PictureVO> getPictureVOPage(Page<Picture> picturePage, HttpServletRequest request);
+
+    /**
+     * 校验图片信息
+     *
+     * @param picture 图片信息
+     */
+    void validPicture(Picture picture);
+
+    /**
+     * 根据查询条件构建查询条件
+     *
+     * @param pictureQueryRequest 查询条件
+     * @return 查询条件
+     */
+    QueryWrapper<Picture> getQueryWrapper(PictureQueryRequest pictureQueryRequest);
+
+    /**
+     * 获取图片封装的方法，可以为原有的图片关联创建用户的信息
+     * @param picture 图片
+     * @param request 请求
+     * @return 图片信息
+     */
+    PictureVO getPictureVO(Picture picture, HttpServletRequest request);
 }

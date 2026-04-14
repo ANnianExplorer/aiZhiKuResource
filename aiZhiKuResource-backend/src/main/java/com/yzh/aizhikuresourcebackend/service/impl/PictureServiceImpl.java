@@ -1,11 +1,19 @@
 package com.yzh.aizhikuresourcebackend.service.impl;
 
+import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.util.ObjUtil;
+import cn.hutool.core.util.ObjectUtil;
+import cn.hutool.core.util.StrUtil;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.yzh.aizhikuresourcebackend.domain.dto.parsing.UploadPictureResultParsing;
+import com.yzh.aizhikuresourcebackend.domain.dto.picture.PictureQueryRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.PictureUploadRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.vo.picture.PictureVO;
+import com.yzh.aizhikuresourcebackend.domain.vo.user.UserVO;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.manager.FileManager;
@@ -13,10 +21,15 @@ import com.yzh.aizhikuresourcebackend.service.PictureService;
 import com.yzh.aizhikuresourcebackend.mapper.PictureMapper;
 import com.yzh.aizhikuresourcebackend.service.UserService;
 import jakarta.annotation.Resource;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.Date;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
 * @author yzh
@@ -67,8 +80,6 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
 
         return PictureVO.objToVo(picture);
     }
-
-
     /**
      * 获取图片信息
      * @param loginUser 当前登录用户
@@ -97,6 +108,169 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
             picture.setEditTime(new Date());
         }
         return picture;
+    }
+
+    /**
+     * 获取图片封装的方法，可以为原有的图片关联创建用户的信息
+     * @param picture 图片
+     * @param request 请求
+     * @return 图片信息
+     */
+    @Override
+    public PictureVO getPictureVO(Picture picture, HttpServletRequest request) {
+        // 获取当前用户信息
+        PictureVO pictureVO = PictureVO.objToVo(picture);
+        Long userId = picture.getUserId();
+        if (userId != null && userId > 0) {
+            // 将User转为UserVO
+            UserVO userVO = userService.getUserVO(userService.getById(userId));
+            // 封装图片信息
+            pictureVO.setUser(userVO);
+        }
+        return pictureVO;
+    }
+    /**
+     * // 在做分页查询图片时，会关联到用户的信息，如果不做优化的话，每个图片都会调用getPictureVO
+     * 也就是说，每个图片的查询都会去查一次用户表，如果图片很多的话，就会有很多的查询用户表的请求，性能就会很差。
+     * ===小优化===
+     * 不是针对每条数据都查询一次用户，
+     * 而是先获取到要查询的用户 id 列表，只发送一次查询用户表的请求，
+     * 再将查到的值设置到图片对象中
+     */
+    /**
+     * 获取图片列表封装的方法，可以为原有的图片关联创建用户的信息
+     * @param picturePage 图片分页信息
+     * @param request 请求
+     * @return 图片列表
+     */
+    @Override
+    public Page<PictureVO> getPictureVOPage(Page<Picture> picturePage, HttpServletRequest request) {
+        // 定义返回值
+        Page<PictureVO> pictureVOPage = new Page<>(picturePage.getCurrent(), picturePage.getSize(), picturePage.getTotal());
+        // 获取列表信息
+        List<Picture> pictureList = picturePage.getRecords();// 获取当前页的数据
+        // 如果列表为空，直接返回
+        if (CollUtil.isEmpty(pictureList)) {
+            return pictureVOPage;
+        }
+        // 图片列表pictureList不为空
+        List<PictureVO> pictureVOList = pictureList
+                .stream()
+                .map(PictureVO::objToVo)
+                .toList(); // stream 流 + lambda表达式
+
+        // 优化
+        // 先获取userId集合（去重）
+        Set<Long> userIdSet = pictureList.stream()
+                .map(Picture::getUserId)
+                .filter(ObjUtil::isNotNull)
+                .collect(Collectors.toSet());
+        // 根据userId集合查询用户信息，得到一个Map，key是userId，value是User对象
+        Map<Long, List<User>> map = userService.listByIds(userIdSet)
+                .stream()
+                .collect(Collectors.groupingBy(User::getId, Collectors.toList()));
+
+        // 然后根据这个Map来完成返回值的写入 即写入 userVO
+        pictureVOList.forEach(
+                pictureVO -> {
+                    Long userId = pictureVO.getUserId();
+                    User user = null;
+                    if (map.containsKey(userId)) {
+                        List<User> users = map.get(userId);// 得到user列表（其实就是1个）
+                        user = users.get(0);
+                    }
+                    pictureVO.setUser(userService.getUserVO(user));
+                }
+        );
+        pictureVOPage.setRecords(pictureVOList);
+        return pictureVOPage;
+    }
+
+
+        /**
+         * 校验图片信息
+         *
+         * @param picture 图片信息
+         */
+    @Override
+    public void validPicture(Picture picture) {
+        ThrowUtils.throwIf(picture == null, ErrorCode.PARAMS_ERROR);
+        // 从对象中取值
+        Long id = picture.getId();
+        String url = picture.getUrl();
+        String introduction = picture.getIntroduction();
+        // 修改数据时，id 不能为空，有参数则校验
+        ThrowUtils.throwIf(ObjUtil.isNull(id), ErrorCode.PARAMS_ERROR, "id 不能为空");
+        if (StrUtil.isNotBlank(url)) {
+            ThrowUtils.throwIf(url.length() > 1024, ErrorCode.PARAMS_ERROR, "url 过长");
+        }
+        if (StrUtil.isNotBlank(introduction)) {
+            ThrowUtils.throwIf(introduction.length() > 800, ErrorCode.PARAMS_ERROR, "简介过长");
+        }
+    }
+
+
+    /**
+     * 获取查询条件
+     *
+     * @param pictureQueryRequest 查询条件
+     * @return 查询条件
+     */
+    @Override
+    public QueryWrapper<Picture> getQueryWrapper(PictureQueryRequest pictureQueryRequest) {
+        QueryWrapper<Picture> queryWrapper = new QueryWrapper<>();
+        if (pictureQueryRequest == null) {
+            return queryWrapper;
+        }
+        // 从对象中取值
+        Long id = pictureQueryRequest.getId();
+        String name = pictureQueryRequest.getName();
+        String introduction = pictureQueryRequest.getIntroduction();
+        String category = pictureQueryRequest.getCategory();
+        List<String> tags = pictureQueryRequest.getTags();
+        Long picSize = pictureQueryRequest.getPicSize();
+        Integer picWidth = pictureQueryRequest.getPicWidth();
+        Integer picHeight = pictureQueryRequest.getPicHeight();
+        Double picScale = pictureQueryRequest.getPicScale();
+        String picFormat = pictureQueryRequest.getPicFormat();
+        String searchText = pictureQueryRequest.getSearchText();
+        Long userId = pictureQueryRequest.getUserId();
+        String sortField = pictureQueryRequest.getSortField();
+        String sortOrder = pictureQueryRequest.getSortOrder();
+
+        // 创建查询条件
+        queryWrapper.eq(ObjectUtil.isNotEmpty(id), "id", id);
+        queryWrapper.eq(ObjectUtil.isNotEmpty(userId), "userId", userId);
+        queryWrapper.eq(ObjectUtil.isNotEmpty(picSize), "picSize", picSize);
+        queryWrapper.eq(ObjectUtil.isNotEmpty(picWidth), "picWidth", picWidth);
+        queryWrapper.eq(ObjectUtil.isNotEmpty(picHeight), "picHeight", picHeight);
+        queryWrapper.eq(ObjectUtil.isNotEmpty(picScale), "picScale", picScale);
+        queryWrapper.like(StrUtil.isNotBlank(introduction), "introduction", introduction);
+        queryWrapper.like(StrUtil.isNotBlank(name), "name", name);
+        queryWrapper.like(StrUtil.isNotBlank(category), "category", category);
+        queryWrapper.like(StrUtil.isNotBlank(picFormat), "picFormat", picFormat);
+
+        // searchText，模糊搜索，同时支持name、introduction
+        if (StrUtil.isNotBlank(searchText)) {
+            queryWrapper.and(
+                    wrapper -> wrapper.like("name", searchText)
+                            .or()
+                            .like("introduction", searchText)
+            );
+        }
+
+        // tags 标签要转换一下，因为请求类是List<String>，数据库是String，所以要转换一下
+        if (CollUtil.isNotEmpty(tags)) {
+            tags.forEach(tag -> {
+                queryWrapper.like(StrUtil.isNotBlank(tag), "tags", "\"" + tag + "\"");
+            });
+        }
+
+        // 排序
+        // 如果 sortField 不为空，就按 sortField 排序；如果 sortOrder 是 "ascend" 就升序，否则降序。
+        queryWrapper.orderBy(StrUtil.isNotBlank(sortField), "ascend".equals(sortOrder), sortField);
+
+        return queryWrapper;
     }
 }
 

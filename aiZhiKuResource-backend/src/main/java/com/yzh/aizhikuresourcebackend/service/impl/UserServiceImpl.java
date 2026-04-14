@@ -144,6 +144,20 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     }
 
     /**
+     * 判断是否为管理员
+     *
+     * @param user 用户对象
+     * @return 是否为管理员
+     */
+    @Override
+    public boolean isAdmin(User user) {
+        if (user == null) {
+            return false;
+        }
+        return UserEnums.ADMIN.getValue().equals(user.getUserRole());
+    }
+
+    /**
      * 将User对象转换为UserLoginVO对象
      * @param user User对象
      * @return UserLoginVO对象
