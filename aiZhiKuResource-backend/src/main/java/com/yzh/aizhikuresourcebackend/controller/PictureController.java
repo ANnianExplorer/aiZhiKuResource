@@ -4,9 +4,8 @@ import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yzh.aizhikuresourcebackend.annotation.AuthCheck;
 import com.yzh.aizhikuresourcebackend.common.BaseResponse;
-import com.yzh.aizhikuresourcebackend.common.PageRequest;
-import com.yzh.aizhikuresourcebackend.common.ResultUtils;
 import com.yzh.aizhikuresourcebackend.common.DeleteRequest;
+import com.yzh.aizhikuresourcebackend.common.ResultUtils;
 import com.yzh.aizhikuresourcebackend.constant.UserConstant;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.PictureEditRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.PictureQueryRequest;
@@ -65,6 +64,30 @@ public class PictureController {
         PictureVO pictureVO = pictureService.uploadPicture(multipartFile, pictureUploadRequest, loginUser);
         return ResultUtils.success(pictureVO);
     }
+    /**
+     * 前端接口自动生成工具（如 umi-openapi）和 后端的 Swagger/OpenAPI 生成框架
+     * （如 Knife4j / SpringDoc / SpringFox）之间对 multipart/form-data （文件上传）协议的兼容问题 导致的。
+     * 具体原因有以下两点：
+     * 后端 Swagger 解析问题： 在 Spring Boot 中，当你同时使用 @RequestPart("file") MultipartFile
+     * 和一个普通的 Java 对象 PictureUploadRequest（作为 Query 传参）时，这是一个混合类型的
+     * multipart/form-data 请求。部分版本的后端 Swagger 生成库在扫描到这种多段结构的参数时，
+     * 如果没有额外加上明确的文件注解，生成的 api-docs.json 规范里经常会遗漏 MultipartFile，
+     * 或者不知道该怎么将它转换成标准格式。
+     * 前端自动生成工具的默认行为： 前端的接口代码生成器通常是按照 OpenAPI 的标准 JSON 格式来生成的。
+     * 大部分生成工具会自动把 POST 请求默认作为 application/json 处理，对于 MultipartFile 这种
+     * 二进制流（binary）类型，如果没有在 JSON 文档中被显式标记为表单参数，前端生成工具就会直接将其忽略并继续生成成
+     * JSON 请求结构。
+     */
+//    @Operation(summary = "上传图片")
+//    @PostMapping("/upload2")
+//    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE) // todo 先采用前端修改请求参数格式，后面再看怎么优化
+//    public BaseResponse<PictureVO> uploadPicture2(
+//            @ModelAttribute PictureUploadRequest pictureUploadRequest,
+//            HttpServletRequest request) {
+//        User loginUser = userService.getCurrentUser(request);
+//        PictureVO pictureVO = pictureService.uploadPicture(pictureUploadRequest.getFile(), pictureUploadRequest, loginUser);
+//        return ResultUtils.success(pictureVO);
+//    }
 
 
     /**
@@ -185,7 +208,7 @@ public class PictureController {
         // 构建分页对象
         int current = pictureQueryRequest.getCurrent();
         int pageSize = pictureQueryRequest.getPageSize();
-        Page<Picture> picturePage = pictureService.page(new Page<>(current, pageSize));
+        Page<Picture> picturePage = pictureService.page(new Page<>(current, pageSize), pictureService.getQueryWrapper(pictureQueryRequest));
         return ResultUtils.success(picturePage);
     }
 
@@ -202,7 +225,7 @@ public class PictureController {
         // 限制爬虫
         ThrowUtils.throwIf(pageSize > 20, ErrorCode.PARAMS_ERROR, "禁止非法采集信息");
 
-        Page<Picture> picturePage = pictureService.page(new Page<>(current, pageSize));
+        Page<Picture> picturePage = pictureService.page(new Page<>(current, pageSize), pictureService.getQueryWrapper(pictureQueryRequest));
         Page<PictureVO> pictureVOPage = pictureService.getPictureVOPage(picturePage, request);
         return ResultUtils.success(pictureVOPage);
     }

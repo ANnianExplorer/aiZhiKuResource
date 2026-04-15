@@ -1,0 +1,170 @@
+<template>
+  <div id="addPicturePage">
+    <h1 style="margin-bottom: 18px">
+      {{route.query.id ? '编辑图片' : '添加图片'}}
+    </h1>
+    <PictureUpload :picture="picture" :onSuccess="onSuccess"/>
+    <a-form
+      layout="vertical"
+      :model="pictureForm"
+      @finish="handleSubmit"
+      v-if="picture"
+    ><!--只有picture存在，也就是上传成功之后，才会显示表单-->
+      <a-form-item label="名称" name="name">
+        <a-input v-model:value="pictureForm.name" placeholder="请输入名称" />
+      </a-form-item>
+      <a-form-item label="简介" name="introduction">
+        <a-textarea
+          v-model:value="pictureForm.introduction"
+          placeholder="请输入简介"
+          :rows="2"
+          autoSize
+          allowClear
+        />
+      </a-form-item>
+      <a-form-item label="分类" name="category">
+        <a-auto-complete
+          v-model:value="pictureForm.category"
+          placeholder="请输入分类"
+          allowClear
+          :options="categoryOptions"
+        />
+      </a-form-item>
+      <a-form-item label="标签" name="tags">
+        <a-select
+          v-model:value="pictureForm.tags"
+          mode="tags"
+          placeholder="请输入标签"
+          allowClear
+          :options="tagOptions"
+        />
+      </a-form-item>
+      <a-form-item>
+        <a-button type="primary" html-type="submit" style="width: 100%">
+          {{route.query.id ? '编辑' : '创建'}}
+        </a-button>
+      </a-form-item>
+    </a-form>
+  </div>
+</template>
+<script setup lang="ts">
+import PictureUpload from '@/components/picture/PictureUpload.vue'
+import { onMounted, reactive, ref } from 'vue'
+import { message } from 'ant-design-vue'
+import router from '@/router'
+import { editPicture, getPictureById, getPictureVoById, listPictureTagCategory } from '@/api/pictureController'
+import { useRoute } from 'vue-router'
+
+/**
+ * 父传子 (数据向下)：父组件将 picture.value 通过 :picture="picture" 传给子组件，子组件用来回显图片。
+ * 子传父 (事件向上/状态提升)：父组件把函数 onSuccess 当作 prop 传给子组件，
+ * 子组件在上传完成时执行 props.onSuccess(res.data.data)，从而触发父组件响应式数据更新。
+ */
+const picture = ref<API.PictureVO>()
+const pictureForm = reactive<API.PictureEditRequest>({})
+
+const onSuccess = (newPicture: API.PictureVO) => {
+  picture.value = newPicture
+  pictureForm.name = newPicture.name
+}
+
+const handleSubmit = async (values: any) => {
+/*  console.log('表单提交，值为：', values)
+  console.log("picture",picture)
+  console.log("picture.value",picture.value)
+  console.log("picture.value.id",picture.value.id)*/
+  console.log('表单提交，值为：', values)
+  // 这个values是通过vue的form组件获取的，原理是form组件的submit方法会触发一个事件，
+  // 这个事件会把表单内所有带有name属性的组件的值收集起来，组成一个对象传给handleSubmit函数。所以values就是这个对象。
+  const pictureId = picture.value.id
+  if (!pictureId) {
+    message.error('图片ID不存在')
+    return
+  }
+  // 发送请求
+  const res = await editPicture({
+    id: pictureId,
+    ...values,
+  })
+  if (res.data.code === 0 && res.data.data) {
+    message.success('操作成功！')
+    // 跳转到首页 todo 后续在完善用户上传
+    router.push({
+      path: `/picture/${pictureId}`,
+    })
+  } else {
+    message.error('操作成功，' + res.data.message)
+  }
+}
+
+// 展示标签和分类列表
+const tagOptions = ref<string[]>([])
+const categoryOptions = ref<string[]>([])
+
+// 通过接口得到
+const getTagAndCategoryList = async () => {
+  const res = await listPictureTagCategory()
+  if (res.data.code === 0 && res.data.data) {
+    tagOptions.value = (res.data.data.tagList ?? []).map((data: string) => {
+      return {
+        value: data,
+        label: data,
+      }
+    })
+    categoryOptions.value = (res.data.data.categoryList ?? []).map((data: string) => {
+      return {
+        value: data,
+        label: data,
+      }
+    })
+  }
+}
+// 首次进入页面时获取标签和分类列表
+onMounted(() => {
+  getTagAndCategoryList()
+})
+
+const route = useRoute()
+
+// 获取老数据
+const getOldPicture = async () => {
+  // 获取数据
+  const id = route.query?.id
+  if (id) {
+    const res = await getPictureVoById({
+      id: id,
+    })
+    if (res.data.code === 0 && res.data.data) {
+      const data = res.data.data
+      picture.value = data
+      pictureForm.name = data.name
+      pictureForm.introduction = data.introduction
+      pictureForm.category = data.category
+      pictureForm.tags = data.tags
+    }
+  }
+}
+
+onMounted(() => {
+  getOldPicture()
+})
+</script>
+
+<style scoped>
+#addPicturePage {
+  max-width: 720px;
+  margin: 0 auto;
+  /* 添加以下属性迫使在页面内部出现滚动条 */
+  height: calc(100vh - 120px);
+  overflow-y: auto;
+  padding: 16px;
+  /* 隐藏滚动条但保留滚动功能 */
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* IE and Edge */
+}
+
+/* Chrome, Safari, Opera 隐藏滚动条 */
+#addPicturePage::-webkit-scrollbar {
+  display: none;
+}
+</style>

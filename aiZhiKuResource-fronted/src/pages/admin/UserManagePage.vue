@@ -263,5 +263,16 @@ onMounted(() => {
 
 
 <style scoped>
-
+#userManagePage {
+  /* 允许容器滚动，防止受外层布局高度缩减影响 */
+  height: calc(100vh - 120px);
+  overflow-y: auto;
+  /* 隐藏滚动条但保留滚动功能 */
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* IE and Edge */
+}
+/* Chrome, Safari, Opera 隐藏滚动条 */
+#userManagePage::-webkit-scrollbar {
+  display: none;
+}
 </style>

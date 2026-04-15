@@ -1,6 +1,6 @@
 <template>
   <div id="basicLayout">
-    <a-layout style="min-height: 100vh">
+    <a-layout style="height: 100vh">
       <a-layout-header class="header">
         <GlobalHeader />
       </a-layout-header>
@@ -31,14 +31,24 @@ import GlobalHeader from "@/components/GlobalHeader.vue";
   background: linear-gradient(to right, #fefefe, #fff);
   margin-bottom: 28px;
   padding: 20px;
+  /* 修复全局滚动：使得 content 区块占满剩余的高度，并在内部独立滚动 */
+  flex: 1;
+  overflow-y: auto;
+  /* 隐藏滚动条但保留滚动功能 */
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* IE and Edge */
 }
+
+/* Chrome, Safari, Opera 隐藏滚动条 */
+#basicLayout .content::-webkit-scrollbar {
+  display: none;
+}
+
 #basicLayout .footer {
   background: #efefef;
   padding: 16px;
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
+  /* 移除粘性或者固定定位，直接跟随在内容流之后 */
+  position: static;
   text-align: center;
 }
 </style>

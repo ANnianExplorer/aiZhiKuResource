@@ -73,6 +73,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         String uploadPicPrefix = String.format("public/%s", loginUser.getId());
         UploadPictureResultParsing resultParsing = fileManager.uploadPicture(multipartFile, uploadPicPrefix);
         // 4. 保存图片信息到数据库
+        // 获取图片信息
         Picture picture = getPicture(loginUser, resultParsing, pictureId);
 
         boolean save = this.saveOrUpdate(picture);

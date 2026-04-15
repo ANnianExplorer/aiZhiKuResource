@@ -2,9 +2,13 @@ import { createRouter, createWebHistory } from 'vue-router'
 import UserLoginPage from '@/pages/user/UserLoginPage.vue'
 import UserRegisterPage from '@/pages/user/UserRegisterPage.vue'
 import UserManagePage from '@/pages/admin/UserManagePage.vue'
+import PictureManagePage from '@/pages/admin/PictureManagePage.vue'
 import HomePage from '@/pages/HomePage.vue'
 import ACCESS_ENUM from '@/access/accessEnum'
 import NoAuth from '@/views/NoAuth.vue'
+import AddPicturePage from '@/pages/picture/addPicturePage.vue'
+import PictureDetailPage from '@/pages/picture/PictureDetailPage.vue'
+import No_404 from '@/views/No_404.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -48,9 +52,33 @@ const router = createRouter({
       },
     },
     {
+      path: '/admin/pictureManage',
+      name: '图片管理',
+      component: PictureManagePage,
+      meta: {
+        access: ACCESS_ENUM.ADMIN,
+      },
+    },
+    {
+      path: '/add_picture',
+      name: '创建图片',
+      component: AddPicturePage,
+    },
+    {
+      path: '/picture/:id',
+      name: '图片详情',
+      component: PictureDetailPage,
+      props: true,
+    },
+    {
       path: '/noAuth',
       name: '无权限',
       component: NoAuth,
+    },
+    {
+      path: '/no404',
+      name: '404',
+      component: No_404,
     },
   ],
 })
