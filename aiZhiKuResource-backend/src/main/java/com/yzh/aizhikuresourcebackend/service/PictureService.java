@@ -3,6 +3,7 @@ package com.yzh.aizhikuresourcebackend.service;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.PictureQueryRequest;
+import com.yzh.aizhikuresourcebackend.domain.dto.picture.PictureReviewRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.PictureUploadRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
 import com.baomidou.mybatisplus.extension.service.IService;
@@ -59,4 +60,19 @@ public interface PictureService extends IService<Picture> {
      * @return 图片信息
      */
     PictureVO getPictureVO(Picture picture, HttpServletRequest request);
+
+
+    /**
+     * 图片审核
+     * @param pictureReviewRequest  图片审核请求
+     * @param loginUser  当前登录用户
+     */
+    void reviewPicture(PictureReviewRequest pictureReviewRequest, User loginUser);
+
+    /**
+     * 单独抽象一个审核信息封装的方法
+     * @param picture  图片
+     * @param loginUser  当前登录用户
+     */
+    public void fillReviewInfo(Picture picture, User loginUser);
 }

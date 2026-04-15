@@ -1,13 +1,13 @@
 package com.yzh.aizhikuresourcebackend.controller.admin;
 
 import cn.hutool.core.util.ObjUtil;
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yzh.aizhikuresourcebackend.annotation.AuthCheck;
 import com.yzh.aizhikuresourcebackend.common.BaseResponse;
 import com.yzh.aizhikuresourcebackend.common.DeleteRequest;
 import com.yzh.aizhikuresourcebackend.common.ResultUtils;
 import com.yzh.aizhikuresourcebackend.constant.UserConstant;
+import com.yzh.aizhikuresourcebackend.domain.dto.user.UserAddRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.user.UserQueryRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.user.UserUpdateRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
@@ -15,11 +15,10 @@ import com.yzh.aizhikuresourcebackend.domain.vo.user.UserVO;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
+import com.yzh.aizhikuresourcebackend.service.UserService;
 import jakarta.annotation.Resource;
 import org.springframework.beans.BeanUtils;
 import org.springframework.web.bind.annotation.*;
-import com.yzh.aizhikuresourcebackend.service.UserService;
-import com.yzh.aizhikuresourcebackend.domain.dto.user.UserAddRequest;
 
 import java.util.List;
 
@@ -61,7 +60,7 @@ public class AdminUserController {
      */
     @GetMapping("/get")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    public BaseResponse<User> getUserById(long id) {
+    public BaseResponse<User> getUserById(@RequestParam Long id) {
         ThrowUtils.throwIf(id <= 0, ErrorCode.PARAMS_ERROR);
         User user = userService.getById(id);
         ThrowUtils.throwIf(user == null, ErrorCode.NOT_FOUND_ERROR);

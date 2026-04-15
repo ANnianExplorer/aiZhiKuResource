@@ -9,19 +9,23 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.yzh.aizhikuresourcebackend.domain.dto.parsing.UploadPictureResultParsing;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.PictureQueryRequest;
+import com.yzh.aizhikuresourcebackend.domain.dto.picture.PictureReviewRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.PictureUploadRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
+import com.yzh.aizhikuresourcebackend.domain.enums.PictureReviewStatusEnum;
 import com.yzh.aizhikuresourcebackend.domain.vo.picture.PictureVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.user.UserVO;
+import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.manager.FileManager;
-import com.yzh.aizhikuresourcebackend.service.PictureService;
 import com.yzh.aizhikuresourcebackend.mapper.PictureMapper;
+import com.yzh.aizhikuresourcebackend.service.PictureService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -68,6 +72,10 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
                     .eq(Picture::getId, pictureId)
                     .exists();
             ThrowUtils.throwIf(!exists, ErrorCode.PARAMS_ERROR, "图片不存在");
+            // 增加权限校验，仅本人或管理员可以编辑更新图片
+            if (!loginUser.getId().equals(this.getById(pictureId).getUserId()) && !userService.isAdmin(loginUser)) {
+                throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无权限操作");
+            }
         }
         // 3. 上传图片到COS
         String uploadPicPrefix = String.format("public/%s", loginUser.getId());
@@ -102,6 +110,9 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         // 添加用户信息
         picture.setUserId(loginUser.getId());
 
+        // 添加审核信息
+        fillReviewInfo(picture, loginUser);
+
         // 5. 如果是更新
         if (pictureId != null) {
             // 要加入更多的字段信息
@@ -130,6 +141,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         }
         return pictureVO;
     }
+
     /**
      * // 在做分页查询图片时，会关联到用户的信息，如果不做优化的话，每个图片都会调用getPictureVO
      * 也就是说，每个图片的查询都会去查一次用户表，如果图片很多的话，就会有很多的查询用户表的请求，性能就会很差。
@@ -251,6 +263,17 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         queryWrapper.like(StrUtil.isNotBlank(category), "category", category);
         queryWrapper.like(StrUtil.isNotBlank(picFormat), "picFormat", picFormat);
 
+        // regin 审核相关
+        Integer reviewStatus = pictureQueryRequest.getReviewStatus();
+        String reviewMessage = pictureQueryRequest.getReviewMessage();
+        Long reviewerId = pictureQueryRequest.getReviewerId();
+        String reviewerName = pictureQueryRequest.getReviewerName();
+        queryWrapper.like(StrUtil.isNotBlank(reviewerName), "reviewerName", reviewerName);
+        queryWrapper.eq(ObjUtil.isNotEmpty(reviewStatus), "reviewStatus", reviewStatus);
+        queryWrapper.like(StrUtil.isNotBlank(reviewMessage), "reviewMessage", reviewMessage);
+        queryWrapper.eq(ObjUtil.isNotEmpty(reviewerId), "reviewerId", reviewerId);
+        // endregion
+
         // searchText，模糊搜索，同时支持name、introduction
         if (StrUtil.isNotBlank(searchText)) {
             queryWrapper.and(
@@ -272,6 +295,62 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         queryWrapper.orderBy(StrUtil.isNotBlank(sortField), "ascend".equals(sortOrder), sortField);
 
         return queryWrapper;
+    }
+    /**
+     * 图片审核
+     * @param pictureReviewRequest 图片审核请求
+     * @param loginUser 当前登录用户
+     */
+    @Override
+    public void reviewPicture(PictureReviewRequest pictureReviewRequest, User loginUser) {
+        // 1. 进行参数校验
+        ThrowUtils.throwIf(loginUser == null, ErrorCode.NOT_LOGIN_ERROR, "请先登录");
+
+        Long pictureId = pictureReviewRequest.getId();
+        Integer reviewStatus = pictureReviewRequest.getReviewStatus();
+        PictureReviewStatusEnum reviewStatusEnum = PictureReviewStatusEnum.getEnumByValue(reviewStatus);
+        ThrowUtils.throwIf(pictureId == null || PictureReviewStatusEnum.REVIEWING.equals(reviewStatusEnum), ErrorCode.PARAMS_ERROR, "参数错误");
+
+        // 2. 获取图片信息
+        Picture oldPicture = this.getById(pictureId);
+        ThrowUtils.throwIf(oldPicture == null, ErrorCode.NOT_FOUND_ERROR, "图片不存在");
+
+
+        // 3. 请勿重复审核
+        if (oldPicture.getReviewStatus().equals(reviewStatus)) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "请勿重复审核");
+        }
+
+        // 4. 管理员审核
+        Picture picture = new Picture();
+        BeanUtils.copyProperties(pictureReviewRequest, picture);
+        picture.setReviewerId(loginUser.getId());
+        picture.setReviewerName(loginUser.getUserName());
+        picture.setReviewTime(new Date());
+        boolean review = this.updateById(picture);
+
+        ThrowUtils.throwIf(!review, ErrorCode.OPERATION_ERROR, "图片审核失败");
+    }
+
+    /**
+     * 单独抽象一个审核信息封装的方法
+     * @param picture  图片
+     * @param loginUser  当前登录用户
+     */
+    @Override
+    public void fillReviewInfo(Picture picture, User loginUser) {
+        // 管理员上传的图片应当是自动过审，而用户上传的图片必须是待审核
+        if (userService.isAdmin(loginUser)) {
+            picture.setReviewStatus(PictureReviewStatusEnum.PASS.getValue());
+            picture.setReviewerId(loginUser.getId());
+            picture.setReviewTime(new Date());
+            picture.setReviewerName(loginUser.getUserName());
+            picture.setReviewMessage("管理员上传自动通过");
+        } else {
+            // 用户上传的图片默认是待审核状态
+            picture.setReviewStatus(PictureReviewStatusEnum.REVIEWING.getValue());
+        }
+
     }
 }
 

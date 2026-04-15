@@ -86,6 +86,21 @@ export async function getPictureVoList(
   })
 }
 
+/** 此处后端没有提供注释 POST /picture/review */
+export async function reviewPicture(
+  body: API.PictureReviewRequest,
+  options?: { [key: string]: any }
+) {
+  return request<API.BaseResponseBoolean>('/picture/review', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    data: body,
+    ...(options || {}),
+  })
+}
+
 /** 此处后端没有提供注释 GET /picture/tag_category */
 export async function listPictureTagCategory(options?: { [key: string]: any }) {
   return request<API.BaseResponsePictureTagCategory>('/picture/tag_category', {
@@ -130,18 +145,3 @@ export async function uploadPicture(
     ...(options || {}),
   })
 }
-
-// /** 上传图片 POST /picture/upload2 */
-// export async function uploadPicture2(
-//   body: API.PictureUploadRequest,
-//   options?: { [key: string]: any }
-// ) {
-//   return request<API.BaseResponsePictureVO>('/picture/upload2', {
-//     method: 'POST',
-//     headers: {
-//       'Content-Type': 'application/json',
-//     },
-//     data: body,
-//     ...(options || {}),
-//   })
-// }

@@ -1,9 +1,9 @@
 package com.yzh.aizhikuresourcebackend.domain.entity;
 
 import com.baomidou.mybatisplus.annotation.*;
+import lombok.Data;
 
 import java.util.Date;
-import lombok.Data;
 
 /**
  * 图片
@@ -93,6 +93,31 @@ public class Picture {
      */
     @TableLogic
     private Integer isDelete;
+
+    /**
+     * 状态：0-待审核; 1-通过; 2-拒绝
+     */
+    private Integer reviewStatus;
+
+    /**
+     * 审核信息
+     */
+    private String reviewMessage;
+
+    /**
+     * 审核人 id
+     */
+    private Long reviewerId;
+
+    /**
+     * 审核人名称
+     */
+    private String reviewerName;
+
+    /**
+     * 审核时间
+     */
+    private Date reviewTime;
 
 
     @TableField(exist = false)
