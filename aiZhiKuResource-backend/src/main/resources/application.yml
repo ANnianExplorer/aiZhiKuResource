@@ -16,6 +16,12 @@ spring:
     url: jdbc:mysql://localhost:3306/ai_zhiku?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai
     username: root
     password: yzh521
+  # 配置redis
+  redis:
+    database: 0
+    host: 127.0.0.1
+    port: 6379
+    timeout: 5000
 
 # 配置MyBatis-Plus
 mybatis-plus:

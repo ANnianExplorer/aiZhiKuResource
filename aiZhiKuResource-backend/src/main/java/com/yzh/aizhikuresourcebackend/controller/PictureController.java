@@ -17,6 +17,7 @@ import com.yzh.aizhikuresourcebackend.domain.vo.picture.PictureVO;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
+import com.yzh.aizhikuresourcebackend.manager.CacheManager;
 import com.yzh.aizhikuresourcebackend.service.PictureService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
 import jakarta.annotation.Resource;
@@ -44,6 +45,9 @@ public class PictureController {
 
     @Resource
     private UserService userService;
+
+    @Resource
+    private CacheManager cacheManager;
 
     /**
      * 上传图片接口
@@ -255,6 +259,123 @@ public class PictureController {
         return ResultUtils.success(pictureVOPage);
     }
 
+
+    /**
+     * 分页获取图片（脱敏，给用户看）
+     * 缓存到 Redis 中，提升性能，减少数据库压力，特别是对于热门图片的访问。同时也要注意缓存的更新和失效策略，确保用户看到的是最新的审核状态和图片信息。
+     */
+    @PostMapping("/list/page/vo/redisCache")
+    public BaseResponse<Page<PictureVO>> getPictureVOListByRedisCache(@RequestBody PictureQueryRequest pictureQueryRequest
+            , HttpServletRequest request) {
+        ThrowUtils.throwIf(pictureQueryRequest == null, ErrorCode.PARAMS_ERROR);
+        // 构建分页对象
+        int current = pictureQueryRequest.getCurrent();
+        int pageSize = pictureQueryRequest.getPageSize();
+
+        // 限制爬虫
+        ThrowUtils.throwIf(pageSize > 20, ErrorCode.PARAMS_ERROR, "禁止非法采集信息");
+
+        // 普通用户只能看到审核通过的信息
+        pictureQueryRequest.setReviewStatus(PictureReviewStatusEnum.PASS.getValue());
+
+        // =========== Redis 缓存逻辑 ===========
+        String redisCacheValue = cacheManager.getPictureVOPageRedisCacheValue(pictureQueryRequest);
+        if (redisCacheValue != null) {
+            Page<PictureVO> oldCachedPage = JSONUtil.toBean(redisCacheValue, Page.class);
+            return ResultUtils.success(oldCachedPage);
+        }
+
+        Page<Picture> picturePage = pictureService.page(new Page<>(current, pageSize), pictureService.getQueryWrapper(pictureQueryRequest));
+        Page<PictureVO> pictureVOPage = pictureService.getPictureVOPage(picturePage, request);
+
+        // 4. 缓存没有命中
+        String newCacheValue = JSONUtil.toJsonStr(pictureVOPage);
+        cacheManager.setPictureVOPageRedisCacheValue(pictureQueryRequest, newCacheValue);
+
+        return ResultUtils.success(pictureVOPage);
+    }
+    /**
+     * 分页获取图片（脱敏，给用户看）
+     * 缓存到 Caffeine 中
+     * Caffeine 是一个高性能的 Java 本地缓存库，适用于单机环境，可以极大地提升访问速度，减少数据库压力。
+     * 与 Redis 不同，Caffeine 是内存级别的缓存，适合存储访问频率高、数据量较小的热点数据。
+     * 对于图片列表这种访问频率较高的数据，可以使用 Caffeine 来缓存查询结果，从而提高响应速度和用户体验。
+     * 同时也要注意缓存的更新和失效策略，确保用户看到的是最新的审核状态和图片信息。
+     */
+    @PostMapping("/list/page/vo/caffeineCache")
+    public BaseResponse<Page<PictureVO>> getPictureVOListByCaffeineCache(@RequestBody PictureQueryRequest pictureQueryRequest, HttpServletRequest request) {
+        ThrowUtils.throwIf(pictureQueryRequest == null, ErrorCode.PARAMS_ERROR);
+        // 构建分页对象
+        int current = pictureQueryRequest.getCurrent();
+        int pageSize = pictureQueryRequest.getPageSize();
+
+        // 限制爬虫
+        ThrowUtils.throwIf(pageSize > 20, ErrorCode.PARAMS_ERROR, "禁止非法采集信息");
+
+        // 普通用户只能看到审核通过的信息
+        pictureQueryRequest.setReviewStatus(PictureReviewStatusEnum.PASS.getValue());
+
+        // =========== Caffeine 本地缓存逻辑 ===========
+        String caffeineCacheValue
+                = cacheManager.getPictureVOPageCaffeineCacheValue(pictureQueryRequest);
+        if (caffeineCacheValue != null) {
+            Page<PictureVO> oldCachedPage = JSONUtil.toBean(caffeineCacheValue, Page.class);
+            return ResultUtils.success(oldCachedPage);
+        }
+
+        Page<Picture> picturePage = pictureService.page(new Page<>(current, pageSize), pictureService.getQueryWrapper(pictureQueryRequest));
+        Page<PictureVO> pictureVOPage = pictureService.getPictureVOPage(picturePage, request);
+
+        // 4. 缓存没有命中
+        String newCacheValue = JSONUtil.toJsonStr(pictureVOPage);
+        cacheManager.setPictureVOPageCaffeineCacheValue(pictureQueryRequest, newCacheValue);
+
+        return ResultUtils.success(pictureVOPage);
+    }
+
+    /**
+     * Caffeine + Redis 多级缓存获取脱敏图片列表
+     */
+    @PostMapping("/list/page/vo/multiLevelCache")
+    public BaseResponse<Page<PictureVO>> getPictureVOListByMultiLevelCache(@RequestBody PictureQueryRequest pictureQueryRequest, HttpServletRequest request) {
+        ThrowUtils.throwIf(pictureQueryRequest == null, ErrorCode.PARAMS_ERROR);
+        // 构建分页对象
+        int current = pictureQueryRequest.getCurrent();
+        int pageSize = pictureQueryRequest.getPageSize();
+
+        // 限制爬虫
+        ThrowUtils.throwIf(pageSize > 20, ErrorCode.PARAMS_ERROR, "禁止非法采集信息");
+
+        // 普通用户只能看到审核通过的信息
+        pictureQueryRequest.setReviewStatus(PictureReviewStatusEnum.PASS.getValue());
+
+        // 1. Caffeine 本地缓存逻辑
+        String caffeineCacheValue
+                = cacheManager.getPictureVOPageCaffeineCacheValue(pictureQueryRequest);
+        if (caffeineCacheValue != null) {
+            // 命中 Caffeine 缓存，直接返回
+            Page<PictureVO> oldCachedPage = JSONUtil.toBean(caffeineCacheValue, Page.class);
+            return ResultUtils.success(oldCachedPage);
+        }
+        // 2. 本地缓存没有命中，尝试从 Redis 中获取缓存
+        String redisCacheValue = cacheManager.getPictureVOPageRedisCacheValue(pictureQueryRequest);
+        if (redisCacheValue != null) {
+            // 命中 Redis 缓存，更新 Caffeine 本地缓存，并返回结果
+            cacheManager.setPictureVOPageCaffeineCacheValue(pictureQueryRequest, redisCacheValue);
+            Page<PictureVO> oldCachedPage = JSONUtil.toBean(redisCacheValue, Page.class);
+            return ResultUtils.success(oldCachedPage);
+        }
+
+        Page<Picture> picturePage = pictureService.page(new Page<>(current, pageSize), pictureService.getQueryWrapper(pictureQueryRequest));
+        Page<PictureVO> pictureVOPage = pictureService.getPictureVOPage(picturePage, request);
+
+        // 4. 多级缓存都没有命中
+        String newCacheValue = JSONUtil.toJsonStr(pictureVOPage);
+        cacheManager.setPictureVOPageCaffeineCacheValue(pictureQueryRequest, newCacheValue);
+        cacheManager.setPictureVOPageRedisCacheValue(pictureQueryRequest, newCacheValue);
+
+        return ResultUtils.success(pictureVOPage);
+    }
     /**
      * 获取图片标签和分类列表
      * 系统规模和数据不断扩大，将标签和分类单独用数据表来维护
