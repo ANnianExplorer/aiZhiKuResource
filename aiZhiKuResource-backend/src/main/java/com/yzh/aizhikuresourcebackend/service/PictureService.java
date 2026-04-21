@@ -2,15 +2,15 @@ package com.yzh.aizhikuresourcebackend.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.baomidou.mybatisplus.extension.service.IService;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.PictureQueryRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.PictureReviewRequest;
+import com.yzh.aizhikuresourcebackend.domain.dto.picture.PictureUploadByBatchRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.PictureUploadRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
-import com.baomidou.mybatisplus.extension.service.IService;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.vo.picture.PictureVO;
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.web.multipart.MultipartFile;
 
 /**
 * @author yzh
@@ -76,4 +76,17 @@ public interface PictureService extends IService<Picture> {
      * @param loginUser  当前登录用户
      */
     public void fillReviewInfo(Picture picture, User loginUser);
+
+
+    /**
+     * 批量抓取和创建图片
+     *
+     * @param pictureUploadByBatchRequest
+     * @param loginUser
+     * @return 成功创建的图片数
+     */
+    Integer uploadPictureByBatch(
+            PictureUploadByBatchRequest pictureUploadByBatchRequest,
+            User loginUser
+    );
 }

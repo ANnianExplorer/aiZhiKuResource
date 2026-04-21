@@ -10,6 +10,7 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.yzh.aizhikuresourcebackend.domain.dto.parsing.UploadPictureResultParsing;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.PictureQueryRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.PictureReviewRequest;
+import com.yzh.aizhikuresourcebackend.domain.dto.picture.PictureUploadByBatchRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.PictureUploadRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
@@ -27,9 +28,15 @@ import com.yzh.aizhikuresourcebackend.service.PictureService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.extern.slf4j.Slf4j;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
+import org.jsoup.nodes.Element;
+import org.jsoup.select.Elements;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 
+import java.io.IOException;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -42,6 +49,7 @@ import java.util.stream.Collectors;
 * @createDate 2026-04-14 14:50:39
 */
 @Service
+@Slf4j
 public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> implements PictureService{
     @Resource
     private UserService userService;
@@ -98,7 +106,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         //UploadPictureResultParsing resultParsing = fileManager.uploadPicture(multipartFile, uploadPicPrefix);
         // 4. 保存图片信息到数据库
         // 获取图片信息
-        Picture picture = getPicture(loginUser, pictureResultParsing, pictureId);
+        Picture picture = getPicture(loginUser, pictureResultParsing, pictureId, pictureUploadRequest);
 
         boolean save = this.saveOrUpdate(picture);
         ThrowUtils.throwIf(!save, ErrorCode.OPERATION_ERROR, "保存图片信息失败");
@@ -112,11 +120,19 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
      * @param pictureId 图片id
      * @return 图片信息
      */
-    public Picture getPicture(User loginUser, UploadPictureResultParsing resultParsing, Long pictureId) {
+    public Picture getPicture(User loginUser, UploadPictureResultParsing resultParsing, Long pictureId, PictureUploadRequest pictureUploadRequest) {
         Picture picture = new Picture();
         // 不管是不是首次上传，都要保存图片的基本信息
-        picture.setUrl(resultParsing.getUrl());
-        picture.setName(resultParsing.getPicName());
+        String picUrl = resultParsing.getUrl();
+        if (pictureUploadRequest.getFileUrl() != null) {
+            picUrl = pictureUploadRequest.getFileUrl();
+        }
+        picture.setUrl(picUrl);
+        String picName = resultParsing.getPicName();
+        if (pictureUploadRequest.getPicName() != null) {
+            picName = pictureUploadRequest.getPicName();
+        }
+        picture.setName(picName);
         picture.setPicSize(resultParsing.getPicSize());
         picture.setPicWidth(resultParsing.getPicWidth());
         picture.setPicHeight(resultParsing.getPicHeight());
@@ -367,6 +383,70 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
             picture.setReviewStatus(PictureReviewStatusEnum.REVIEWING.getValue());
         }
 
+    }
+
+    /**
+     * 批量上传图片
+     * @param pictureUploadByBatchRequest 图片上传请求
+     * @param loginUser 当前登录用户
+     * @return 成功创建的图片数
+     */
+    @Override
+    public Integer uploadPictureByBatch(PictureUploadByBatchRequest pictureUploadByBatchRequest, User loginUser) {
+        // 1. 参数校验
+        Integer count = pictureUploadByBatchRequest.getCount();
+        ThrowUtils.throwIf(count <= 0 || count > 20, ErrorCode.PARAMS_ERROR, "参数错误，count 必须在 1-20 之间");
+        String searchText = pictureUploadByBatchRequest.getSearchText();
+
+        // 2. 抓取内容
+        String fetchUrl = String.format("https://cn.bing.com/images/async?q=%s&mmasync=1", searchText);
+        Document document;
+        try {
+            document = Jsoup.connect(fetchUrl).get();
+        } catch (IOException e) {
+            log.error("抓取图片页面失败", e);
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "抓取图片页面失败");
+        }
+        // 3. 解析内容，获取图片信息
+        Element div = document.getElementsByClass("dgControl").first();
+        if (ObjUtil.isNull(div)) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "获取元素失败");
+        }
+        Elements imgElementList = div.select("img.mimg");
+        int uploadCount = 0;
+        for (Element imgElement : imgElementList) {
+            String fileUrl = imgElement.attr("src");
+            if (StrUtil.isBlank(fileUrl)) {
+                log.info("当前链接为空，已跳过: {}", fileUrl);
+                continue;
+            }
+            // 4. 处理图片上传地址，防止出现转义问题
+            int questionMarkIndex = fileUrl.indexOf("?");
+            if (questionMarkIndex > -1) {
+                fileUrl = fileUrl.substring(0, questionMarkIndex);
+            }
+            String namePrefix = pictureUploadByBatchRequest.getNamePrefix();
+            if (StrUtil.isBlank(namePrefix)) {
+                namePrefix = searchText;
+            }
+            // 5. 上传图片
+            PictureUploadRequest pictureUploadRequest = new PictureUploadRequest();
+            if (StrUtil.isNotBlank(namePrefix)) {
+                pictureUploadRequest.setPicName(namePrefix + "*" + (uploadCount + 1));
+            }
+            try {
+                PictureVO pictureVO = this.uploadPicture(fileUrl, pictureUploadRequest, loginUser);
+                log.info("图片上传成功, id = {}", pictureVO.getId());
+                uploadCount++;
+            } catch (Exception e) {
+                log.error("图片上传失败", e);
+                continue;
+            }
+            if (uploadCount >= count) {
+                break;
+            }
+        }
+        return uploadCount;
     }
 }
 

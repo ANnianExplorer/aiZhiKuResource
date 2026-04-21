@@ -27,6 +27,12 @@ public class PictureUploadRequest implements Serializable {
      * 图片文件地址
      */
     private String fileUrl;
+
+
+    /**
+     * 图片名称
+     */
+    private String picName;
   
     private static final long serialVersionUID = 1L;  
 }

@@ -10,6 +10,7 @@ import com.yzh.aizhikuresourcebackend.constant.FileConstant;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.io.File;
@@ -25,6 +26,7 @@ import java.util.List;
  **/
 
 @Service
+@Slf4j
 public class UrlPictureUpload extends PictureUploadTemplate {
     @Override
     protected void validPicture(Object inputSource) {
@@ -45,15 +47,20 @@ public class UrlPictureUpload extends PictureUploadTemplate {
         // 4. 发送 HEAD 请求以验证图片是否存在
         HttpResponse httpResponse = null;
         try {
-            httpResponse = HttpUtil.createRequest(Method.HEAD, fileUrl).execute();
+            httpResponse = HttpUtil.createRequest(Method.HEAD, fileUrl)
+            // 添加 .setFollowRedirects(true) 让 Hutool 自动跟随 301/302 重定向，这样就能获取到最终的图片信息和正确的 Content-Type。
+                    .setFollowRedirects(true)
+                    .execute();
             // 说明没有 HEAD 请求，则是非正常返回，就不需要执行后续的校验逻辑了
             // 有些 URL 地址可能不支持通过 HEAD 请求访问，为了提高导入成功率，
             // 即使 HEAD 请求访问失败，也不会报错，并且不用执行后续的校验。**仅对能获取到的信息进行校验。**
             if (httpResponse.getStatus() != HttpStatus.HTTP_OK) {
+                log.warn("HEAD 请求失败，状态码: {}, 跳过校验直接下载", httpResponse.getStatus());
                 return;
             }
             // 5. 校验图片后缀
             String contentType = httpResponse.header("Content-Type");
+            log.info("filePicture Content-Type: {}", contentType);
             if (StringUtils.isNotBlank(contentType)) {
                 // 如果我还是想要用常量来写呢？
                 // 允许的图片类型
@@ -80,7 +87,15 @@ public class UrlPictureUpload extends PictureUploadTemplate {
     @Override
     protected String getOriginFilename(Object inputSource) {
         String fileUrl = (String) inputSource;
-        return FileUtil.mainName(fileUrl);
+
+        // 从 URL 中提取文件名
+        String fileName = FileUtil.getName(fileUrl);
+
+        // 如果 URL 包含文件扩展名，直接返回
+        if (!fileName.contains(".") && FileUtil.getSuffix(fileName).isEmpty()) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "URL 不合规，请提供正确的图片链接");
+        }
+        return fileName;
     }
 
     @Override
