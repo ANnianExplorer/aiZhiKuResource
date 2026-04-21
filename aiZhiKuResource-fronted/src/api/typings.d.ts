@@ -5,6 +5,12 @@ declare namespace API {
     message?: string
   }
 
+  type BaseResponseInteger = {
+    code?: number
+    data?: number
+    message?: string
+  }
+
   type BaseResponseLong = {
     code?: number
     data?: number
@@ -216,9 +222,16 @@ declare namespace API {
     tags?: string[]
   }
 
+  type PictureUploadByBatchRequest = {
+    searchText?: string
+    count?: number
+    namePrefix?: string
+  }
+
   type PictureUploadRequest = {
     id?: number
     fileUrl?: string
+    picName?: string
   }
 
   type PictureVO = {

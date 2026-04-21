@@ -1,8 +1,12 @@
 <template>
   <div id="addPicturePage">
-    <h1 style="margin-bottom: 18px">
-      {{route.query.id ? '编辑图片' : '添加图片'}}
-    </h1>
+
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px">
+      <h1 style="margin-bottom: 18px">
+        {{route.query.id ? '编辑图片' : '添加图片'}}
+      </h1>
+      <a-button type="primary" @click="goBack"> 返回上一页 </a-button>
+    </div>
 <!--    <PictureUpload :picture="picture" :onSuccess="onSuccess"/>-->
     <!-- 选择上传方式 -->
     <a-tabs v-model:activeKey="uploadType"
@@ -157,6 +161,11 @@ const getOldPicture = async () => {
       pictureForm.tags = data.tags
     }
   }
+}
+
+// 返回上一页
+const goBack = () => {
+  router.back()
 }
 
 onMounted(() => {

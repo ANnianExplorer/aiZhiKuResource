@@ -3,8 +3,9 @@
     <a-flex justify="space-between">
       <h2>图片管理</h2>
       <a-space>
-        <a-button type="primary" href="/add_picture" target="_blank">+ 创建图片</a-button>
-        <a-button type="primary" href="/add_picture/batch" target="_blank" ghost>+ 批量创建图片</a-button>
+        <!--移除 target="_blank" 属性，让它在当前页面跳转而不是打开新标签页-->
+        <a-button type="primary" href="/add_picture" >+ 创建图片</a-button>
+        <a-button type="primary" href="/add_picture/batch" ghost>+ 批量创建图片</a-button>
       </a-space>
     </a-flex>
     <div style="margin-bottom: 16px" />
@@ -74,7 +75,7 @@
         </template>
         <template v-if="column.dataIndex === 'reviewMessage'">
           <div>
-            审核状态：  
+            审核状态：
             <a-tag v-if="record.reviewStatus === PIC_REVIEW_STATUS_ENUM.PASS" color="green">
               {{ PIC_REVIEW_STATUS_MAP[record.reviewStatus] }}
             </a-tag>

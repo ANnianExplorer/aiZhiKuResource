@@ -9,6 +9,7 @@ import NoAuth from '@/views/NoAuth.vue'
 import AddPicturePage from '@/pages/picture/addPicturePage.vue'
 import PictureDetailPage from '@/pages/picture/PictureDetailPage.vue'
 import No_404 from '@/views/No_404.vue'
+import AddPictureBatchPage from '@/pages/admin/addPictureBatchPage.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -63,6 +64,11 @@ const router = createRouter({
       path: '/add_picture',
       name: '创建图片',
       component: AddPicturePage,
+    },
+    {
+      path: '/add_picture/batch',
+      name: '批量创建图片',
+      component: AddPictureBatchPage,
     },
     {
       path: '/picture/:id',
