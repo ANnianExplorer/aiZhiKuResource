@@ -74,7 +74,7 @@
         </template>
         <template v-if="column.dataIndex === 'reviewMessage'">
           <div>
-            审核状态：
+            审核状态：  
             <a-tag v-if="record.reviewStatus === PIC_REVIEW_STATUS_ENUM.PASS" color="green">
               {{ PIC_REVIEW_STATUS_MAP[record.reviewStatus] }}
             </a-tag>

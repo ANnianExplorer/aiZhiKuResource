@@ -26,7 +26,8 @@ public interface PictureService extends IService<Picture> {
      * @param loginUser  当前登录用户
      * @return 图片信息
      */
-    PictureVO uploadPicture(MultipartFile multipartFile,
+    PictureVO uploadPicture(/*MultipartFile multipartFile*/
+                            Object inputResource,
                             PictureUploadRequest pictureUploadRequest,
                             User loginUser);
 

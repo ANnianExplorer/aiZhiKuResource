@@ -19,7 +19,9 @@ import com.yzh.aizhikuresourcebackend.domain.vo.user.UserVO;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
-import com.yzh.aizhikuresourcebackend.manager.FileManager;
+import com.yzh.aizhikuresourcebackend.manager.upload.FilePictureUpload;
+import com.yzh.aizhikuresourcebackend.manager.upload.PictureUploadTemplate;
+import com.yzh.aizhikuresourcebackend.manager.upload.UrlPictureUpload;
 import com.yzh.aizhikuresourcebackend.mapper.PictureMapper;
 import com.yzh.aizhikuresourcebackend.service.PictureService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
@@ -27,7 +29,6 @@ import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
-import org.springframework.web.multipart.MultipartFile;
 
 import java.util.Date;
 import java.util.List;
@@ -45,19 +46,27 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
     @Resource
     private UserService userService;
 
+//    @Resource
+//    private FileManager fileManager;
+
     @Resource
-    private FileManager fileManager;
+    private FilePictureUpload filePictureUpload;
+
+    @Resource
+    private UrlPictureUpload urlPictureUpload;
 
     /**
      * 上传图片
      *
-     * @param multipartFile   文件
+     * @param inputResource   文件
      * @param pictureUploadRequest 上传图片请求
      * @param loginUser  当前登录用户
      * @return 图片信息
      */
+    // 经过模板方法之后，修改的上传图片业务逻辑，同时支持本地图片上传和URL图片文件上传
     @Override
-    public PictureVO uploadPicture(MultipartFile multipartFile, PictureUploadRequest pictureUploadRequest, User loginUser) {
+    public PictureVO uploadPicture(/*MultipartFile multipartFile*/ Object inputResource, PictureUploadRequest pictureUploadRequest, User loginUser) {
+        ThrowUtils.throwIf(inputResource == null, ErrorCode.PARAMS_ERROR, "图片为空！");
 
         // 1. 用户是否登录
         ThrowUtils.throwIf(loginUser == null, ErrorCode.NOT_LOGIN_ERROR, "请先登录");
@@ -79,10 +88,17 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         }
         // 3. 上传图片到COS
         String uploadPicPrefix = String.format("public/%s", loginUser.getId());
-        UploadPictureResultParsing resultParsing = fileManager.uploadPicture(multipartFile, uploadPicPrefix);
+        // ! 要根据图片的来源分配到具体的上传逻辑
+        PictureUploadTemplate pictureUploadTemplate = filePictureUpload;
+        if (inputResource instanceof String) {
+            // 如果是 URL 链接的方式
+            pictureUploadTemplate = urlPictureUpload;
+        }
+        UploadPictureResultParsing pictureResultParsing = pictureUploadTemplate.uploadPicture(inputResource, uploadPicPrefix);
+        //UploadPictureResultParsing resultParsing = fileManager.uploadPicture(multipartFile, uploadPicPrefix);
         // 4. 保存图片信息到数据库
         // 获取图片信息
-        Picture picture = getPicture(loginUser, resultParsing, pictureId);
+        Picture picture = getPicture(loginUser, pictureResultParsing, pictureId);
 
         boolean save = this.saveOrUpdate(picture);
         ThrowUtils.throwIf(!save, ErrorCode.OPERATION_ERROR, "保存图片信息失败");

@@ -22,6 +22,11 @@ public class PictureUploadRequest implements Serializable {
 
 //    @Schema(description = "文件")
 //    private MultipartFile file;
+
+    /**
+     * 图片文件地址
+     */
+    private String fileUrl;
   
     private static final long serialVersionUID = 1L;  
 }

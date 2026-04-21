@@ -11,12 +11,12 @@ public interface FileConstant {
     String JPEG = "jpeg";
     String PNG = "png";
     String JPG = "jpg";
-    //String WEBP = "webp";
+    String WEBP = "webp";
     String GIF = "gif";
-    //String SVG = "svg";
-    //String TIFF = "tiff";
-    //String BMP = "bmp";
-    //String ICO = "ico";
+    String SVG = "svg";
+    String TIFF = "tiff";
+    String BMP = "bmp";
+    String ICO = "ico";
 
     // 文件类型
     String PDF = "pdf";
@@ -55,8 +55,8 @@ public interface FileConstant {
 
 
     // 图片类型列表
-    // List<String> PIC_TYPE_LIST = List.of(JPEG, PNG, JPG, WEBP, GIF, SVG, TIFF, BMP, ICO);
-    List<String> PIC_TYPE_LIST = List.of(JPEG, PNG, JPG, GIF);
+    List<String> PIC_TYPE_LIST = List.of(JPEG, PNG, JPG, WEBP, GIF, SVG, TIFF, BMP, ICO);
+    //List<String> PIC_TYPE_LIST = List.of(JPEG, PNG, JPG, GIF);
 
     // 文件类型列表
     List<String> FILE_TYPE_LIST = List.of(PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, TXT, MD);
