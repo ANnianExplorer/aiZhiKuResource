@@ -20,6 +20,7 @@ import com.yzh.aizhikuresourcebackend.domain.vo.user.UserVO;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
+import com.yzh.aizhikuresourcebackend.manager.CosManager;
 import com.yzh.aizhikuresourcebackend.manager.upload.FilePictureUpload;
 import com.yzh.aizhikuresourcebackend.manager.upload.PictureUploadTemplate;
 import com.yzh.aizhikuresourcebackend.manager.upload.UrlPictureUpload;
@@ -34,6 +35,7 @@ import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.jsoup.select.Elements;
 import org.springframework.beans.BeanUtils;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -62,6 +64,9 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
 
     @Resource
     private UrlPictureUpload urlPictureUpload;
+
+    @Resource
+    private CosManager cosManager;
 
     /**
      * 上传图片
@@ -139,6 +144,9 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         picture.setPicScale(resultParsing.getPicScale());
         picture.setPicFormat(resultParsing.getPicFormat());
 
+        // 添加缩略图信息
+        picture.setThumbnailUrl(resultParsing.getThumbnailUrl());
+
         // 添加用户信息
         picture.setUserId(loginUser.getId());
 
@@ -150,6 +158,8 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
             // 要加入更多的字段信息
             picture.setId(pictureId);
             picture.setEditTime(new Date());
+            // 如果是更新图片，那么就要清理旧的图片文件（异步）
+            this.clearPictureFile(this.getById(pictureId));
         }
         return picture;
     }
@@ -447,6 +457,32 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
             }
         }
         return uploadCount;
+    }
+
+    /**
+     * 异步清理图片文件
+     * @param oldPicture 旧图片
+     */
+    @Async
+    @Override
+    public void clearPictureFile(Picture oldPicture) {
+        // 判断该图片是否被多条记录使用
+        // todo 如果接入妙传或者记录访问量（也可以是下载量）
+        String pictureUrl = oldPicture.getUrl();
+        long count = this.lambdaQuery()
+                .eq(Picture::getUrl, pictureUrl)
+                .count();
+        // 有不止一条记录用到了该图片，不清理
+        if (count > 1) {
+            return;
+        }
+        // FIXME 注意，这里的 url 包含了域名，实际上只要传 key 值（存储路径）就够了
+        cosManager.deleteObject(oldPicture.getUrl());
+        // 清理缩略图
+        String thumbnailUrl = oldPicture.getThumbnailUrl();
+        if (StrUtil.isNotBlank(thumbnailUrl)) {
+            cosManager.deleteObject(thumbnailUrl);
+        }
     }
 }
 

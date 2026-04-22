@@ -1,11 +1,14 @@
 package com.yzh.aizhikuresourcebackend.manager.upload;
 
+import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.date.DateUtil;
 import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.util.NumberUtil;
 import cn.hutool.core.util.RandomUtil;
 import com.qcloud.cos.model.PutObjectResult;
+import com.qcloud.cos.model.ciModel.persistence.CIObject;
 import com.qcloud.cos.model.ciModel.persistence.ImageInfo;
+import com.qcloud.cos.model.ciModel.persistence.ProcessResults;
 import com.yzh.aizhikuresourcebackend.config.CosClientConfig;
 import com.yzh.aizhikuresourcebackend.domain.dto.parsing.UploadPictureResultParsing;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
@@ -16,6 +19,7 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.io.File;
 import java.util.Date;
+import java.util.List;
 
 /**
  * 图片上传模板类
@@ -71,7 +75,24 @@ public abstract class PictureUploadTemplate {
             // 5. 解析图片信息 -> 封装
             ImageInfo imageInfo = putPictureObject.getCiUploadResult().getOriginalInfo().getImageInfo();
 
-            // 6. 返回图片解析信息
+            // 5.1 图片处理
+            // 5.1.1 图片压缩成webp格式，获取压缩后的图片信息
+            ProcessResults processResults = putPictureObject.getCiUploadResult().getProcessResults();
+            List<CIObject> ciObjectList = processResults.getObjectList();// 获取图片处理结果
+            if (CollUtil.isNotEmpty(ciObjectList)) {
+                CIObject compressCiObject = ciObjectList.get(0);// 获取压缩后的图片处理结果
+                CIObject thumbnailCiObject = compressCiObject;// 如果没有缩略图，默认使用压缩后的图片处理结果
+                if (ciObjectList.size() > 1) {
+                    thumbnailCiObject = ciObjectList.get(1);// 获取缩略图处理结果
+                }
+                // todo 其实这里可以加一些逻辑，比如保存原图的地址到数据中，那么也就是说要对数据库增加原图rul字段以及UploadPictureResultParsing也要改
+                // 目前为了保证文件空间，暂时做把原图删除的操作，后续如果有需要再改成保存原图地址的方式
+                cosManager.deleteObject(uploadPath);
+
+                return buildResult(originalFilename, compressCiObject, thumbnailCiObject);
+            }
+
+            // 6. 返回图片解析信息（没有压缩）
             return buildResult(uploadPath, originalFilename, imageInfo, tempFile);
 
         } catch (Exception e) {
@@ -121,6 +142,32 @@ public abstract class PictureUploadTemplate {
 
         // 存的是解析之后的格式，而不是原始的图片后缀
         uploadPictureResultParsing.setPicFormat(imageInfo.getFormat());
+        return uploadPictureResultParsing;
+    }
+    /**
+     * 构建图片解析信息
+     * @param originalFilename 原始文件名
+     * @param compressCiObject 压缩后的图片处理结果
+     * @param thumbnailCiObject 缩略图处理结果
+     * @return 图片解析信息
+     */
+    private UploadPictureResultParsing buildResult(String originalFilename, CIObject compressCiObject, CIObject thumbnailCiObject) {
+        UploadPictureResultParsing uploadPictureResultParsing = new UploadPictureResultParsing();
+
+        // key 是图片处理之后的路径，包含了上传路径前缀和文件名称（不包含域名），所以拼接成完整的 URL 时需要加上域名
+        uploadPictureResultParsing.setUrl(cosClientConfig.getHost() + "/" + compressCiObject.getKey());
+        uploadPictureResultParsing.setPicName(FileUtil.mainName(originalFilename));
+        int picWidth = compressCiObject.getWidth();
+        int picHeight = compressCiObject.getHeight();
+        double picScale = NumberUtil.round(picWidth * 1.0 / picHeight, 2).doubleValue();
+        uploadPictureResultParsing.setPicWidth(picWidth);
+        uploadPictureResultParsing.setPicHeight(picHeight);
+        uploadPictureResultParsing.setPicScale(picScale);
+        uploadPictureResultParsing.setPicSize(compressCiObject.getSize().longValue());
+        uploadPictureResultParsing.setThumbnailUrl(cosClientConfig.getHost() + "/" + thumbnailCiObject.getKey());
+
+        // 存的是解析之后的格式，而不是原始的图片后缀
+        uploadPictureResultParsing.setPicFormat(compressCiObject.getFormat());
         return uploadPictureResultParsing;
     }
 

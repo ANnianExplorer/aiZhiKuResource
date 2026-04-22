@@ -104,6 +104,13 @@
             <artifactId>caffeine</artifactId>
             <version>3.1.8</version>
         </dependency>
+        <!-- Spring Session + Redis
+             自动整合，将seesion存储在redis中，可以避免用户登录等操作频繁过期
+        -->
+        <dependency>
+            <groupId>org.springframework.session</groupId>
+            <artifactId>spring-session-data-redis</artifactId>
+        </dependency>
 
     </dependencies>
 

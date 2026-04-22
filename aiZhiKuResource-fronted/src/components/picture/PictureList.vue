@@ -10,11 +10,13 @@
         <a-list-item style="padding: 0">
           <!-- 单张图片 -->
           <a-card hoverable @click="doClickPicture(picture)">
-            <template #cover>
+            <template #cover #placeholder>
               <img
+                style="height: 180px; object-fit: cover"
                 :alt="picture.name"
                 :src="picture.thumbnailUrl ?? picture.url"
-                style="height: 180px; object-fit: cover"
+                loading="lazy"
+                :preview="false"
               />
             </template>
             <a-card-meta :title="picture.name">

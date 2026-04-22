@@ -170,6 +170,7 @@ declare namespace API {
     reviewerId?: number
     reviewerName?: string
     reviewTime?: string
+    thumbnailUrl?: string
   }
 
   type PictureEditRequest = {
@@ -251,6 +252,7 @@ declare namespace API {
     editTime?: string
     updateTime?: string
     user?: UserVO
+    thumbnailUrl?: string
   }
 
   type uploadPictureParams = {

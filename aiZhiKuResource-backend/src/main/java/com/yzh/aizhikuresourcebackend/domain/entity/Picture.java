@@ -119,6 +119,11 @@ public class Picture {
      */
     private Date reviewTime;
 
+    /**
+     * 缩略图
+     */
+    private String thumbnailUrl;
+
 
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;

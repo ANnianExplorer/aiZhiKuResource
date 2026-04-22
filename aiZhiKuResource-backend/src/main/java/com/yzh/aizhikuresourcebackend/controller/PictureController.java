@@ -125,6 +125,9 @@ public class PictureController {
         // 操作数据库
         boolean result = pictureService.removeById(id);
         ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR);
+
+        // 删除资源
+        pictureService.clearPictureFile(oldPicture);
         return ResultUtils.success(true);
     }
 
@@ -238,6 +241,8 @@ public class PictureController {
         return ResultUtils.success(picturePage);
     }
 
+    // todo 前端网页的图片链接，是不是可以进行加密处理，避免被爬虫抓取，因为使用的是COS对象存储，图片链接是公开的，如果直接返回给前端，可能会被爬虫抓取，导致带来不必要的流量和成本。
+    // 可以考虑 CDN 加速服务提供的防盗链功能，或者在返回给前端的图片链接中添加一些动态参数（如时间戳、随机字符串等），并在后端进行验证，确保只有合法的请求才能访问图片资源。
     /**
      * 分页获取图片（脱敏，给用户看）
      */

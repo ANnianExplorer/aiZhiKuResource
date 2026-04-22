@@ -5,6 +5,10 @@ server:
     context-path: /api # 编码路径
     multipart:
       max-file-size: 10MB
+    # cookie
+    session:
+        cookie:
+            max-age: 3600 # 1h
 spring:
   profiles:
     active: local # 激活开发环境配置
@@ -21,7 +25,11 @@ spring:
     database: 0
     host: 127.0.0.1
     port: 6379
-    timeout: 5000
+    timeout: 36000 # 10h
+  # 配置session
+  session:
+    store-type: redis
+    timeout:
 
 # 配置MyBatis-Plus
 mybatis-plus:

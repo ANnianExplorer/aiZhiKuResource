@@ -86,6 +86,51 @@ export async function getPictureVoList(
   })
 }
 
+/** 此处后端没有提供注释 POST /picture/list/page/vo/caffeineCache */
+export async function getPictureVoListByCaffeineCache(
+  body: API.PictureQueryRequest,
+  options?: { [key: string]: any }
+) {
+  return request<API.BaseResponsePagePictureVO>('/picture/list/page/vo/caffeineCache', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    data: body,
+    ...(options || {}),
+  })
+}
+
+/** 此处后端没有提供注释 POST /picture/list/page/vo/multiLevelCache */
+export async function getPictureVoListByMultiLevelCache(
+  body: API.PictureQueryRequest,
+  options?: { [key: string]: any }
+) {
+  return request<API.BaseResponsePagePictureVO>('/picture/list/page/vo/multiLevelCache', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    data: body,
+    ...(options || {}),
+  })
+}
+
+/** 此处后端没有提供注释 POST /picture/list/page/vo/redisCache */
+export async function getPictureVoListByRedisCache(
+  body: API.PictureQueryRequest,
+  options?: { [key: string]: any }
+) {
+  return request<API.BaseResponsePagePictureVO>('/picture/list/page/vo/redisCache', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    data: body,
+    ...(options || {}),
+  })
+}
+
 /** 此处后端没有提供注释 POST /picture/review */
 export async function reviewPicture(
   body: API.PictureReviewRequest,
