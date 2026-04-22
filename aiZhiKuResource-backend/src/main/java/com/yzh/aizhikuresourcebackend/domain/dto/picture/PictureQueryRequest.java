@@ -92,5 +92,15 @@ public class PictureQueryRequest extends PageRequest implements Serializable {
      */
     private String reviewerName;
 
+    /**
+     * 空间 id
+     */
+    private Long spaceId;
+
+    /**
+     * 限定符，用来判断查询的是公共图库，还是私有空间
+     */
+    private boolean bePublic;
+
     private static final long serialVersionUID = 1L;
 }

@@ -3,10 +3,7 @@ package com.yzh.aizhikuresourcebackend.service;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.IService;
-import com.yzh.aizhikuresourcebackend.domain.dto.picture.PictureQueryRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.picture.PictureReviewRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.picture.PictureUploadByBatchRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.picture.PictureUploadRequest;
+import com.yzh.aizhikuresourcebackend.domain.dto.picture.*;
 import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.vo.picture.PictureVO;
@@ -30,6 +27,20 @@ public interface PictureService extends IService<Picture> {
                             Object inputResource,
                             PictureUploadRequest pictureUploadRequest,
                             User loginUser);
+
+    /**
+     * 封装删除业务逻辑
+     * @param pictureId 图片id
+     * @param loginUser 当前登录用户
+     */
+    void deletePicture(Long pictureId, User loginUser);
+
+    /**
+     * 封装用户编辑业务逻辑
+     * @param pictureEditRequest 图片编辑请求
+     * @param request 请求
+     */
+    void editPicture(PictureEditRequest pictureEditRequest, User loginUser);
 
     /**
      * 获取图片列表封装的方法，可以为原有的图片关联创建用户的信息
@@ -96,4 +107,12 @@ public interface PictureService extends IService<Picture> {
      * @param oldPicture
      */
     void clearPictureFile(Picture oldPicture);
+
+    /**
+     * 校验图片空间权限
+     * @param loginUser  当前登录用户
+     * @param picture 图片信息
+     *
+     */
+    void checkPictureSpaceAuth(User loginUser, Picture picture);
 }
