@@ -3,6 +3,7 @@ package com.yzh.aizhikuresourcebackend.domain.entity;
 import com.baomidou.mybatisplus.annotation.*;
 import lombok.Data;
 
+import java.io.Serializable;
 import java.util.Date;
 
 /**
@@ -11,7 +12,7 @@ import java.util.Date;
  */
 @TableName(value ="picture")
 @Data
-public class Picture {
+public class Picture implements Serializable {
     /**
      * id
      */
@@ -123,6 +124,11 @@ public class Picture {
      * 缩略图
      */
     private String thumbnailUrl;
+
+    /**
+     * 空间id
+     */
+    private Long spaceId;
 
 
     @TableField(exist = false)

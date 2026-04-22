@@ -22,11 +22,12 @@
             <result property="updateTime" column="updateTime" jdbcType="TIMESTAMP"/>
             <result property="isDelete" column="isDelete" jdbcType="TINYINT"/>
             <result property="reviewStatus" column="reviewStatus" jdbcType="INTEGER"/>
-            <result property="reviewMessage" column="reviewMessage" jdbcType="VARCHAR"/>
-            <result property="reviewerId" column="reviewerId" jdbcType="BIGINT"/>
+        <result property="reviewMessage" column="reviewMessage" jdbcType="VARCHAR"/>
+        <result property="reviewerId" column="reviewerId" jdbcType="BIGINT"/>
         <result property="reviewerName" column="reviewerName" jdbcType="VARCHAR"/>
         <result property="reviewTime" column="reviewTime" jdbcType="TIMESTAMP"/>
         <result property="thumbnailUrl" column="thumbnailUrl" jdbcType="VARCHAR"/>
+        <result property="spaceId" column="spaceId" jdbcType="BIGINT"/>
     </resultMap>
 
     <sql id="Base_Column_List">
@@ -36,6 +37,6 @@
         picScale,picFormat,userId,
         createTime,editTime,updateTime,
         isDelete,reviewStatus,reviewMessage,
-        reviewerId,reviewerName,reviewTime,thumbnailUrl
+        reviewerId,reviewerName,reviewTime,thumbnailUrl,spaceId
     </sql>
 </mapper>
