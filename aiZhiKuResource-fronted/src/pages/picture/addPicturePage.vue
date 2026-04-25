@@ -1,21 +1,22 @@
 <template>
   <div id="addPicturePage">
-
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px">
       <h1 style="margin-bottom: 18px">
-        {{route.query.id ? '编辑图片' : '添加图片'}}
+        {{ route.query.id ? '编辑图片' : '添加图片' }}
       </h1>
-      <a-button type="primary" @click="goBack"> 返回上一页 </a-button>
+      <a-button type="primary" @click="goBack"> 返回上一页</a-button>
     </div>
-<!--    <PictureUpload :picture="picture" :onSuccess="onSuccess"/>-->
+    <!--    <PictureUpload :picture="picture" :onSuccess="onSuccess"/>-->
     <!-- 选择上传方式 -->
-    <a-tabs v-model:activeKey="uploadType"
-    >>
+    <a-typography-paragraph v-if="spaceId" type="secondary">
+      上传至空间 <a :href="`/space/${spaceId}`">{{ spaceName }}</a>
+    </a-typography-paragraph>
+    <a-tabs v-model:activeKey="uploadType">
       <a-tab-pane key="file" tab="文件上传">
-        <PictureUpload :picture="picture" :onSuccess="onSuccess" />
+        <PictureUpload :picture="picture" :spaceId="spaceId" :onSuccess="onSuccess" />
       </a-tab-pane>
       <a-tab-pane key="url" tab="URL 上传" force-render>
-        <UrlPictureUpload :picture="picture" :onSuccess="onSuccess" />
+        <UrlPictureUpload :picture="picture" :spaceId="spaceId" :onSuccess="onSuccess" />
       </a-tab-pane>
     </a-tabs>
     <a-form
@@ -55,7 +56,7 @@
       </a-form-item>
       <a-form-item>
         <a-button type="primary" html-type="submit" style="width: 100%">
-          {{route.query.id ? '编辑' : '创建'}}
+          {{ route.query.id ? '编辑' : '创建' }}
         </a-button>
       </a-form-item>
     </a-form>
@@ -64,11 +65,20 @@
 <script setup lang="ts">
 import PictureUpload from '@/components/picture/PictureUpload.vue'
 import UrlPictureUpload from '@/components/picture/URLPictureUpload.vue'
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { message } from 'ant-design-vue'
 import router from '@/router'
 import { editPicture, getPictureById, getPictureVoById, listPictureTagCategory } from '@/api/pictureController'
 import { useRoute } from 'vue-router'
+import { useLoginUserStore } from '@/stores/useLoginUserStore'
+import ACCESS_ENUM from '@/access/accessEnum'
+import { getSpaceVoById } from '@/api/spaceController'
+import { getUserById } from '@/api/adminUserController'
+
+const loginUserStore = useLoginUserStore()
+
+// console.log('loginUserStore.loginUser', loginUserStore.loginUser)
+// console.log('loginUserStore.loginUser.userRole', loginUserStore.loginUser.userRole)
 
 /**
  * 父传子 (数据向下)：父组件将 picture.value 通过 :picture="picture" 传给子组件，子组件用来回显图片。
@@ -77,6 +87,25 @@ import { useRoute } from 'vue-router'
  */
 const picture = ref<API.PictureVO>()
 const pictureForm = reactive<API.PictureEditRequest>({})
+
+const route = useRoute()
+// 获取空间ID
+const spaceId = computed(() => {
+  return route.query?.spaceId
+})
+const spaceName = ref<string>('')
+
+const getSpaceName = async () => {
+  // 获取空间名称
+  if (spaceId.value) {
+    const res = await getSpaceVoById({
+      id: spaceId.value
+    })
+    if (res.data.code === 0 && res.data.data) {
+      spaceName.value = res.data.data.spaceName
+    }
+  }
+}
 
 // 上传方式，默认为文件上传
 const uploadType = ref<'file' | 'url'>('file')
@@ -87,10 +116,10 @@ const onSuccess = (newPicture: API.PictureVO) => {
 }
 
 const handleSubmit = async (values: any) => {
-/*  console.log('表单提交，值为：', values)
-  console.log("picture",picture)
-  console.log("picture.value",picture.value)
-  console.log("picture.value.id",picture.value.id)*/
+  /*  console.log('表单提交，值为：', values)
+    console.log("picture",picture)
+    console.log("picture.value",picture.value)
+    console.log("picture.value.id",picture.value.id)*/
   console.log('表单提交，值为：', values)
   // 这个values是通过vue的form组件获取的，原理是form组件的submit方法会触发一个事件，
   // 这个事件会把表单内所有带有name属性的组件的值收集起来，组成一个对象传给handleSubmit函数。所以values就是这个对象。
@@ -102,16 +131,24 @@ const handleSubmit = async (values: any) => {
   // 发送请求
   const res = await editPicture({
     id: pictureId,
-    ...values,
+    spaceId: spaceId.value,
+    ...values
   })
   if (res.data.code === 0 && res.data.data) {
     message.success('操作成功！')
     // 跳转到首页 todo 后续在完善用户上传
-    router.push({
-      path: `/picture/${pictureId}`,
-    })
+    if (spaceId.value || loginUserStore.loginUser.userRole === ACCESS_ENUM.ADMIN) {
+      // 是空间页
+      router.push({
+        path: `/picture/${pictureId}`
+      })
+    } else {
+      console.log('不是管理员')
+      // 去首页
+      router.push('/')
+    }
   } else {
-    message.error('操作成功，' + res.data.message)
+    message.error('操作失败，' + res.data.message)
   }
 }
 
@@ -126,31 +163,24 @@ const getTagAndCategoryList = async () => {
     tagOptions.value = (res.data.data.tagList ?? []).map((data: string) => {
       return {
         value: data,
-        label: data,
+        label: data
       }
     })
     categoryOptions.value = (res.data.data.categoryList ?? []).map((data: string) => {
       return {
         value: data,
-        label: data,
+        label: data
       }
     })
   }
 }
-// 首次进入页面时获取标签和分类列表
-onMounted(() => {
-  getTagAndCategoryList()
-})
-
-const route = useRoute()
-
 // 获取老数据
 const getOldPicture = async () => {
   // 获取数据
   const id = route.query?.id
   if (id) {
     const res = await getPictureVoById({
-      id: id,
+      id: id
     })
     if (res.data.code === 0 && res.data.data) {
       const data = res.data.data
@@ -170,6 +200,8 @@ const goBack = () => {
 
 onMounted(() => {
   getOldPicture()
+  getSpaceName()
+  getTagAndCategoryList()
 })
 </script>
 

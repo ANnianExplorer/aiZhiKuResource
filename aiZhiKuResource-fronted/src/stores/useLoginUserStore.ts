@@ -4,7 +4,7 @@ import { getCurrentUser } from '@/api/userController'
 
 export const useLoginUserStore = defineStore("loginUser", () => {
   const loginUser = ref<API.UserLoginVO>({
-    userName: "未登录",
+    userName: "未登录"
   });
 
   async function fetchLoginUser() {

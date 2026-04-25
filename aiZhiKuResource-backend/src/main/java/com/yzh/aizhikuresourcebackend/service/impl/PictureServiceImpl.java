@@ -90,6 +90,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         Long spaceId = pictureUploadRequest.getSpaceId();
         // 不为空就是私有空间，空就是公共空间，不需要校验权限
         if (spaceId != null) {
+            // todo 后续为了区分查看图片属于哪个空间，会考虑增加空间类型字段或者新建表来存空间中的图片信息
             // 如果有空间 id，就要判断空间是否存在
             Space space = spaceService.getById(spaceId);
             ThrowUtils.throwIf(space == null, ErrorCode.NOT_FOUND_ERROR, "空间不存在");
@@ -158,17 +159,26 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
 
         // 5. 通过事务控制来完成图片保存和空间信息的更新（如果有空间的话）
         Long finalSpaceId = spaceId;
+
+        Long oldPictureSize = 0L;
+        if (oldPicture != null) {
+            oldPictureSize = oldPicture.getPicSize();
+        }
+        Long finalOldPictureSize = oldPictureSize;
+
         transactionTemplate.execute(status -> {
             boolean save = this.saveOrUpdate(picture);
             ThrowUtils.throwIf(!save, ErrorCode.OPERATION_ERROR, "保存图片信息失败");
 
-            // 更新空间额度信息
-            boolean update = spaceService.lambdaUpdate()
-                    .eq(Space::getId, finalSpaceId)
-                    .setSql("totalSize = totalSize + " + picture.getPicSize() + "-" + oldPicture.getPicSize())
-                    .setSql("totalCount = totalCount + 1")
-                    .update();
-            ThrowUtils.throwIf(!update, ErrorCode.OPERATION_ERROR, "更新空间信息失败");
+            if (finalSpaceId != null) {
+                // 更新空间额度信息
+                boolean update = spaceService.lambdaUpdate()
+                        .eq(Space::getId, finalSpaceId)
+                        .setSql("totalSize = totalSize + " + picture.getPicSize() + " - " + finalOldPictureSize)
+                        .setSql("totalCount = totalCount + " + (picture.getId() == null ? 1 : 0))
+                        .update();
+                ThrowUtils.throwIf(!update, ErrorCode.OPERATION_ERROR, "更新空间信息失败");
+            }
             return true;
         });
         return PictureVO.objToVo(picture);
@@ -207,11 +217,10 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         // 添加用户信息
         picture.setUserId(loginUser.getId());
 
-        // 添加审核信息
-        fillReviewInfo(picture, loginUser);
-
         // 添加空间信息
         picture.setSpaceId(spaceId);
+        // 添加审核信息
+        fillReviewInfo(picture, loginUser);
 
         // 5. 如果是更新
         if (pictureId != null) {
@@ -293,18 +302,46 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         // 设置编辑时间
         picture.setEditTime(new Date());
         // 数据校验
-        this.validPicture(picture);
+        validPicture(picture);
         // 判断是否存在
         long id = pictureEditRequest.getId();
         Picture oldPicture = this.getById(id);
         ThrowUtils.throwIf(oldPicture == null, ErrorCode.NOT_FOUND_ERROR);
         // 权限校验
-        this.checkPictureSpaceAuth(loginUser, oldPicture);
+        checkPictureSpaceAuth(loginUser, oldPicture);
         // 添加审核信息
         this.fillReviewInfo(picture, loginUser);
         // 操作数据库
         boolean result = this.updateById(picture);
-        ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR);
+
+        // todo 编辑图片这里，还是和上传的地方有问题，这里没有更新空间信息，如果编辑的图片信息中包含了空间 id 的话，那么就要更新空间信息，如果没有的话，就不更新空间信息，这个逻辑有点麻烦，后续可以考虑优化一下，比如说在编辑图片的时候，不允许修改空间 id，这样就可以避免这个问题了
+        if (result) {
+            // 删除对象存储
+            this.clearPictureFile(oldPicture);
+        } else {
+            log.error("编辑图片失败，id = {}", id);
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "编辑图片失败");
+        }
+//        // 5. 通过事务控制来完成删除和空间信息的更新（如果有空间的话）
+//        transactionTemplate.execute(status -> {
+//            // 操作数据库
+//            boolean result = this.updateById(picture);
+//            if (result) {
+//                log.info("编辑图片成功，id = {}", picture.getId());
+//                // 删除资源
+//                this.clearPictureFile(oldPicture);
+//            } else {
+//                log.error("编辑图片失败，id = {}", picture.getId());
+//                throw new BusinessException(ErrorCode.OPERATION_ERROR, "编辑图片失败");
+//            }
+//            // 更新空间额度信息
+//            boolean update = spaceService.lambdaUpdate()
+//                    .eq(Space::getId, oldPicture.getSpaceId())
+//                    .setSql("totalSize = totalSize - " + oldPicture.getPicSize() + " + " + picture.getPicSize())
+//                    .update();
+//            ThrowUtils.throwIf(!update, ErrorCode.OPERATION_ERROR, "更新空间信息失败");
+//            return true;
+//        });
     }
 
     /**
@@ -415,6 +452,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         Long userId = pictureQueryRequest.getUserId();
         Long spaceId = pictureQueryRequest.getSpaceId();
         boolean isPublic = pictureQueryRequest.isBePublic();
+        boolean isSpace = pictureQueryRequest.isBeSpace();
 
         String sortField = pictureQueryRequest.getSortField();
         String sortOrder = pictureQueryRequest.getSortOrder();
@@ -424,6 +462,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         queryWrapper.eq(ObjectUtil.isNotEmpty(userId), "userId", userId);
         queryWrapper.eq(ObjectUtil.isNotEmpty(spaceId), "spaceId", spaceId);
         queryWrapper.isNull(isPublic, "spaceId");// 如果是公共图库，则spaceId为null
+        queryWrapper.isNull(isSpace, "reviewerName");// 私有图库，不需要审核人，则reviewerName为null
         queryWrapper.eq(ObjectUtil.isNotEmpty(picSize), "picSize", picSize);
         queryWrapper.eq(ObjectUtil.isNotEmpty(picWidth), "picWidth", picWidth);
         queryWrapper.eq(ObjectUtil.isNotEmpty(picHeight), "picHeight", picHeight);
@@ -509,18 +548,29 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
      */
     @Override
     public void fillReviewInfo(Picture picture, User loginUser) {
-        // 管理员上传的图片应当是自动过审，而用户上传的图片必须是待审核
-        if (userService.isAdmin(loginUser)) {
+
+        // 如果是私密空间的图片
+        if (picture.getSpaceId() != null) {
+            // 私密空间的图片默认是通过审核的
             picture.setReviewStatus(PictureReviewStatusEnum.PASS.getValue());
             picture.setReviewerId(loginUser.getId());
             picture.setReviewTime(new Date());
-            picture.setReviewerName(loginUser.getUserName());
-            picture.setReviewMessage("管理员上传自动通过");
+            //picture.setReviewerName(loginUser.getUserName()); // todo 先让他为空，为了验证图片管理的tab切换是否能行
+            picture.setReviewMessage("私密空间图片自动通过");
+            return;
         } else {
-            // 用户上传的图片默认是待审核状态
-            picture.setReviewStatus(PictureReviewStatusEnum.REVIEWING.getValue());
+            // 管理员上传的图片应当是自动过审，而用户上传的图片必须是待审核
+            if (userService.isAdmin(loginUser)) {
+                picture.setReviewStatus(PictureReviewStatusEnum.PASS.getValue());
+                picture.setReviewerId(loginUser.getId());
+                picture.setReviewTime(new Date());
+                picture.setReviewerName(loginUser.getUserName());
+                picture.setReviewMessage("管理员上传自动通过");
+            } else {
+                // 用户上传的图片默认是待审核状态
+                picture.setReviewStatus(PictureReviewStatusEnum.REVIEWING.getValue());
+            }
         }
-
     }
 
     /**
@@ -604,12 +654,16 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         if (count > 1) {
             return;
         }
+        // 拿到key，也就是去掉域名的路径
+        String host = cosManager.getObjectUrl();
+        String key1 = pictureUrl.replace(host + "/", "");
         // FIXME 注意，这里的 url 包含了域名，实际上只要传 key 值（存储路径）就够了
-        cosManager.deleteObject(oldPicture.getUrl());
+        cosManager.deleteObject(key1);
         // 清理缩略图
         String thumbnailUrl = oldPicture.getThumbnailUrl();
-        if (StrUtil.isNotBlank(thumbnailUrl)) {
-            cosManager.deleteObject(thumbnailUrl);
+        String key2 = thumbnailUrl.replace(host + "/", "");
+        if (StrUtil.isNotBlank(key2)) {
+            cosManager.deleteObject(key2);
         }
     }
 

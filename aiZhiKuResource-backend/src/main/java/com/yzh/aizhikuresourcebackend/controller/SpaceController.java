@@ -64,7 +64,7 @@ public class SpaceController {
      * 删除空间
      */
     @PostMapping("/delete")
-    public BaseResponse<Boolean> deletePicture(@RequestBody DeleteRequest deleteRequest, HttpServletRequest request) {
+    public BaseResponse<Boolean> deleteSpace(@RequestBody DeleteRequest deleteRequest, HttpServletRequest request) {
         if (deleteRequest == null || deleteRequest.getId() <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "请求参数错误");
         }
@@ -76,7 +76,7 @@ public class SpaceController {
         // 仅本人或管理员可删除
         spaceService.checkSpaceAuth(loginUser, oldSpace);
         // 操作数据库
-        boolean result = pictureService.removeById(id);
+        boolean result = spaceService.removeById(id);
         ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR);
         return ResultUtils.success(true);
     }
@@ -86,7 +86,7 @@ public class SpaceController {
      */
     @PostMapping("/update")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    public BaseResponse<Boolean> updatePicture(@RequestBody SpaceUpdateRequest spaceUpdateRequest, HttpServletRequest request) {
+    public BaseResponse<Boolean> updateSpace(@RequestBody SpaceUpdateRequest spaceUpdateRequest, HttpServletRequest request) {
         if (spaceUpdateRequest == null || spaceUpdateRequest.getId() <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -117,7 +117,7 @@ public class SpaceController {
      */
     @GetMapping("/get")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    public BaseResponse<Space> getPictureById(long id, HttpServletRequest request) {
+    public BaseResponse<Space> getSpaceById(long id, HttpServletRequest request) {
         ThrowUtils.throwIf(id <= 0, ErrorCode.PARAMS_ERROR);
         // 查询数据库
         Space space = spaceService.getById(id);
@@ -130,7 +130,7 @@ public class SpaceController {
      * 根据 id 获取空间（封装类）
      */
     @GetMapping("/get/vo")
-    public BaseResponse<SpaceVO> getPictureVOById(long id, HttpServletRequest request) {
+    public BaseResponse<SpaceVO> getSpaceVOById(long id, HttpServletRequest request) {
         ThrowUtils.throwIf(id <= 0, ErrorCode.PARAMS_ERROR);
         // 查询数据库
         // 添加审核过滤，普通用户只能看到审核通过的空间
@@ -147,7 +147,7 @@ public class SpaceController {
      * 编辑空间（给用户使用）
      */
     @PostMapping("/edit")
-    public BaseResponse<Boolean> editPicture(@RequestBody SpaceEditRequest spaceEditRequest, HttpServletRequest request) {
+    public BaseResponse<Boolean> editSpace(@RequestBody SpaceEditRequest spaceEditRequest, HttpServletRequest request) {
         if (spaceEditRequest == null || spaceEditRequest.getId() <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -177,7 +177,7 @@ public class SpaceController {
      */
     @PostMapping("/list/page")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    public BaseResponse<Page<Space>> getPictureList(@RequestBody SpaceQueryRequest spaceQueryRequest) {
+    public BaseResponse<Page<Space>> getSpaceList(@RequestBody SpaceQueryRequest spaceQueryRequest) {
         ThrowUtils.throwIf(spaceQueryRequest == null, ErrorCode.PARAMS_ERROR);
         // 构建分页对象
         int current = spaceQueryRequest.getCurrent();
@@ -192,7 +192,7 @@ public class SpaceController {
      * 分页获取空间（脱敏，给用户看）
      */
     @PostMapping("/list/page/vo")
-    public BaseResponse<Page<SpaceVO>> getPictureVOList(@RequestBody SpaceQueryRequest spaceQueryRequest, HttpServletRequest request) {
+    public BaseResponse<Page<SpaceVO>> getSpaceVOList(@RequestBody SpaceQueryRequest spaceQueryRequest, HttpServletRequest request) {
         ThrowUtils.throwIf(spaceQueryRequest == null, ErrorCode.PARAMS_ERROR);
         // 构建分页对象
         int current = spaceQueryRequest.getCurrent();

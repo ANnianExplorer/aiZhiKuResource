@@ -32,10 +32,16 @@
               </template>
             </a-card-meta>
             <template v-if="showOp" #actions>
-              <ShareAltOutlined @click="(e) => doShare(picture, e)" />
-              <SearchOutlined @click="(e) => doSearch(picture, e)" />
               <EditOutlined v-if="canEdit" @click="(e) => doEdit(picture, e)" />
-              <DeleteOutlined v-if="canDelete" @click="(e) => doDelete(picture, e)" />
+              <a-popconfirm
+                v-if="canDelete"
+                title="确定要删除该图片吗？"
+                ok-text="确定"
+                cancel-text="取消"
+                @confirm="(e) => doDelete(picture, e)"
+              >
+                <DeleteOutlined @click="(e) => e.stopPropagation()" />
+              </a-popconfirm>
             </template>
           </a-card>
         </a-list-item>
@@ -55,7 +61,7 @@ import {
 } from '@ant-design/icons-vue'
 import { deletePicture } from '@/api/pictureController'
 import { message } from 'ant-design-vue'
-import { ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 /*import ShareModal from '@/components/picture/ShareModal.vue'*/
 
 interface Props {
@@ -132,6 +138,7 @@ const doShare = (picture, e) => {
     shareModalRef.value.openModal()
   }
 }
+
 </script>
 
 <style scoped></style>

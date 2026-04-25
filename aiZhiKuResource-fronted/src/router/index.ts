@@ -10,6 +10,10 @@ import AddPicturePage from '@/pages/picture/addPicturePage.vue'
 import PictureDetailPage from '@/pages/picture/PictureDetailPage.vue'
 import No_404 from '@/views/No_404.vue'
 import AddPictureBatchPage from '@/pages/admin/addPictureBatchPage.vue'
+import SpaceManagePage from '@/pages/admin/SpaceManagePage.vue'
+import AddSpacePage from '@/pages/space/AddSpacePage.vue'
+import MySpacePage from '@/pages/space/MySpacePage.vue'
+import SpaceDetailPage from '@/pages/space/SpaceDetailPage.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -61,9 +65,42 @@ const router = createRouter({
       },
     },
     {
+      path: '/admin/spaceManage',
+      name: '空间管理',
+      component: SpaceManagePage,
+      meta: {
+        access: ACCESS_ENUM.ADMIN,
+      },
+    },
+    {
+      path: '/add_space',
+      name: '创建空间',
+      component: AddSpacePage,
+    },
+    {
+      path: '/my_space',
+      name: '我的空间',
+      component: MySpacePage,
+      meta: {
+        access: ACCESS_ENUM.USER,
+      },
+    },
+    {
+      path: '/space/:id',
+      name: '空间详情',
+      component: SpaceDetailPage,
+      props: true,
+      meta: {
+        access: ACCESS_ENUM.USER,
+      },
+    },
+    {
       path: '/add_picture',
       name: '创建图片',
       component: AddPicturePage,
+      meta: {
+        access: ACCESS_ENUM.USER,
+      },
     },
     {
       path: '/add_picture/batch',

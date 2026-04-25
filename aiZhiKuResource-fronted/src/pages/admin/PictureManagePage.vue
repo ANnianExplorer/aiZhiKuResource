@@ -8,44 +8,113 @@
         <a-button type="primary" href="/add_picture/batch" ghost>+ 批量创建图片</a-button>
       </a-space>
     </a-flex>
+
+<!--    <a-tabs v-model:activeKey="spaceId">-->
+<!--      <a-tab-pane key="public" tab="公共图库">-->
+
+<!--      </a-tab-pane>-->
+<!--      <a-tab-pane key="space" tab="私有空间" force-render>-->
+
+<!--      </a-tab-pane>-->
+<!--    </a-tabs>-->
+
+<!--    <div style="margin-bottom: 16px" />-->
+<!--    &lt;!&ndash; 搜索表单 &ndash;&gt;-->
+<!--    <a-form layout="inline" :model="searchParams" @finish="doSearch">-->
+<!--      <a-form-item label="关键词">-->
+<!--        <a-input-->
+<!--          v-model:value="searchParams.searchText"-->
+<!--          placeholder="从名称和简介搜索"-->
+<!--          allow-clear-->
+<!--        />-->
+<!--      </a-form-item>-->
+<!--      <a-form-item label="类型">-->
+<!--        <a-auto-complete-->
+<!--          v-model:value="searchParams.category"-->
+<!--          placeholder="请输入分类"-->
+<!--          allowClear-->
+<!--          :options="categoryOptions"-->
+<!--        />-->
+<!--      </a-form-item>-->
+<!--      <a-form-item label="标签">-->
+<!--        <a-select-->
+<!--          v-model:value="searchParams.tags"-->
+<!--          mode="tags"-->
+<!--          placeholder="请输入标签"-->
+<!--          style="min-width: 180px"-->
+<!--          allow-clear-->
+<!--          :options="tagOptions"-->
+<!--        />-->
+<!--      </a-form-item>-->
+<!--      <a-form-item name="reviewStatus" label="审核状态">-->
+<!--        <a-select-->
+<!--          v-model:value="searchParams.reviewStatus"-->
+<!--          style="min-width: 180px"-->
+<!--          placeholder="请选择审核状态"-->
+<!--          :options="PIC_REVIEW_STATUS_OPTIONS"-->
+<!--          allow-clear-->
+<!--        />-->
+<!--      </a-form-item>-->
+<!--      <a-form-item label="审核人">-->
+<!--        <a-input v-model:value="searchParams.reviewerName" placeholder="请输入审核人姓名" allow-clear />-->
+<!--      </a-form-item>-->
+<!--      <a-form-item>-->
+<!--        <a-button type="primary" html-type="submit">搜索</a-button>-->
+<!--      </a-form-item>-->
+<!--    </a-form>-->
     <div style="margin-bottom: 16px" />
-    <!-- 搜索表单 -->
-    <a-form layout="inline" :model="searchParams" @finish="doSearch">
-      <a-form-item label="关键词">
-        <a-input
-          v-model:value="searchParams.searchText"
-          placeholder="从名称和简介搜索"
-          allow-clear
-        />
-      </a-form-item>
-      <a-form-item label="类型">
-        <a-input v-model:value="searchParams.category" placeholder="请输入类型" allow-clear />
-      </a-form-item>
-      <a-form-item label="标签">
-        <a-select
-          v-model:value="searchParams.tags"
-          mode="tags"
-          placeholder="请输入标签"
-          style="min-width: 180px"
-          allow-clear
-        />
-      </a-form-item>
-      <a-form-item name="reviewStatus" label="审核状态">
-        <a-select
-          v-model:value="searchParams.reviewStatus"
-          style="min-width: 180px"
-          placeholder="请选择审核状态"
-          :options="PIC_REVIEW_STATUS_OPTIONS"
-          allow-clear
-        />
-      </a-form-item>
-      <a-form-item label="审核人">
-        <a-input v-model:value="searchParams.reviewerName" placeholder="请输入审核人姓名" allow-clear />
-      </a-form-item>
-      <a-form-item>
-        <a-button type="primary" html-type="submit">搜索</a-button>
-      </a-form-item>
-    </a-form>
+    <a-tabs v-model:activeKey="activeTab" @change="doTabChange">
+      <!-- 公共图库 Tab -->
+      <a-tab-pane key="public" tab="公共图库">
+        <a-form layout="inline" :model="searchParams" @finish="doSearch">
+          <a-form-item label="关键词">
+            <a-input v-model:value="searchParams.searchText" placeholder="从名称和简介搜索" allow-clear />
+          </a-form-item>
+          <a-form-item label="类型">
+            <a-auto-complete v-model:value="searchParams.category" placeholder="请输入分类" allowClear :options="categoryOptions" />
+          </a-form-item>
+          <a-form-item label="标签">
+            <a-select v-model:value="searchParams.tags" mode="tags" placeholder="请输入标签" style="min-width: 180px" allow-clear :options="tagOptions" />
+          </a-form-item>
+          <!-- 公共图库保留审核信息搜索 -->
+          <a-form-item name="reviewStatus" label="审核状态">
+            <a-select v-model:value="searchParams.reviewStatus" style="min-width: 180px" placeholder="请选择审核状态" :options="PIC_REVIEW_STATUS_OPTIONS" allow-clear />
+          </a-form-item>
+          <a-form-item label="审核人">
+            <a-input v-model:value="searchParams.reviewerName" placeholder="请输入审核人姓名" allow-clear />
+          </a-form-item>
+          <a-form-item>
+            <a-button type="primary" html-type="submit">搜索</a-button>
+          </a-form-item>
+        </a-form>
+      </a-tab-pane>
+
+      <!-- 私有空间 Tab -->
+      <a-tab-pane key="space" tab="私有空间" force-render>
+        <a-form layout="inline" :model="searchParams" @finish="doSearch">
+          <a-form-item label="关键词">
+            <a-input v-model:value="searchParams.searchText" placeholder="从名称和简介搜索" allow-clear />
+          </a-form-item>
+          <!-- 新增空间维度的搜索 -->
+          <a-form-item label="空间 ID">
+            <a-input v-model:value="searchParams.spaceId" placeholder="请输入空间 ID" allow-clear />
+          </a-form-item>
+          <!-- 暂时提供空间名称字段体验，需要后端 PictureQueryRequest 配合增加 spaceName 字段支持 -->
+          <!-- <a-form-item label="空间名称">
+            <a-input v-model:value="searchParams.spaceName" placeholder="请输入空间名称" allow-clear />
+          </a-form-item> -->
+          <a-form-item label="类型">
+            <a-auto-complete v-model:value="searchParams.category" placeholder="请输入分类" allowClear :options="categoryOptions" />
+          </a-form-item>
+          <a-form-item label="标签">
+            <a-select v-model:value="searchParams.tags" mode="tags" placeholder="请输入标签" style="min-width: 180px" allow-clear :options="tagOptions" />
+          </a-form-item>
+          <a-form-item>
+            <a-button type="primary" html-type="submit">搜索</a-button>
+          </a-form-item>
+        </a-form>
+      </a-tab-pane>
+    </a-tabs>
     <div style="margin-bottom: 16px" />
     <!-- 表格 -->
     <a-table
@@ -139,7 +208,8 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import {
   deletePicture,
-  getPictureList, reviewPicture
+  getPictureList, listPictureTagCategory,
+  reviewPicture
 
 } from '@/api/pictureController'
 import { message } from 'ant-design-vue'
@@ -150,6 +220,8 @@ import {
 } from '@/constants/picture'
 import dayjs from 'dayjs'
 import { getUserById } from '@/api/adminUserController'
+import PictureUpload from '@/components/picture/PictureUpload.vue'
+import UrlPictureUpload from '@/components/picture/URLPictureUpload.vue'
 
 const columns = [
   {
@@ -213,21 +285,62 @@ const columns = [
 // 定义数据
 const dataList = ref<API.Picture[]>([])
 const total = ref(0)
-
+const tagOptions = ref<string[]>([])
+const categoryOptions = ref<string[]>([])
+// 通过接口得到
+const getTagAndCategoryList = async () => {
+  const res = await listPictureTagCategory()
+  if (res.data.code === 0 && res.data.data) {
+    tagOptions.value = (res.data.data.tagList ?? []).map((data: string) => {
+      return {
+        value: data,
+        label: data,
+      }
+    })
+    categoryOptions.value = (res.data.data.categoryList ?? []).map((data: string) => {
+      return {
+        value: data,
+        label: data,
+      }
+    })
+  }
+}
 // 搜索条件
 const searchParams = reactive<API.PictureQueryRequest>({
   current: 1,
   pageSize: 10,
   sortField: 'createTime',
   sortOrder: 'descend',
+  bePublic: true,
+  beSpace: false,
 })
+
+// 定义当前激活的 Tab
+const activeTab = ref<'public' | 'space'>('public')
+
+// Tab 切换时的回调
+const doTabChange = (key: string) => {
+  // 切换选项卡时重置页码
+  searchParams.current = 1
+  // 触发刷新
+  fetchData()
+}
+
 
 // 获取数据
 const fetchData = async () => {
-  const res = await getPictureList({
-    ...searchParams,
-    nullSpaceId: true,
-  })
+  // 核心：不要直接把响应式对象原封不动丢到包含扩展逻辑的请求里
+  // 这里必须要显式地给 nullSpaceId 赋值（或删除），避免缓存残留
+  const params: API.PictureQueryRequest = { ...searchParams }
+
+  if (activeTab.value === 'space') {
+    // 公共图库：必须确保 spaceId 被置空，且带上 nullSpaceId 标识
+    params.bePublic = false
+    params.beSpace = true
+    params.reviewStatus = PIC_REVIEW_STATUS_ENUM.PASS
+  }
+
+  const res = await getPictureList(params)
   if (res.data.code === 0 && res.data.data) {
     dataList.value = res.data.data.records ?? []
     total.value = res.data.data.total ?? 0
@@ -235,10 +348,24 @@ const fetchData = async () => {
     message.error('获取数据失败，' + res.data.message)
   }
 }
+// // 获取数据
+// const fetchData = async () => {
+//   const res = await getPictureList({
+//     ...searchParams,
+//     nullSpaceId: true,
+//   })
+//   if (res.data.code === 0 && res.data.data) {
+//     dataList.value = res.data.data.records ?? []
+//     total.value = res.data.data.total ?? 0
+//   } else {
+//     message.error('获取数据失败，' + res.data.message)
+//   }
+// }
 
 // 页面加载时获取数据，请求一次
 onMounted(() => {
   fetchData()
+  getTagAndCategoryList()
 })
 
 // 分页参数

@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
@@ -46,6 +47,7 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
     @Resource
     private TransactionTemplate transactionTemplate;// 事务模板，提供编程式事务管理的支持，可以在代码中手动控制事务的开始、提交和回滚
 
+    private static final ConcurrentHashMap<Long, Object> LOCK_MAP = new ConcurrentHashMap<>();
     /**
      * 创建空间
      *
@@ -77,8 +79,29 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "空间创建权限错误，只能创建普通版空间");
         }
 
-        // 4. 控制同一个用户只能创建一个私有空间
-        String lock = String.valueOf(userId).intern();
+        Object lock = LOCK_MAP.computeIfAbsent(userId, k -> new Object());
+
+        synchronized (lock) {
+            // 事务控制，保证在判断和创建空间的过程中不会有其他线程插入数据，导致重复创建空间
+            Long newSpaceId = transactionTemplate.execute(status -> {
+                // 判断是否已经有了空间
+                boolean exists = this.lambdaQuery()
+                        .eq(Space::getUserId, userId)
+                        .exists();
+                // 已有空间
+                if (exists) {
+                    throw new BusinessException(ErrorCode.OPERATION_ERROR, "用户已经创建过空间");
+                }
+                // 创建空间
+                boolean save = this.save(space);
+                ThrowUtils.throwIf(!save, ErrorCode.OPERATION_ERROR, "空间创建失败");
+                return space.getId();
+            });
+            return Optional.ofNullable(newSpaceId).orElse(-1L);
+        }
+
+                // 4. 控制同一个用户只能创建一个私有空间
+        /*String lock = String.valueOf(userId).intern();
         // 锁住用户id，保证同一个用户在同一时间只能创建一个空间，避免重复创建空间
         synchronized (lock) {
             // 事务控制，保证在判断和创建空间的过程中不会有其他线程插入数据，导致重复创建空间
@@ -98,6 +121,7 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
             });
             return Optional.ofNullable(newSpaceId).orElse(-1L);
         }
+*/
     }
 
     /**
@@ -186,7 +210,7 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
         Long userId = spaceQueryRequest.getUserId();
         String spaceName = spaceQueryRequest.getSpaceName();
         Integer spaceLevel = spaceQueryRequest.getSpaceLevel();
-        Integer spaceType = spaceQueryRequest.getSpaceType();
+//        Integer spaceType = spaceQueryRequest.getSpaceType();
         String sortField = spaceQueryRequest.getSortField();
         String sortOrder = spaceQueryRequest.getSortOrder();
 
@@ -194,7 +218,7 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
         queryWrapper.eq(ObjectUtil.isNotEmpty(id), "id", id);
         queryWrapper.eq(ObjectUtil.isNotEmpty(userId), "userId", userId);
         queryWrapper.eq(ObjectUtil.isNotEmpty(spaceLevel), "spaceLevel", spaceLevel);
-        queryWrapper.eq(ObjectUtil.isNotEmpty(spaceType), "spaceType", spaceType);
+//        queryWrapper.eq(ObjectUtil.isNotEmpty(spaceType), "spaceType", spaceType);
         queryWrapper.like(StrUtil.isNotBlank(spaceName), "spaceName", spaceName);
 
         // 排序

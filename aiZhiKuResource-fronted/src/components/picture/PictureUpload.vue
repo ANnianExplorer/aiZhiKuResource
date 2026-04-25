@@ -25,6 +25,7 @@ import { uploadPicture } from '@/api/pictureController'
 // 让父组件控制上传信息
 interface Props {
   picture?: API.PictureVO; // 用于接收图片对象（可选）
+  spaceId?: number;
   onSuccess: (newPicture: API.PictureVO) => void; // 用于接收一个成功后的回调函数
 }
 // props.onSuccess(data) 把上传成功后的新图片数据传回给父组件。
@@ -51,8 +52,11 @@ const beforeUpload = (file: UploadProps['fileList'][number]) => {
 const handleUpload = async ({ file }: any) => {
   loading.value = true;
   try {
-    const params = props.picture && props.picture.id ? { id: props.picture.id } : {};
+    const params: API.PictureUploadRequest = props.picture && props.picture.id ? {
+      id: props.picture.id
+    } : {};
 
+    params.spaceId = props.spaceId;
     // 必须使用 FormData 来包装文件进行上传（假设后端接收的参数名为 'file'）
     const formData = new FormData();
     formData.append('file', file);

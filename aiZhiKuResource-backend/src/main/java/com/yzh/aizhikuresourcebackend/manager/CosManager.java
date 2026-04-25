@@ -60,6 +60,14 @@ public class CosManager {
         cosClient.deleteObject(cosClientConfig.getBucket(), key);
     }
 
+    /**
+     * 获取域名URL
+     *
+     * @param key 唯一键
+     */
+    public String getObjectUrl() {
+        return cosClientConfig.getBucket();
+    }
 
     /**
      * 通用上传图片对象

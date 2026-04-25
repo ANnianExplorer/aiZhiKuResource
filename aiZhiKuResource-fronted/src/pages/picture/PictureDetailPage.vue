@@ -56,26 +56,33 @@
                 <EditOutlined />
               </template>
             </a-button>
-            <a-button v-if="canEdit" :icon="h(DeleteOutlined)"  danger @click="doDelete">
-              删除
-              <template #icon>
-                <DeleteOutlined />
-              </template>
-            </a-button>
+<!--            <a-button v-if="canEdit" :icon="h(DeleteOutlined)"  danger @click="doDelete">-->
+<!--              删除-->
+<!--              <template #icon>-->
+<!--                <DeleteOutlined />-->
+<!--              </template>-->
+<!--            </a-button>-->
+            <a-popconfirm
+              v-if="canEdit"
+              title="确定要删除该图片吗？"
+              ok-text="确定"
+              cancel-text="取消"
+              @confirm="doDelete"
+            >
+              <a-button danger>
+                删除
+                <template #icon>
+                  <DeleteOutlined />
+                </template>
+              </a-button>
+            </a-popconfirm>
             <a-button type="primary" @click="doDownload">
               免费下载
               <template #icon>
                 <DownloadOutlined />
               </template>
             </a-button>
-<!--            <a-button type="primary" ghost @click="doShare">
-              分享
-              <template #icon>
-                <share-alt-outlined />
-              </template>
-            </a-button>-->
-            <!-- 返回主页按钮 -->
-            <a-button @click="goHome"> 返回空间 </a-button>
+            <a-button @click="goHome"> 返回 </a-button>
           </a-space>
         </a-card>
       </a-col>
@@ -137,13 +144,14 @@ const canEdit = computed(() => {
   return loginUser.id === user.id || loginUser.userRole === 'admin'
 })
 // 编辑
-const doEdit = (picture) => {
+const doEdit = () => {
   router.push({
     path: '/add_picture',
     query: {
-      id: picture.id,
-      spaceId: picture.spaceId,
-    }, })
+      id: picture.value.id,
+      spaceId: picture.value.spaceId
+    }
+  })
 }
 // 删除
 const doDelete = async () => {
@@ -154,7 +162,11 @@ const doDelete = async () => {
   const res = await deletePicture({ id })
   if (res.data.code === 0) {
     message.success('删除成功')
-    router.push({
+    if (picture.value.spaceId) {
+      await router.push(`/space/${picture.value.spaceId}`)
+      return
+    }
+    await router.push({
       path: '/',
     })
   } else {
@@ -176,8 +188,12 @@ const doDownload = () => {
   downloadImage(picture.value.url)
 }
 
-// 返回主页
+// 返回
 const goHome = () => {
+  if (picture.value.spaceId) {
+    router.push(`/space/${picture.value.spaceId}`)
+    return
+  }
   router.push('/')
 }
 </script>

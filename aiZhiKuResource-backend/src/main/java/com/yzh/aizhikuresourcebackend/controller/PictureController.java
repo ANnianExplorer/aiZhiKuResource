@@ -175,19 +175,19 @@ public class PictureController {
     public BaseResponse<PictureVO> getPictureVOById(long id, HttpServletRequest request) {
         ThrowUtils.throwIf(id <= 0, ErrorCode.PARAMS_ERROR);
         // 查询数据库
-        // 添加审核过滤，普通用户只能看到审核通过的图片
+        // 添加审核过滤
+        // 公共图库普通用户只能看到审核通过的图片
         LambdaQueryWrapper<Picture> queryWrapper = new LambdaQueryWrapper<Picture>()
-                .eq(Picture::getId, id)
-                .eq(Picture::getReviewStatus, PictureReviewStatusEnum.PASS.getValue());
+                .eq(Picture::getId, id);
         Picture picture = pictureService.getOne(queryWrapper);
-        //Picture picture = pictureService.getById(id);
-        ThrowUtils.throwIf(picture == null, ErrorCode.NOT_FOUND_ERROR, "图片不存在或未审核通过");
-
-        // 空间权限校验
-        if (picture.getSpaceId() != null) {
+        ThrowUtils.throwIf(picture == null, ErrorCode.NOT_FOUND_ERROR, "图片不存在");
+        Long spaceId = picture.getSpaceId();
+        if (spaceId == null) {
+            // 公共图库
+            ThrowUtils.throwIf(picture.getReviewStatus() != PictureReviewStatusEnum.PASS.getValue(), ErrorCode.NO_AUTH_ERROR, "图片未审核通过");
+        } else {
             pictureService.checkPictureSpaceAuth(userService.getCurrentUser(request), picture);
         }
-
         // 获取封装类
         return ResultUtils.success(pictureService.getPictureVO(picture, request));
     }
@@ -230,22 +230,23 @@ public class PictureController {
         // 构建分页对象
         int current = pictureQueryRequest.getCurrent();
         int pageSize = pictureQueryRequest.getPageSize();
-        User currentUser = userService.getCurrentUser(request);
 
         // 限制爬虫
         ThrowUtils.throwIf(pageSize > 20, ErrorCode.PARAMS_ERROR, "禁止非法采集信息");
 
         // 空间权限校验
-        Long spaceId = pictureQueryRequest.getId();
+        Long spaceId = pictureQueryRequest.getSpaceId();
         if (spaceId == null) {
             // 只能查看公共图库
             // 普通用户只能看到审核通过的信息
             pictureQueryRequest.setReviewStatus(PictureReviewStatusEnum.PASS.getValue());
             pictureQueryRequest.setBePublic(true);
         } else {
+            // 把这一句挪到else里面，避免公共图库游客访问主页图片时，校验失败被强制跳转到登录页
+            User currentUser = userService.getCurrentUser(request);
             Space space = spaceService.getById(spaceId);
             ThrowUtils.throwIf(space == null, ErrorCode.NOT_FOUND_ERROR, "空间不存在");
-            if (!ObjUtil.notEqual(spaceId, currentUser.getId())) {
+            if (ObjUtil.notEqual(space.getUserId(), currentUser.getId())) {
                 throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无空间权限");
             }
         }

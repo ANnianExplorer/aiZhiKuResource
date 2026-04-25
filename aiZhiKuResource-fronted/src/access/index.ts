@@ -32,5 +32,6 @@ router.beforeEach(async (to, from, next) => {
       return
     }
   }
+  console.log('允许访问:', to.path)
   next()
 })

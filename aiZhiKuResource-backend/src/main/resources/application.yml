@@ -3,8 +3,6 @@ server:
   port: 9527
   servlet:
     context-path: /api # 编码路径
-    multipart:
-      max-file-size: 10MB
     # cookie
     session:
         cookie:
@@ -14,6 +12,12 @@ spring:
     active: local # 激活开发环境配置
   application:
     name: aiZhiKuResource-backend
+  servlet:
+    multipart:
+      # 文件上传最大限制
+      max-file-size: 10MB
+      # 整个请求的最大大小  Spring Boot 默认的文件上传限制就是 1MB
+      max-request-size: 10MB
   # 配置数据库
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
