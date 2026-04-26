@@ -5,6 +5,7 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 
 import java.io.Serializable;
+import java.util.Date;
 import java.util.List;
 
 
@@ -96,6 +97,16 @@ public class PictureQueryRequest extends PageRequest implements Serializable {
      * 空间 id
      */
     private Long spaceId;
+
+    /**
+     * 开始编辑时间
+     */
+    private Date startEditTime;
+
+    /**
+     * 结束编辑时间
+     */
+    private Date endEditTime;
 
     /**
      * 限定符，用来判断查询的是公共图库，还是私有空间

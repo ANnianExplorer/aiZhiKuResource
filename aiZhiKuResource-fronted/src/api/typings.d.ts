@@ -270,6 +270,8 @@ declare namespace API {
     reviewerId?: number
     reviewerName?: string
     spaceId?: number
+    startEditTime?: string
+    endEditTime?: string
     bePublic?: boolean
     beSpace?: boolean
   }

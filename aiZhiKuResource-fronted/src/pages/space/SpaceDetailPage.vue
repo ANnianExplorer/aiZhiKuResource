@@ -18,6 +18,10 @@
         </a-tooltip>
       </a-space>
     </a-flex>
+    <!-- 搜索表单 -->
+    <PictureSearchForm :onSearch="onSearch"/>
+    <div style="margin-bottom: 16px" />
+    <div style="margin-bottom: 16px" />
     <!-- 图片列表 -->
     <PictureList
       :dataList="dataList"
@@ -48,6 +52,7 @@ import { message } from 'ant-design-vue'
 import { formatSize } from '@/utils'
 import PictureList from '@/components/picture/PictureList.vue'
 import { EditOutlined, BarChartOutlined, TeamOutlined } from '@ant-design/icons-vue'
+import PictureSearchForm from '@/components/picture/PictureSearchForm.vue'
 
 const props = defineProps<{
   id: number | string
@@ -75,7 +80,7 @@ const total = ref(0)
 const loading = ref(true)
 
 // 搜索条件
-const searchParams = reactive<API.PictureQueryRequest>({
+const searchParams = ref<API.PictureQueryRequest>({
   current: 1,
   pageSize: 12,
   sortField: 'createTime',
@@ -84,8 +89,8 @@ const searchParams = reactive<API.PictureQueryRequest>({
 
 // 分页参数
 const onPageChange = (page, pageSize) => {
-  searchParams.current = page
-  searchParams.pageSize = pageSize
+  searchParams.value.current = page
+  searchParams.value.pageSize = pageSize
   fetchData()
 }
 
@@ -94,7 +99,7 @@ const fetchData = async () => {
   loading.value = true
   // 转换搜索参数
   const params = {
-    ...searchParams,
+    ...searchParams.value,
   }
   params.spaceId = props.id
   console.log('params', params)
@@ -111,6 +116,16 @@ const fetchData = async () => {
   console.log('dataList', dataList.value)
   loading.value = false
 }
+// 搜索
+const onSearch = (newSearchParams: API.PictureQueryRequest) => {
+  searchParams.value = {
+    ...searchParams.value,
+    ...newSearchParams,
+    current: 1, // 搜索时重置到第一页
+  }
+  fetchData()
+}
+
 // 页面加载时请求一次
 onMounted(() => {
   fetchData()
