@@ -17,6 +17,12 @@ declare namespace API {
     message?: string
   }
 
+  type BaseResponseListSo360ImageSearchResult = {
+    code?: number
+    data?: So360ImageSearchResult[]
+    message?: string
+  }
+
   type BaseResponseListSpaceLevel = {
     code?: number
     data?: SpaceLevel[]
@@ -342,6 +348,14 @@ declare namespace API {
 
   type SearchPictureByPictureRequest = {
     pictureId?: number
+  }
+
+  type So360ImageSearchResult = {
+    imgUrl?: string
+    title?: string
+    imgkey?: string
+    http?: string
+    https?: string
   }
 
   type Space = {

@@ -10,8 +10,11 @@
         </a-button>
       </div>
       <div class="action-row">
-        <a-button  class="reSearch" type="dashed" @click="fetchData">
-          重新搜索
+        <a-button  class="reSearch" type="dashed" @click="fetchData" style="margin-right: 16px; color: dodgerblue">
+          重新搜索 baidu
+        </a-button >
+        <a-button  class="reSearch" type="dashed" @click="doSearch2()" style="margin-right: 16px; color: chocolate">
+          重新搜索 360
         </a-button >
       </div>
 <!--      <a-typography-text type="secondary">
@@ -58,10 +61,12 @@
     >
       <template #renderItem="{ item }">
         <a-list-item style="padding: 0">
-          <a :href="item.fromUrl" target="_blank">
+          <!-- 动态绑定跳转链接，可以根据实际返回值进行调整，这里兼容了 fromUrl -->
+          <a :href="item.fromUrl || item.imgUrl" target="_blank">
             <a-card hoverable class="result-card">
               <template #cover>
-                <img class="result-image" :src="item.thumbUrl" alt="搜索结果" />
+                <!-- 根据 if360 变量动态决定显示哪个字段作为图片地址 -->
+                <img class="result-image" :src="if360 ? item.imgUrl : item.thumbUrl" alt="搜索结果" />
               </template>
             </a-card>
           </a>
@@ -77,11 +82,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { getPictureVoById, searchPictureByPicture } from '@/api/pictureController'
+import { getPictureVoById, searchPictureByPicture, searchPictureByPictureSo360 } from '@/api/pictureController'
 import { message } from 'ant-design-vue'
 import router from '@/router'
 
 const route = useRoute()
+const if360 = ref(false)
 
 // 图片 id
 const pictureId = computed(() => {
@@ -90,19 +96,45 @@ const pictureId = computed(() => {
 
 const picture = ref<API.PictureVO>({})
 
-const dataList = ref<API.ImageSearchResult[]>([])
+const dataList1 = ref<API.ImageSearchResult[]>([])
+const dataList2 = ref<API.So360ImageSearchResult[]>([])
 const loading = ref(false)
+
+// 使用 computed 动态获取要显示的数据列表
+const dataList = computed(() => {
+  return if360.value ? dataList2.value : dataList1.value
+})
 
 // 获取搜图结果
 const fetchData = async () => {
   loading.value = true
+  if360.value = false // 切换到模式1，展示 dataList1
   try {
     const res = await searchPictureByPicture({
       pictureId: pictureId.value ? pictureId.value : undefined,
     })
     if (res.data.code === 0 && res.data.data) {
-      message.success('获取数据成功')
-      dataList.value = res.data.data ?? []
+      message.success('获取模式1数据成功')
+      dataList1.value = res.data.data ?? []
+    } else {
+      message.error('获取数据失败，' + res.data.message)
+    }
+  } finally {
+    loading.value = false
+  }
+}
+
+// 重新搜索2 根据360
+const doSearch2 = async () => {
+  loading.value = true
+  if360.value = true // 切换到模式2，展示 dataList2
+  try {
+    const res = await searchPictureByPictureSo360({
+      pictureId: pictureId.value ? pictureId.value : undefined,
+    })
+    if (res.data.code === 0 && res.data.data) {
+      message.success('获取模式2数据成功')
+      dataList2.value = res.data.data ?? []
     } else {
       message.error('获取数据失败，' + res.data.message)
     }
@@ -129,6 +161,7 @@ const getOldPicture = async () => {
     }
   }
 }
+
 const goback = () => {
   router.back()
 }

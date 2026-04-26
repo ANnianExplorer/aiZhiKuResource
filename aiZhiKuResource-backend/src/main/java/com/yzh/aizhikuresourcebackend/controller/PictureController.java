@@ -7,6 +7,8 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yzh.aizhikuresourcebackend.annotation.AuthCheck;
 import com.yzh.aizhikuresourcebackend.api.imageSearch.baidu.ImageSearchApiFacade;
 import com.yzh.aizhikuresourcebackend.api.imageSearch.baidu.model.ImageSearchResult;
+import com.yzh.aizhikuresourcebackend.api.imageSearch.so360.SoImageSearchApiFacade;
+import com.yzh.aizhikuresourcebackend.api.imageSearch.so360.model.So360ImageSearchResult;
 import com.yzh.aizhikuresourcebackend.common.BaseResponse;
 import com.yzh.aizhikuresourcebackend.common.DeleteRequest;
 import com.yzh.aizhikuresourcebackend.common.ResultUtils;
@@ -423,6 +425,7 @@ public class PictureController {
 
     /**
      * 以图搜图接口 url 方式
+     * baidu api
      */
     @PostMapping("/search/picture")
     public BaseResponse<List<ImageSearchResult>> searchPictureByPicture(@RequestBody SearchPictureByPictureRequest searchPictureByPictureRequest) {
@@ -433,6 +436,22 @@ public class PictureController {
         }
         String pictureUrl = picture.getUrl();
         List<ImageSearchResult> imageSearchResults = ImageSearchApiFacade.searchImage(pictureUrl);
+        return ResultUtils.success(imageSearchResults);
+    }
+
+    /**
+     * 以图搜图接口 url 方式
+     * so360 api
+     */
+    @PostMapping("/search/picture/so360")
+    public BaseResponse<List<So360ImageSearchResult>> searchPictureByPictureSo360(@RequestBody SearchPictureByPictureRequest searchPictureByPictureRequest) {
+        ThrowUtils.throwIf(searchPictureByPictureRequest == null || searchPictureByPictureRequest.getPictureId() == null, ErrorCode.PARAMS_ERROR);
+        Picture picture = pictureService.getById(searchPictureByPictureRequest.getPictureId());
+        if (picture == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "图片不存在");
+        }
+        String pictureUrl = picture.getUrl();
+        List<So360ImageSearchResult> imageSearchResults = SoImageSearchApiFacade.searchImage(pictureUrl, 0);
         return ResultUtils.success(imageSearchResults);
     }
 }
