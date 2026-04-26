@@ -5,6 +5,8 @@ import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yzh.aizhikuresourcebackend.annotation.AuthCheck;
+import com.yzh.aizhikuresourcebackend.api.imageSearch.baidu.ImageSearchApiFacade;
+import com.yzh.aizhikuresourcebackend.api.imageSearch.baidu.model.ImageSearchResult;
 import com.yzh.aizhikuresourcebackend.common.BaseResponse;
 import com.yzh.aizhikuresourcebackend.common.DeleteRequest;
 import com.yzh.aizhikuresourcebackend.common.ResultUtils;
@@ -417,5 +419,20 @@ public class PictureController {
         User loginUser = userService.getCurrentUser(request);
         int uploadCount = pictureService.uploadPictureByBatch(pictureUploadByBatchRequest, loginUser);
         return ResultUtils.success(uploadCount);
+    }
+
+    /**
+     * 以图搜图接口 url 方式
+     */
+    @PostMapping("/search/picture")
+    public BaseResponse<List<ImageSearchResult>> searchPictureByPicture(@RequestBody SearchPictureByPictureRequest searchPictureByPictureRequest) {
+        ThrowUtils.throwIf(searchPictureByPictureRequest == null || searchPictureByPictureRequest.getPictureId() == null, ErrorCode.PARAMS_ERROR);
+        Picture picture = pictureService.getById(searchPictureByPictureRequest.getPictureId());
+        if (picture == null) {
+            throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "图片不存在");
+        }
+        String pictureUrl = picture.getUrl();
+        List<ImageSearchResult> imageSearchResults = ImageSearchApiFacade.searchImage(pictureUrl);
+        return ResultUtils.success(imageSearchResults);
     }
 }

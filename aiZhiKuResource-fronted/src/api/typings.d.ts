@@ -11,6 +11,12 @@ declare namespace API {
     message?: string
   }
 
+  type BaseResponseListImageSearchResult = {
+    code?: number
+    data?: ImageSearchResult[]
+    message?: string
+  }
+
   type BaseResponseListSpaceLevel = {
     code?: number
     data?: SpaceLevel[]
@@ -137,6 +143,11 @@ declare namespace API {
 
   type getUserVoByIdParams = {
     id: number
+  }
+
+  type ImageSearchResult = {
+    thumbUrl?: string
+    fromUrl?: string
   }
 
   type OrderItem = {
@@ -327,6 +338,10 @@ declare namespace API {
     user?: UserVO
     thumbnailUrl?: string
     spaceId?: number
+  }
+
+  type SearchPictureByPictureRequest = {
+    pictureId?: number
   }
 
   type Space = {

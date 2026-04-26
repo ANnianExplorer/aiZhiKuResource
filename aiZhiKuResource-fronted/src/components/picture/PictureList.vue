@@ -32,6 +32,7 @@
               </template>
             </a-card-meta>
             <template v-if="showOp" #actions>
+              <SearchOutlined @click="(e) => doSearch(picture, e)" />
               <EditOutlined v-if="canEdit" @click="(e) => doEdit(picture, e)" />
               <a-popconfirm
                 v-if="canDelete"
@@ -91,10 +92,15 @@ const doClickPicture = (picture: API.PictureVO) => {
 
 // 搜索
 const doSearch = (picture, e) => {
-  // 阻止冒泡
+  // // 阻止冒泡
   e.stopPropagation()
-  // 打开新的页面
-  window.open(`/picture/${picture.id}`)
+  // // 打开新的页面
+  // window.open(`/search_picture?pictureId=${picture.id}`)
+  // 使用路由跳转到搜索页面（当前窗口）
+  router.push({
+    path: '/search_picture',
+    query: { pictureId: picture.id }
+  })
 }
 // 编辑
 const doEdit = (picture, e) => {

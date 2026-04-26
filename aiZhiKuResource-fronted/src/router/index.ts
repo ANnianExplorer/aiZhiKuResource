@@ -7,6 +7,7 @@ import HomePage from '@/pages/HomePage.vue'
 import ACCESS_ENUM from '@/access/accessEnum'
 import NoAuth from '@/views/NoAuth.vue'
 import AddPicturePage from '@/pages/picture/addPicturePage.vue'
+import SearchPicturePage from '@/components/picture/SearchPicturePage.vue'
 import PictureDetailPage from '@/pages/picture/PictureDetailPage.vue'
 import No_404 from '@/views/No_404.vue'
 import AddPictureBatchPage from '@/pages/admin/addPictureBatchPage.vue'
@@ -112,6 +113,11 @@ const router = createRouter({
       name: '图片详情',
       component: PictureDetailPage,
       props: true,
+    },
+    {
+      path: '/search_picture',
+      name: '图片搜索',
+      component: SearchPicturePage,
     },
     {
       path: '/noAuth',
