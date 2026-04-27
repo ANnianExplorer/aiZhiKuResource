@@ -23,7 +23,7 @@
     <!-- 剪裁图片 -->
     <div v-if="picture" class="edit-bar">
       <a-button :icon="h(EditOutlined)" @click="doEditPicture">编辑图片</a-button>
-      <ImageCropper
+      <ImageCropperNew
         ref="imageCropperRef"
         :imageUrl="picture?.url"
         :picture="picture"
@@ -76,7 +76,8 @@
 </template>
 <script setup lang="ts">
 import PictureUpload from '@/components/picture/upload/PictureUpload.vue'
-import ImageCropper from '@/components/picture/ImageCropper.vue'
+import ImageCropper from '@/components/picture/cropper/ImageCropper.vue'
+import ImageCropperNew from '@/components/picture/cropper/ImageCropperNew.vue'
 import UrlPictureUpload from '@/components/picture/upload/URLPictureUpload.vue'
 import { computed, h, onMounted, reactive, ref } from 'vue'
 import { message } from 'ant-design-vue'
