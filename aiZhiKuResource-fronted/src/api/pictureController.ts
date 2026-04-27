@@ -146,6 +146,42 @@ export async function getPictureVoListByRedisCache(
   })
 }
 
+/** 此处后端没有提供注释 POST /picture/out_painting/create_task */
+export async function createOutPaintingTask(
+  body: API.CreatePictureOutPaintingTaskRequest,
+  options?: { [key: string]: any }
+) {
+  return request<API.BaseResponseCreateOutPaintingTaskResponse>(
+    '/picture/out_painting/create_task',
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      data: body,
+      ...(options || {}),
+    }
+  )
+}
+
+/** 此处后端没有提供注释 GET /picture/out_painting/get_task_result */
+export async function getOutPaintingTaskResult(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.getOutPaintingTaskResultParams,
+  options?: { [key: string]: any }
+) {
+  return request<API.BaseResponseGetOutPaintingTaskResponse>(
+    '/picture/out_painting/get_task_result',
+    {
+      method: 'GET',
+      params: {
+        ...params,
+      },
+      ...(options || {}),
+    }
+  )
+}
+
 /** 此处后端没有提供注释 POST /picture/review */
 export async function reviewPicture(
   body: API.PictureReviewRequest,

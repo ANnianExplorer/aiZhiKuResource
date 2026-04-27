@@ -3,7 +3,10 @@ package com.yzh.aizhikuresourcebackend.service;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.IService;
+import com.yzh.aizhikuresourcebackend.api.aliyun.model.CreateOutPaintingTaskResponse;
+import com.yzh.aizhikuresourcebackend.api.aliyun.model.GetOutPaintingTaskResponse;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.*;
+import com.yzh.aizhikuresourcebackend.domain.dto.picture.aliKuoTu.CreatePictureOutPaintingTaskRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.vo.picture.PictureVO;
@@ -133,4 +136,19 @@ public interface PictureService extends IService<Picture> {
      * @param loginUser  当前登录用户
      */
     void editPictureByBatch(PictureEditByBatchRequest pictureEditByBatchRequest, User loginUser);
+
+    /**
+     * 创建图像外扩任务
+     * @param createOutPaintingTaskRequest 创建图像外扩任务请求
+     * @param loginUser  当前登录用户
+     * @return 创建图像外扩任务响应
+     */
+    CreateOutPaintingTaskResponse createOutPaintingTask(CreatePictureOutPaintingTaskRequest createPictureOutPaintingTaskRequest, User loginUser);
+
+    /**
+     * 获取图像外扩任务
+     * @param taskId 任务id
+     * @return 获取图像外扩任务响应
+     */
+    GetOutPaintingTaskResponse getOutPaintingTask(String taskId);
 }

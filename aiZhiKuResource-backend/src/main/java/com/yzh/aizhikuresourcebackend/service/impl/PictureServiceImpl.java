@@ -8,8 +8,13 @@ import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.yzh.aizhikuresourcebackend.api.aliyun.AliYunAiApi;
+import com.yzh.aizhikuresourcebackend.api.aliyun.model.CreateOutPaintingTaskRequest;
+import com.yzh.aizhikuresourcebackend.api.aliyun.model.CreateOutPaintingTaskResponse;
+import com.yzh.aizhikuresourcebackend.api.aliyun.model.GetOutPaintingTaskResponse;
 import com.yzh.aizhikuresourcebackend.domain.dto.parsing.UploadPictureResultParsing;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.*;
+import com.yzh.aizhikuresourcebackend.domain.dto.picture.aliKuoTu.CreatePictureOutPaintingTaskRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
 import com.yzh.aizhikuresourcebackend.domain.entity.Space;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
@@ -74,6 +79,9 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
 
     @Resource
     private TransactionTemplate transactionTemplate;
+
+    @Resource
+    private AliYunAiApi aliYunAiApi;
 
     /**
      * 上传图片
@@ -528,6 +536,51 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         // 6. 更新数据库
         boolean update = this.updateBatchById(pictureList);
         ThrowUtils.throwIf(!update, ErrorCode.OPERATION_ERROR, "批量编辑图片失败");
+    }
+
+    /**
+     * 创建外部绘画任务（扩图）
+     *
+     * @param createOutPaintingTaskRequest 创建外部绘画任务请求
+     * @param loginUser 登录用户
+     * @return 创建外部绘画任务响应
+     */
+    @Override
+    public CreateOutPaintingTaskResponse createOutPaintingTask(CreatePictureOutPaintingTaskRequest createPictureOutPaintingTaskRequest, User loginUser) {
+        // 1. 校验参数
+        CreateOutPaintingTaskRequest.Parameters parameters = createPictureOutPaintingTaskRequest.getParameters();
+        Long pictureId = createPictureOutPaintingTaskRequest.getPictureId();
+        ThrowUtils.throwIf(pictureId == null || parameters == null, ErrorCode.PARAMS_ERROR);
+
+        // 2. 校验权限
+        Picture picture =
+                Optional.ofNullable(this.getById(pictureId))
+                        .orElseThrow(
+                        () -> new BusinessException(ErrorCode.NOT_FOUND_ERROR, "图片不存在")
+                );
+        this.checkPictureSpaceAuth(loginUser, picture);
+
+        // 3. 创建外部绘画任务
+        CreateOutPaintingTaskRequest createOutPaintingTaskRequest = new CreateOutPaintingTaskRequest();
+        CreateOutPaintingTaskRequest.Input input = new CreateOutPaintingTaskRequest.Input();
+        input.setImageUrl(picture.getUrl());
+        createOutPaintingTaskRequest.setInput(input);
+        createOutPaintingTaskRequest.setParameters(parameters);
+
+        // 创建任务
+        return aliYunAiApi.createOutPaintingTask(createOutPaintingTaskRequest);
+
+    }
+
+    /**
+     * 获取外部绘画任务
+     *
+     * @param taskId 任务ID
+     * @return 获取外部绘画任务响应
+     */
+    @Override
+    public GetOutPaintingTaskResponse getOutPaintingTask(String taskId) {
+        return aliYunAiApi.getOutPaintingTask(taskId);
     }
 
     /**

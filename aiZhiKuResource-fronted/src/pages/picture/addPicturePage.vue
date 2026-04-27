@@ -22,13 +22,24 @@
 
     <!-- 剪裁图片 -->
     <div v-if="picture" class="edit-bar">
-      <a-button :icon="h(EditOutlined)" @click="doEditPicture">编辑图片</a-button>
+      <a-space size="middle">
+        <a-button :icon="h(EditOutlined)" @click="doEditPicture">编辑图片</a-button>
+        <a-button type="primary" ghost :icon="h(FullscreenOutlined)" @click="doImagePainting">
+          AI 扩图
+        </a-button>
+      </a-space>
       <ImageCropperNew
         ref="imageCropperRef"
         :imageUrl="picture?.url"
         :picture="picture"
         :spaceId="spaceId"
         :onSuccess="onCropSuccess"
+      />
+      <ImageOutPainting
+        ref="imageOutPaintingRef"
+        :picture="picture"
+        :spaceId="spaceId"
+        :onSuccess="onImageOutPaintingSuccess"
       />
     </div>
     <a-form
@@ -77,6 +88,7 @@
 <script setup lang="ts">
 import PictureUpload from '@/components/picture/upload/PictureUpload.vue'
 import ImageCropper from '@/components/picture/cropper/ImageCropper.vue'
+import ImageOutPainting from '@/components/picture/outpainting/ImageOutPaintingModal.vue'
 import ImageCropperNew from '@/components/picture/cropper/ImageCropperNew.vue'
 import UrlPictureUpload from '@/components/picture/upload/URLPictureUpload.vue'
 import { computed, h, onMounted, reactive, ref } from 'vue'
@@ -87,7 +99,7 @@ import { useRoute } from 'vue-router'
 import { useLoginUserStore } from '@/stores/useLoginUserStore'
 import ACCESS_ENUM from '@/access/accessEnum'
 import { getSpaceVoById } from '@/api/spaceController'
-import { EditOutlined } from '@ant-design/icons-vue'
+import { EditOutlined, FullscreenOutlined } from '@ant-design/icons-vue'
 
 const loginUserStore = useLoginUserStore()
 
@@ -206,7 +218,7 @@ const getOldPicture = async () => {
     }
   }
 }
-
+// ====================================================================================================================
 // 图片编辑弹窗引用
 const imageCropperRef = ref()
 
@@ -221,6 +233,22 @@ const doEditPicture = () => {
 const onCropSuccess = (newPicture: API.PictureVO) => {
   picture.value = newPicture
 }
+// ====================================================================================================================
+// AI 扩图弹窗引用
+const imageOutPaintingRef = ref()
+
+// AI 扩图
+const doImagePainting = () => {
+  if (imageOutPaintingRef.value) {
+    imageOutPaintingRef.value.openModal()
+  }
+}
+
+// 编辑成功事件
+const onImageOutPaintingSuccess = (newPicture: API.PictureVO) => {
+  picture.value = newPicture
+}
+// ====================================================================================================================
 
 // 返回上一页
 const goBack = () => {

@@ -1,10 +1,13 @@
 package com.yzh.aizhikuresourcebackend.controller;
 
 import cn.hutool.core.util.ObjUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yzh.aizhikuresourcebackend.annotation.AuthCheck;
+import com.yzh.aizhikuresourcebackend.api.aliyun.model.CreateOutPaintingTaskResponse;
+import com.yzh.aizhikuresourcebackend.api.aliyun.model.GetOutPaintingTaskResponse;
 import com.yzh.aizhikuresourcebackend.api.imageSearch.baidu.ImageSearchApiFacade;
 import com.yzh.aizhikuresourcebackend.api.imageSearch.baidu.model.ImageSearchResult;
 import com.yzh.aizhikuresourcebackend.api.imageSearch.so360.SoImageSearchApiFacade;
@@ -14,6 +17,7 @@ import com.yzh.aizhikuresourcebackend.common.DeleteRequest;
 import com.yzh.aizhikuresourcebackend.common.ResultUtils;
 import com.yzh.aizhikuresourcebackend.constant.UserConstant;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.*;
+import com.yzh.aizhikuresourcebackend.domain.dto.picture.aliKuoTu.CreatePictureOutPaintingTaskRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
 import com.yzh.aizhikuresourcebackend.domain.entity.PictureTagCategory;
 import com.yzh.aizhikuresourcebackend.domain.entity.Space;
@@ -477,5 +481,26 @@ public class PictureController {
         User loginUser = userService.getCurrentUser(request);
         pictureService.editPictureByBatch(pictureEditByBatchRequest, loginUser);
         return ResultUtils.success(true);
+    }
+
+    /**
+     * AI 扩图
+     * 创建任务
+     */
+    @PostMapping("/out_painting/create_task")
+    public BaseResponse<CreateOutPaintingTaskResponse> createOutPaintingTask(@RequestBody CreatePictureOutPaintingTaskRequest createTaskRequest, HttpServletRequest request) {
+        ThrowUtils.throwIf(createTaskRequest == null, ErrorCode.PARAMS_ERROR);
+        User currentUser = userService.getCurrentUser(request);
+        return ResultUtils.success(pictureService.createOutPaintingTask(createTaskRequest, currentUser));
+    }
+
+    /**
+     * AI 扩图
+     * 获取任务结果
+     */
+    @GetMapping("/out_painting/get_task_result")
+    public BaseResponse<GetOutPaintingTaskResponse> getOutPaintingTaskResult(@RequestParam String taskId) {
+        ThrowUtils.throwIf(StrUtil.isBlank(taskId), ErrorCode.PARAMS_ERROR);
+        return ResultUtils.success(pictureService.getOutPaintingTask(taskId));
     }
 }
