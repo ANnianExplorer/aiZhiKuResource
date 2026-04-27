@@ -19,6 +19,18 @@
         <UrlPictureUpload :picture="picture" :spaceId="spaceId" :onSuccess="onSuccess" />
       </a-tab-pane>
     </a-tabs>
+
+    <!-- 剪裁图片 -->
+    <div v-if="picture" class="edit-bar">
+      <a-button :icon="h(EditOutlined)" @click="doEditPicture">编辑图片</a-button>
+      <ImageCropper
+        ref="imageCropperRef"
+        :imageUrl="picture?.url"
+        :picture="picture"
+        :spaceId="spaceId"
+        :onSuccess="onCropSuccess"
+      />
+    </div>
     <a-form
       layout="vertical"
       :model="pictureForm"
@@ -64,16 +76,17 @@
 </template>
 <script setup lang="ts">
 import PictureUpload from '@/components/picture/upload/PictureUpload.vue'
+import ImageCropper from '@/components/picture/ImageCropper.vue'
 import UrlPictureUpload from '@/components/picture/upload/URLPictureUpload.vue'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, h, onMounted, reactive, ref } from 'vue'
 import { message } from 'ant-design-vue'
 import router from '@/router'
-import { editPicture, getPictureById, getPictureVoById, listPictureTagCategory } from '@/api/pictureController'
+import { editPicture, getPictureVoById, listPictureTagCategory } from '@/api/pictureController'
 import { useRoute } from 'vue-router'
 import { useLoginUserStore } from '@/stores/useLoginUserStore'
 import ACCESS_ENUM from '@/access/accessEnum'
 import { getSpaceVoById } from '@/api/spaceController'
-import { getUserById } from '@/api/adminUserController'
+import { EditOutlined } from '@ant-design/icons-vue'
 
 const loginUserStore = useLoginUserStore()
 
@@ -193,6 +206,21 @@ const getOldPicture = async () => {
   }
 }
 
+// 图片编辑弹窗引用
+const imageCropperRef = ref()
+
+// 编辑图片
+const doEditPicture = () => {
+  if (imageCropperRef.value) {
+    imageCropperRef.value.openModal()
+  }
+}
+
+// 编辑成功事件
+const onCropSuccess = (newPicture: API.PictureVO) => {
+  picture.value = newPicture
+}
+
 // 返回上一页
 const goBack = () => {
   router.back()
@@ -221,5 +249,10 @@ onMounted(() => {
 /* Chrome, Safari, Opera 隐藏滚动条 */
 #addPicturePage::-webkit-scrollbar {
   display: none;
+}
+
+#addPicturePage .edit-bar {
+  text-align: center;
+  margin: 16px 0;
 }
 </style>

@@ -125,8 +125,8 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
             // 取oldSpaceId
             Space oldSpace = spaceService.getById(oldPicture.getSpaceId());
             if (spaceId == null) {
-                if (oldSpace.getId() != null) {
-                    spaceId = oldSpace.getId();
+                if (oldSpace != null) {
+                    spaceId = oldSpace.getId() == null ? null : oldSpace.getId();
                 }
             } else {
                 if (ObjUtil.notEqual(oldSpace.getId(), spaceId)) {
