@@ -264,6 +264,14 @@ declare namespace API {
     picColor?: string
   }
 
+  type PictureEditByBatchRequest = {
+    pictureIdList?: number[]
+    spaceId?: number
+    category?: string
+    tags?: string[]
+    nameRule?: string
+  }
+
   type PictureEditRequest = {
     id?: number
     name?: string

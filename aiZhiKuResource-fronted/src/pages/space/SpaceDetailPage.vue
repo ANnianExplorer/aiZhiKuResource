@@ -7,6 +7,9 @@
         <a-button type="primary" :href="`/add_picture?spaceId=${id}`">
           + 创建图片
         </a-button>
+        <a-button :icon="h(EditOutlined)" @click="doBatchEdit">
+          批量编辑
+        </a-button>
         <a-tooltip
           :title="`占用空间 ${formatSize(space.totalSize)} / ${formatSize(space.maxSize)}`"
         >
@@ -45,6 +48,12 @@
       @change="onPageChange"
     />
   </div>
+  <EditBatchPictureModal
+    ref="batchEditPictureModalRef"
+    :spaceId="id"
+    :pictureList="dataList"
+    :onSuccess="onBatchEditPictureSuccess"
+  />
 </template>
 <script setup lang="ts">
 import { getSpaceVoById } from '@/api/spaceController'
@@ -61,6 +70,7 @@ import { EditOutlined, BarChartOutlined, TeamOutlined } from '@ant-design/icons-
 import PictureSearchForm from '@/components/picture/PictureSearchForm.vue'
 import { ColorPicker } from 'vue3-colorpicker'
 import 'vue3-colorpicker/style.css'
+import EditBatchPictureModal from '@/components/picture/EditBatchPictureModal.vue'
 const props = defineProps<{
   id: number | string
 }>()
@@ -150,7 +160,21 @@ const onSearch = (newSearchParams: API.PictureQueryRequest) => {
   }
   fetchData()
 }
+// ===================================== 批量编辑 =================================
+// 编辑弹窗引用
+const batchEditPictureModalRef = ref()
 
+// 批量编辑成功后，刷新数据
+const onBatchEditPictureSuccess = () => {
+  fetchData()
+}
+// 打开批量编辑弹窗
+const doBatchEdit = () => {
+  if (batchEditPictureModalRef.value) {
+    batchEditPictureModalRef.value.openModal()
+  }
+}
+// ===================================== 批量编辑 =================================
 // 页面加载时请求一次
 onMounted(() => {
   fetchData()
@@ -158,3 +182,33 @@ onMounted(() => {
 })
 </script>
 <style scoped></style>
+
+<!--
+
+父组件 SpaceDetailPage
+├── batchEditPictureModalRef (ref引用)
+│   └── 指向 → 子组件 EditBatchPictureModal 实例
+│
+├── 传递给子组件的 Props:
+│   ├── spaceId: id (当前空间ID)
+│   ├── pictureList: dataList (当前页图片列表)
+│   └── onSuccess: onBatchEditPictureSuccess (回调函数)
+│
+└── 调用链:
+    用户点击 → doBatchEdit()
+              → batchEditPictureModalRef.value.openModal()
+              → 子组件 visible = true
+              → 弹窗显示
+              → 用户提交表单
+              → handleSubmit()
+              → editPictureByBatch API
+              → 成功则调用 props.onSuccess()
+              → 回到父组件 onBatchEditPictureSuccess()
+              → fetchData() 刷新数据
+              → closeModal() 关闭弹窗
+ref 引用机制：父组件通过 ref 获取子组件实例
+defineExpose：Vue 3 Composition API 中显式暴露方法
+Props 传递：父传子通过 props（spaceId、pictureList、onSuccess）
+回调函数：子传父通过调用 props 中的函数
+响应式更新：visible 变化自动触发弹窗显示/隐藏
+-->
