@@ -27,6 +27,7 @@ import com.yzh.aizhikuresourcebackend.mapper.PictureMapper;
 import com.yzh.aizhikuresourcebackend.service.PictureService;
 import com.yzh.aizhikuresourcebackend.service.SpaceService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
+import com.yzh.aizhikuresourcebackend.utils.ColorSimilarUtils;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
@@ -39,11 +40,10 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.awt.*;
 import java.io.IOException;
-import java.util.Date;
+import java.util.*;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -210,6 +210,9 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         picture.setPicHeight(resultParsing.getPicHeight());
         picture.setPicScale(resultParsing.getPicScale());
         picture.setPicFormat(resultParsing.getPicFormat());
+
+        // 获取图片颜色
+        picture.setPicColor(resultParsing.getPicColor());
 
         // 添加缩略图信息
         picture.setThumbnailUrl(resultParsing.getThumbnailUrl());
@@ -424,6 +427,57 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         }
     }
 
+    /**
+     * 搜索图片
+     *
+     * @param spaceId 空间id
+     * @param picColor 图片颜色
+     * @param loginUser 登录用户
+     * @return 图片列表
+     */
+    @Override
+    public List<PictureVO> searchPictureByColor(Long spaceId, String picColor, User loginUser) {
+        // 1. 校验参数
+        ThrowUtils.throwIf(spaceId == null || StrUtil.isBlank(picColor), ErrorCode.PARAMS_ERROR);
+        ThrowUtils.throwIf(loginUser == null, ErrorCode.NO_AUTH_ERROR);
+
+        // 2. 校验权限
+        Space space = spaceService.getById(spaceId);// 判断空间是否存在
+        ThrowUtils.throwIf(space == null, ErrorCode.NOT_FOUND_ERROR, "空间不存在");
+        if (ObjUtil.notEqual(space.getUserId(), loginUser.getId())) {
+            throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无空间权限");
+        }
+        // 3. 获取图片列表
+        List<Picture> pictureList = this.lambdaQuery()
+                .eq(Picture::getSpaceId, spaceId)
+                .isNotNull(Picture::getPicColor)
+                .list();
+
+        if (CollUtil.isEmpty(pictureList)) {
+            return Collections.emptyList();
+        }
+        // 4. 查询数据库，计算相似度
+        Color searchPicColor = Color.decode(picColor);// 搜索图片颜色转为Color对象
+        List<PictureVO> sortedPictures = (pictureList.stream()
+                .sorted(Comparator.comparingDouble(
+                        picture -> {
+                            String getPicColor = picture.getPicColor();
+                            if (StrUtil.isBlank(getPicColor)) {
+                                return Double.MAX_VALUE;// 如果图片颜色为空，则相似度为最大值，排在最后
+                            }
+                            Color picturePicColor = Color.decode(getPicColor);
+                            // 计算相似度，返回负数是为了让相似度高的排在前面，因为默认是升序排序
+                            return -ColorSimilarUtils.calculateSimilarity(searchPicColor, picturePicColor);
+                }))
+                .limit(8) // 取相似度最高的8张图片
+                .toList())
+                .stream()
+                .map((PictureVO::objToVo))
+                .toList();
+
+        // 5. 返回结果
+        return sortedPictures;
+    }
 
     /**
      * 获取查询条件

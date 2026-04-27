@@ -38,6 +38,11 @@ public class PictureUploadRequest implements Serializable {
      * 空间id
      */
     private Long spaceId;
+
+    /**
+     * 主色调
+     */
+    private String picColor;
   
     private static final long serialVersionUID = 1L;  
 }

@@ -63,8 +63,8 @@
   </div>
 </template>
 <script setup lang="ts">
-import PictureUpload from '@/components/picture/PictureUpload.vue'
-import UrlPictureUpload from '@/components/picture/URLPictureUpload.vue'
+import PictureUpload from '@/components/picture/upload/PictureUpload.vue'
+import UrlPictureUpload from '@/components/picture/upload/URLPictureUpload.vue'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { message } from 'ant-design-vue'
 import router from '@/router'

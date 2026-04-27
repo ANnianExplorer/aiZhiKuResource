@@ -49,4 +49,9 @@ public class UploadPictureResultParsing {
      * 缩略图 url
      */
     private String thumbnailUrl;
+
+    /**
+     * 主色调
+     */
+    private String picColor;
 }

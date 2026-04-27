@@ -146,6 +146,21 @@ export async function reviewPicture(
   })
 }
 
+/** 此处后端没有提供注释 POST /picture/search/color */
+export async function searchPictureByColor(
+  body: API.SearchPictureByColorRequest,
+  options?: { [key: string]: any }
+) {
+  return request<API.BaseResponseListPictureVO>('/picture/search/color', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    data: body,
+    ...(options || {}),
+  })
+}
+
 /** 此处后端没有提供注释 POST /picture/search/picture */
 export async function searchPictureByPicture(
   body: API.SearchPictureByPictureRequest,

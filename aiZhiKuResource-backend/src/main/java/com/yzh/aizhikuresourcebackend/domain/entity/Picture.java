@@ -130,6 +130,11 @@ public class Picture implements Serializable {
      */
     private Long spaceId;
 
+    /**
+     * 主色调
+     */
+    private String picColor;
+
 
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;

@@ -19,8 +19,8 @@
   </div>
 </template>
 <script setup lang="ts">
-import GlobalHeader from "@/components/GlobalHeader.vue";
-import GlobalSider from '@/components/GlobalSider.vue'
+import GlobalHeader from "@/components/global/GlobalHeader.vue";
+import GlobalSider from '@/components/global/GlobalSider.vue'
 </script>
 <style scoped>
 #basicLayout {

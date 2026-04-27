@@ -17,6 +17,12 @@ declare namespace API {
     message?: string
   }
 
+  type BaseResponseListPictureVO = {
+    code?: number
+    data?: PictureVO[]
+    message?: string
+  }
+
   type BaseResponseListSo360ImageSearchResult = {
     code?: number
     data?: So360ImageSearchResult[]
@@ -255,6 +261,7 @@ declare namespace API {
     reviewTime?: string
     thumbnailUrl?: string
     spaceId?: number
+    picColor?: string
   }
 
   type PictureEditRequest = {
@@ -323,6 +330,7 @@ declare namespace API {
     fileUrl?: string
     picName?: string
     spaceId?: number
+    picColor?: string
   }
 
   type PictureVO = {
@@ -343,6 +351,12 @@ declare namespace API {
     updateTime?: string
     user?: UserVO
     thumbnailUrl?: string
+    spaceId?: number
+    picColor?: string
+  }
+
+  type SearchPictureByColorRequest = {
+    picColor?: string
     spaceId?: number
   }
 

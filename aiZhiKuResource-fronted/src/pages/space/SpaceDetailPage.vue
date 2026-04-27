@@ -20,6 +20,10 @@
     </a-flex>
     <!-- 搜索表单 -->
     <PictureSearchForm :onSearch="onSearch"/>
+    <!-- 按颜色搜索 -->
+    <a-form-item label="按颜色搜索" style="margin-top: 16px">
+      <color-picker format="hex" @pureColorChange="onColorChange" />
+    </a-form-item>
     <div style="margin-bottom: 16px" />
     <div style="margin-bottom: 16px" />
     <!-- 图片列表 -->
@@ -44,7 +48,8 @@
 <script setup lang="ts">
 import { getSpaceVoById } from '@/api/spaceController'
 import {
-  getPictureVoList
+  getPictureVoList,
+  searchPictureByColor
 } from '@/api/pictureController'
 import { SPACE_LEVEL_ENUM, SPACE_LEVEL_OPTIONS } from '@/constants/space'
 import { computed, h, onMounted, reactive, ref, watch } from 'vue'
@@ -53,11 +58,13 @@ import { formatSize } from '@/utils'
 import PictureList from '@/components/picture/PictureList.vue'
 import { EditOutlined, BarChartOutlined, TeamOutlined } from '@ant-design/icons-vue'
 import PictureSearchForm from '@/components/picture/PictureSearchForm.vue'
-
+import { ColorPicker } from 'vue3-colorpicker'
+import 'vue3-colorpicker/style.css'
 const props = defineProps<{
   id: number | string
 }>()
 const space = ref<API.SpaceVO>({})
+
 
 // 获取空间详情
 const fetchSpaceDetail = async () => {
@@ -92,6 +99,23 @@ const onPageChange = (page, pageSize) => {
   searchParams.value.current = page
   searchParams.value.pageSize = pageSize
   fetchData()
+}
+
+/**
+ * 按颜色搜索
+ */
+const onColorChange = async (color: string) => {
+  const res = await searchPictureByColor({
+    picColor: color,
+    spaceId: props.id,
+  })
+  if (res.data.code === 0 && res.data.data) {
+    const data = res.data.data ?? [];
+    dataList.value = data;
+    total.value = data.length;
+  } else {
+    message.error('获取数据失败，' + res.data.message)
+  }
 }
 
 // 获取数据

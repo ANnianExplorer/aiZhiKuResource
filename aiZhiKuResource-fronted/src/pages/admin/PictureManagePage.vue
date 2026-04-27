@@ -220,8 +220,8 @@ import {
 } from '@/constants/picture'
 import dayjs from 'dayjs'
 import { getUserById } from '@/api/adminUserController'
-import PictureUpload from '@/components/picture/PictureUpload.vue'
-import UrlPictureUpload from '@/components/picture/URLPictureUpload.vue'
+import PictureUpload from '@/components/picture/upload/PictureUpload.vue'
+import UrlPictureUpload from '@/components/picture/upload/URLPictureUpload.vue'
 
 const columns = [
   {

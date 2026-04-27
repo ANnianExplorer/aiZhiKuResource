@@ -5,7 +5,7 @@
         <a-typography-title level="3" class="page-title">
           以图搜图
         </a-typography-title>
-        <a-button class="goBack" type="primary" @click="goback()">
+        <a-button class="goBack" type="primary" @click="goBack()">
           返回上一页
         </a-button>
       </div>
@@ -162,7 +162,7 @@ const getOldPicture = async () => {
   }
 }
 
-const goback = () => {
+const goBack = () => {
   router.back()
 }
 

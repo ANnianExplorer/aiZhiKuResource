@@ -9,6 +9,8 @@ import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.vo.picture.PictureVO;
 import jakarta.servlet.http.HttpServletRequest;
 
+import java.util.List;
+
 /**
 * @author yzh
 * @description 针对表【picture(图片)】的数据库操作Service
@@ -115,4 +117,13 @@ public interface PictureService extends IService<Picture> {
      *
      */
     void checkPictureSpaceAuth(User loginUser, Picture picture);
+
+    /**
+     * 根据图片颜色搜索图片
+     * @param spaceId 图片空间id
+     * @param picColor 图片颜色
+     * @param loginUser  当前登录用户
+     * @return 图片列表
+     */
+    List<PictureVO> searchPictureByColor(Long spaceId, String picColor, User loginUser);
 }

@@ -48,6 +48,19 @@
             <a-descriptions-item label="大小">
               {{ formatSize(picture.picSize) }}
             </a-descriptions-item>
+            <a-descriptions-item label="主色调">
+              <a-space>
+                {{ picture.picColor ?? '-' }}
+                <div
+                  v-if="picture.picColor"
+                  :style="{
+                      backgroundColor: toHexColor(picture.picColor),
+                      width: '16px',
+                      height: '16px',
+                    }"
+                />
+              </a-space>
+            </a-descriptions-item>
           </a-descriptions>
           <a-space wrap>
             <a-button v-if="canEdit" :icon="h(EditOutlined)" type="default" @click="doEdit(picture)">
@@ -56,12 +69,12 @@
                 <EditOutlined />
               </template>
             </a-button>
-<!--            <a-button v-if="canEdit" :icon="h(DeleteOutlined)"  danger @click="doDelete">-->
-<!--              删除-->
-<!--              <template #icon>-->
-<!--                <DeleteOutlined />-->
-<!--              </template>-->
-<!--            </a-button>-->
+            <!--            <a-button v-if="canEdit" :icon="h(DeleteOutlined)"  danger @click="doDelete">-->
+            <!--              删除-->
+            <!--              <template #icon>-->
+            <!--                <DeleteOutlined />-->
+            <!--              </template>-->
+            <!--            </a-button>-->
             <a-popconfirm
               v-if="canEdit"
               title="确定要删除该图片吗？"
@@ -82,7 +95,7 @@
                 <DownloadOutlined />
               </template>
             </a-button>
-            <a-button @click="goHome"> 返回 </a-button>
+            <a-button @click="goHome"> 返回</a-button>
           </a-space>
         </a-card>
       </a-col>
@@ -95,7 +108,7 @@ import { deletePicture, getPictureVoById } from '@/api/pictureController'
 import { computed, h, onMounted, ref } from 'vue'
 import { message } from 'ant-design-vue'
 import { useLoginUserStore } from '@/stores/useLoginUserStore'
-import { downloadImage, formatSize } from '@/utils'
+import { downloadImage, formatSize, toHexColor } from '@/utils'
 import router from '@/router'
 import { EditOutlined, DeleteOutlined } from '@ant-design/icons-vue'
 
@@ -109,20 +122,20 @@ const picture = ref<API.PictureVO>({})
 const fetchPictureDetail = async () => {
   try {
     const res = await getPictureVoById({
-      id: props.id,
+      id: props.id
     })
     if (res.data.code === 0 && res.data.data) {
       picture.value = res.data.data
     } else {
       message.error('获取图片详情失败，' + res.data.message)
       router.push({
-        path: '/no404',
+        path: '/no404'
       })
     }
   } catch (e: any) {
     message.error('获取图片详情失败：' + e.message)
     router.push({
-      path: '/no404',
+      path: '/no404'
     })
   }
 }
@@ -134,7 +147,7 @@ onMounted(() => {
 const loginUserStore = useLoginUserStore()
 // 是否具有编辑权限
 const canEdit = computed(() => {
-  const loginUser = loginUserStore.loginUser;
+  const loginUser = loginUserStore.loginUser
   // 未登录不可编辑
   if (!loginUser.id) {
     return false
@@ -167,22 +180,13 @@ const doDelete = async () => {
       return
     }
     await router.push({
-      path: '/',
+      path: '/'
     })
   } else {
     message.error('删除失败')
   }
 }
-function toHexColor(input) {
-  // 去掉 0x 前缀
-  const colorValue = input.startsWith('0x') ? input.slice(2) : input
 
-  // 将剩余部分解析为十六进制数，再转成 6 位十六进制字符串
-  const hexColor = parseInt(colorValue, 16).toString(16).padStart(6, '0')
-
-  // 返回标准 #RRGGBB 格式
-  return `#${hexColor}`
-}
 // 处理下载
 const doDownload = () => {
   downloadImage(picture.value.url)

@@ -454,4 +454,17 @@ public class PictureController {
         List<So360ImageSearchResult> imageSearchResults = SoImageSearchApiFacade.searchImage(pictureUrl, 0);
         return ResultUtils.success(imageSearchResults);
     }
+
+    /**
+     * 以主色调颜色搜图方式
+     */
+    @PostMapping("/search/color")
+    public BaseResponse<List<PictureVO>> searchPictureByColor(@RequestBody SearchPictureByColorRequest searchPictureByColorRequest, HttpServletRequest request) {
+        ThrowUtils.throwIf(searchPictureByColorRequest == null, ErrorCode.PARAMS_ERROR);
+        String picColor = searchPictureByColorRequest.getPicColor();
+        Long spaceId = searchPictureByColorRequest.getSpaceId();
+        User loginUser = userService.getCurrentUser(request);
+        List<PictureVO> result = pictureService.searchPictureByColor(spaceId, picColor, loginUser);
+        return ResultUtils.success(result);
+    }
 }

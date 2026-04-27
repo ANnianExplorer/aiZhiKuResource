@@ -56,7 +56,7 @@
       </a-form-item>
       <a-form-item>
         <span>
-          <a-button type="primary" html-type="submit" style="width: 96px">搜索</a-button>
+          <a-button type="primary" html-type="submit" style="width: 96px; margin-right: 12px">搜索</a-button>
           <a-button html-type="reset" style="width: 96px" @click="doClear">重置</a-button>
         </span>
       </a-form-item>

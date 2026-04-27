@@ -89,7 +89,7 @@ public abstract class PictureUploadTemplate {
                 // 目前为了保证文件空间，暂时做把原图删除的操作，后续如果有需要再改成保存原图地址的方式
                 cosManager.deleteObject(uploadPath);
 
-                return buildResult(originalFilename, compressCiObject, thumbnailCiObject);
+                return buildResult(originalFilename, compressCiObject, thumbnailCiObject, imageInfo);
             }
 
             // 6. 返回图片解析信息（没有压缩）
@@ -140,6 +140,9 @@ public abstract class PictureUploadTemplate {
         uploadPictureResultParsing.setPicScale(picScale);
         uploadPictureResultParsing.setPicSize(FileUtil.size(tempFile));
 
+        // 获取图片颜色
+        uploadPictureResultParsing.setPicColor(imageInfo.getAve());
+
         // 存的是解析之后的格式，而不是原始的图片后缀
         uploadPictureResultParsing.setPicFormat(imageInfo.getFormat());
         return uploadPictureResultParsing;
@@ -151,7 +154,7 @@ public abstract class PictureUploadTemplate {
      * @param thumbnailCiObject 缩略图处理结果
      * @return 图片解析信息
      */
-    private UploadPictureResultParsing buildResult(String originalFilename, CIObject compressCiObject, CIObject thumbnailCiObject) {
+    private UploadPictureResultParsing buildResult(String originalFilename, CIObject compressCiObject, CIObject thumbnailCiObject, ImageInfo imageInfo) {
         UploadPictureResultParsing uploadPictureResultParsing = new UploadPictureResultParsing();
 
         // key 是图片处理之后的路径，包含了上传路径前缀和文件名称（不包含域名），所以拼接成完整的 URL 时需要加上域名
@@ -165,6 +168,9 @@ public abstract class PictureUploadTemplate {
         uploadPictureResultParsing.setPicScale(picScale);
         uploadPictureResultParsing.setPicSize(compressCiObject.getSize().longValue());
         uploadPictureResultParsing.setThumbnailUrl(cosClientConfig.getHost() + "/" + thumbnailCiObject.getKey());
+
+        // 获取图片颜色
+        uploadPictureResultParsing.setPicColor(imageInfo.getAve());
 
         // 存的是解析之后的格式，而不是原始的图片后缀
         uploadPictureResultParsing.setPicFormat(compressCiObject.getFormat());

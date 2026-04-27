@@ -3,7 +3,7 @@
     <a-col flex="200px">
       <RouterLink to="/">
         <div class="title-bar">
-          <img class="logo" src="../assets/logo.png" alt="logo" />
+          <img class="logo" src="../../assets/logo.png" alt="logo" />
           <div class="title">aiZhiKu资源</div>
         </div>
       </RouterLink>
