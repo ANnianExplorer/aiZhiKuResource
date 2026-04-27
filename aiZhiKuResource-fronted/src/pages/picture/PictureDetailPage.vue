@@ -63,7 +63,12 @@
             </a-descriptions-item>
           </a-descriptions>
           <a-space wrap>
-            <a-button v-if="canEdit" :icon="h(EditOutlined)" type="default" @click="doEdit(picture)">
+            <a-button v-if="canEdit"
+                      :icon="h(EditOutlined)"
+                      type="default"
+                      @click="doEdit(picture)"
+                      style="color: green"
+            >
               编辑
               <template #icon>
                 <EditOutlined />
@@ -89,13 +94,24 @@
                 </template>
               </a-button>
             </a-popconfirm>
+            <a-button type="primary" ghost @click="doShare">
+              分享
+              <template #icon>
+                <ShareAltOutlined />
+              </template>
+            </a-button>
             <a-button type="primary" @click="doDownload">
               免费下载
               <template #icon>
                 <DownloadOutlined />
               </template>
             </a-button>
-            <a-button @click="goHome"> 返回</a-button>
+            <a-button @click="goHome">
+              返回
+              <template #icon>
+                <BackwardFilled />
+              </template>
+            </a-button>
           </a-space>
         </a-card>
       </a-col>
@@ -110,7 +126,8 @@ import { message } from 'ant-design-vue'
 import { useLoginUserStore } from '@/stores/useLoginUserStore'
 import { downloadImage, formatSize, toHexColor } from '@/utils'
 import router from '@/router'
-import { EditOutlined, DeleteOutlined } from '@ant-design/icons-vue'
+import { EditOutlined, DeleteOutlined, ShareAltOutlined, DownloadOutlined, BackwardFilled } from '@ant-design/icons-vue'
+import ShareModal from '@/components/ShareModal.vue'
 
 const props = defineProps<{
   id: string | number
@@ -184,6 +201,21 @@ const doDelete = async () => {
     })
   } else {
     message.error('删除失败')
+  }
+}
+
+// ----- 分享操作 ----
+const shareModalRef = ref()
+// 分享链接
+const shareLink = ref<string>()
+// 分享
+const doShare = (picture, e) => {
+  // 阻止冒泡，避免触发点击图片事件
+  e.stopPropagation()
+  // 生成分享链接，这样写的好处是，当项目上线后，可以自动适配域名和协议（http或https）
+  shareLink.value = `${window.location.protocol}//${window.location.host}/picture/${picture.id}`
+  if (shareModalRef.value) {
+    shareModalRef.value.openModal()
   }
 }
 

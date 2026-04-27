@@ -29,7 +29,11 @@
       </a-space>
     </div>
     <!-- 图片列表 -->
-    <PictureList :dataList="dataList" :loading="loading" />
+    <PictureList
+      :dataList="dataList"
+      :loading="loading"
+      :show-op="true"
+    />
     <!-- 分页 -->
     <a-pagination
       style="text-align: right"

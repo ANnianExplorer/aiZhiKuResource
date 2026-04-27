@@ -31,6 +31,7 @@
       :dataList="dataList"
       :loading="loading"
       :show-op="true"
+      :canSearch="true"
       :canEdit="true"
       :canDelete="true"
       :onReload="fetchData"

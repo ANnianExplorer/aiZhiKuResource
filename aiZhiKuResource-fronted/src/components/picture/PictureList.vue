@@ -32,8 +32,15 @@
               </template>
             </a-card-meta>
             <template v-if="showOp" #actions>
-              <SearchOutlined @click="(e) => doSearch(picture, e)" />
-              <EditOutlined v-if="canEdit" @click="(e) => doEdit(picture, e)" />
+              <a-tooltip title="搜索" v-if="canSearch">
+                <SearchOutlined @click="(e) => doSearch(picture, e)" />
+              </a-tooltip>
+              <a-tooltip title="分享">
+                <ShareAltOutlined @click="(e) => doShare(picture, e)" />
+              </a-tooltip>
+              <a-tooltip v-if="canEdit" title="编辑">
+                <EditOutlined @click="(e) => doEdit(picture, e)" />
+              </a-tooltip>
               <a-popconfirm
                 v-if="canDelete"
                 title="确定要删除该图片吗？"
@@ -41,7 +48,9 @@
                 cancel-text="取消"
                 @confirm="(e) => doDelete(picture, e)"
               >
-                <DeleteOutlined @click="(e) => e.stopPropagation()" />
+                <a-tooltip title="删除">
+                  <DeleteOutlined @click="(e) => e.stopPropagation()" />
+                </a-tooltip>
               </a-popconfirm>
             </template>
           </a-card>
@@ -63,12 +72,13 @@ import {
 import { deletePicture } from '@/api/pictureController'
 import { message } from 'ant-design-vue'
 import { computed, onMounted, reactive, ref } from 'vue'
-/*import ShareModal from '@/components/picture/ShareModal.vue'*/
+import ShareModal from '@/components/ShareModal.vue'
 
 interface Props {
   dataList?: API.PictureVO[]
   loading?: boolean
   showOp?: boolean
+  canSearch?: boolean
   canEdit?: boolean
   canDelete?: boolean
   onReload?: () => void
@@ -78,6 +88,7 @@ const props = withDefaults(defineProps<Props>(), {
   dataList: () => [],
   loading: false,
   showOp: false,
+  canSearch: false,
   canEdit: false,
   canDelete: false,
 })
@@ -139,6 +150,7 @@ const shareLink = ref<string>()
 const doShare = (picture, e) => {
   // 阻止冒泡，避免触发点击图片事件
   e.stopPropagation()
+  // 生成分享链接，这样写的好处是，当项目上线后，可以自动适配域名和协议（http或https）
   shareLink.value = `${window.location.protocol}//${window.location.host}/picture/${picture.id}`
   if (shareModalRef.value) {
     shareModalRef.value.openModal()
