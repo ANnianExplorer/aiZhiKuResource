@@ -10,8 +10,11 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.yzh.aizhikuresourcebackend.domain.dto.space.SpaceAddRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.space.SpaceQueryRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.Space;
+import com.yzh.aizhikuresourcebackend.domain.entity.SpaceUser;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.enums.SpaceLevelEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.SpaceRoleEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.SpaceTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.vo.space.SpaceVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.user.UserVO;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
@@ -19,6 +22,7 @@ import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.mapper.SpaceMapper;
 import com.yzh.aizhikuresourcebackend.service.SpaceService;
+import com.yzh.aizhikuresourcebackend.service.SpaceUserService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
@@ -45,6 +49,9 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
     private UserService userService;
 
     @Resource
+    private SpaceUserService spaceUserService;
+
+    @Resource
     private TransactionTemplate transactionTemplate;// 事务模板，提供编程式事务管理的支持，可以在代码中手动控制事务的开始、提交和回滚
 
     private static final ConcurrentHashMap<Long, Object> LOCK_MAP = new ConcurrentHashMap<>();
@@ -57,19 +64,21 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
      */
     @Override
     public long addSpace(SpaceAddRequest spaceAddRequest, User loginUser) {
-        // 1. 填充默认参数
+        // 1. 默认值
+        if (StrUtil.isBlank(spaceAddRequest.getSpaceName())) {
+            spaceAddRequest.setSpaceName("未命名空间");
+        }
+        if (spaceAddRequest.getSpaceLevel() == null) {
+            spaceAddRequest.setSpaceLevel(SpaceLevelEnum.COMMON.getValue());
+        }
+        if (spaceAddRequest.getSpaceType() == null) {
+            spaceAddRequest.setSpaceType(SpaceTypeEnum.PRIVATE.getValue());
+        }
+        // 在此处将实体类和 DTO 进行转换
         Space space = new Space();
         BeanUtils.copyProperties(spaceAddRequest, space);
-        if (StrUtil.isBlank(space.getSpaceName())) {
-            space.setSpaceName("未命名空间");
-        }
-        if (space.getSpaceLevel() == null) {
-            space.setSpaceLevel(SpaceLevelEnum.COMMON.getValue());
-        }
+        // 2. 填充数据
         this.fillSpaceBySpaceLevel(space);
-
-        // 2. 校验参数
-        validSpace(space, true);
 
         // 3. 校验权限，非管理员只能创建普通空间
         Long userId = loginUser.getId();
@@ -84,17 +93,36 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
         synchronized (lock) {
             // 事务控制，保证在判断和创建空间的过程中不会有其他线程插入数据，导致重复创建空间
             Long newSpaceId = transactionTemplate.execute(status -> {
-                // 判断是否已经有了空间
-                boolean exists = this.lambdaQuery()
-                        .eq(Space::getUserId, userId)
-                        .exists();
-                // 已有空间
-                if (exists) {
-                    throw new BusinessException(ErrorCode.OPERATION_ERROR, "用户已经创建过空间");
+                if (!userService.isAdmin(loginUser)) {
+                    // 判断是否已经有了空间
+                    // “属于该用户且空间类型匹配”的记录是否存在
+                    /******************************
+                     * 如果你已经有了一个“私有空间”，你仍然可以创建一个“团队空间”。
+                     * 但如果你已经有了一个“私有空间”，你就不能再创建第二个“私有空间”了。
+                     *******************************/
+                    boolean exists = this.lambdaQuery()
+                            .eq(Space::getUserId, userId)
+                            .eq(Space::getSpaceType, spaceAddRequest.getSpaceType())
+                            .exists();
+                    // 已有空间
+                    if (exists) {
+                        throw new BusinessException(ErrorCode.OPERATION_ERROR, "用户已经创建过空间");
+                    }
                 }
                 // 创建空间
                 boolean save = this.save(space);
                 ThrowUtils.throwIf(!save, ErrorCode.OPERATION_ERROR, "空间创建失败");
+
+                // 如果是团队空间，关联新增团队成员记录
+                if (SpaceTypeEnum.TEAM.getValue() == spaceAddRequest.getSpaceType()) {
+                    SpaceUser spaceUser = new SpaceUser();
+                    spaceUser.setSpaceId(space.getId());
+                    spaceUser.setUserId(userId);
+                    spaceUser.setSpaceRole(SpaceRoleEnum.ADMIN.getValue());
+                    boolean result = spaceUserService.save(spaceUser);
+                    ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR, "创建团队成员记录失败");
+                }
+
                 return space.getId();
             });
             return Optional.ofNullable(newSpaceId).orElse(-1L);
@@ -210,15 +238,16 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
         Long userId = spaceQueryRequest.getUserId();
         String spaceName = spaceQueryRequest.getSpaceName();
         Integer spaceLevel = spaceQueryRequest.getSpaceLevel();
-//        Integer spaceType = spaceQueryRequest.getSpaceType();
+        Integer spaceType = spaceQueryRequest.getSpaceType();
         String sortField = spaceQueryRequest.getSortField();
         String sortOrder = spaceQueryRequest.getSortOrder();
+
 
         // 创建查询条件
         queryWrapper.eq(ObjectUtil.isNotEmpty(id), "id", id);
         queryWrapper.eq(ObjectUtil.isNotEmpty(userId), "userId", userId);
         queryWrapper.eq(ObjectUtil.isNotEmpty(spaceLevel), "spaceLevel", spaceLevel);
-//        queryWrapper.eq(ObjectUtil.isNotEmpty(spaceType), "spaceType", spaceType);
+        queryWrapper.eq(ObjectUtil.isNotEmpty(spaceType), "spaceType", spaceType);
         queryWrapper.like(StrUtil.isNotBlank(spaceName), "spaceName", spaceName);
 
         // 排序
@@ -240,12 +269,17 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
         String spaceName = space.getSpaceName();
         Integer spaceLevel = space.getSpaceLevel();
 
+        // 新增团队空间校验
+        Integer spaceType = space.getSpaceType();
+        SpaceTypeEnum spaceTypeEnum = SpaceTypeEnum.getEnumByValue(spaceType);
+
         SpaceLevelEnum spaceLevelEnum = SpaceLevelEnum.getEnumByValue(spaceLevel);// 得到空间等级枚举
         // 验证空间等级是否合法
         if (add) {
             // 新增
             ThrowUtils.throwIf(spaceName == null, ErrorCode.PARAMS_ERROR, "空间名称不能为空");
             ThrowUtils.throwIf(spaceLevel == null, ErrorCode.PARAMS_ERROR, "空间等级不能为空");
+            ThrowUtils.throwIf(spaceType == null, ErrorCode.PARAMS_ERROR, "空间类型不能为空");
         }
         // 更新
         // 如果要修改空间级别
@@ -255,6 +289,9 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
 
         if (StrUtil.isNotBlank(spaceName) && spaceName.length() > 20) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "空间名称过长");
+        }
+        if (spaceType != null && spaceTypeEnum == null) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "空间类型不存在");
         }
     }
 
