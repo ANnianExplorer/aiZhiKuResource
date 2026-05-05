@@ -1,4 +1,4 @@
-package com.yzh.aizhikuresourcebackend.controller;
+package com.yzh.aizhikuresourcebackend.controller.space;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;

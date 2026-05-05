@@ -1,10 +1,7 @@
 package com.yzh.aizhikuresourcebackend.manager.upload;
 
 import cn.hutool.core.io.FileUtil;
-import cn.hutool.http.HttpResponse;
-import cn.hutool.http.HttpStatus;
-import cn.hutool.http.HttpUtil;
-import cn.hutool.http.Method;
+import cn.hutool.http.*;
 import com.baomidou.mybatisplus.core.toolkit.StringUtils;
 import com.yzh.aizhikuresourcebackend.constant.FileConstant;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
@@ -87,20 +84,33 @@ public class UrlPictureUpload extends PictureUploadTemplate {
     @Override
     protected String getOriginFilename(Object inputSource) {
         String fileUrl = (String) inputSource;
-
-        // 从 URL 中提取文件名
-        String fileName = FileUtil.getName(fileUrl);
-
-        // 如果 URL 包含文件扩展名，直接返回
-        if (!fileName.contains(".") && FileUtil.getSuffix(fileName).isEmpty()) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "URL 不合规，请提供正确的图片链接");
+    // 针对ai扩图进行获取文件名称
+        if (fileUrl.contains("result-") && fileUrl.contains("OSSAccessKeyId")) {
+            int start = fileUrl.indexOf("result-");
+            int end = fileUrl.indexOf("?OSSAccessKeyId");
+            return fileUrl.substring(start, end);
         }
-        return fileName;
+        return FileUtil.getName(fileUrl);
     }
 
-    @Override
+/*    @Override
     protected void processPicture(Object inputSource, File file) throws Exception {
         String fileUrl = (String) inputSource;
         HttpUtil.downloadFile(fileUrl, file);
+    }*/
+    @Override
+    protected void processPicture(Object inputSource, File file) {
+        String fileUrl = (String) inputSource;
+        // 下载文件到临时目录
+        try {
+            // 下载文件到临时目录
+            HttpUtil.downloadFile(fileUrl, file);
+        } catch (HttpException e) {
+            // 处理HTTP异常，包括状态码567
+            throw new RuntimeException("下载文件失败，URL: " + fileUrl + "，错误码: " + e.getMessage(), e);
+        } catch (Exception e) {
+            // 处理其他异常
+            throw new RuntimeException("下载文件时发生未知错误，URL: " + fileUrl, e);
+        }
     }
 }
