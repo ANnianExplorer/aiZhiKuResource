@@ -123,6 +123,13 @@ public class SpaceAnalyzeServiceImpl extends ServiceImpl<SpaceMapper, Space> imp
         // 3. 查询数据
         // 因为需要picSize和category字段，所以可以使用sql语句查询
         QueryWrapper<Picture> queryWrapper = new QueryWrapper<>();
+        fillQueryWrapper(spaceCategoryAnalyzeRequest, queryWrapper);
+
+        // 3.1 公共空间过滤未审核的图片
+        if (spaceCategoryAnalyzeRequest.isQueryPublic()) {
+            queryWrapper.eq("reviewStatus", 1);// 状态为1的图片是审核通过的图片
+        }
+
         queryWrapper.select("category AS category", "COUNT(*) AS count", "SUM(picSize) AS totalSize")
                 .groupBy("category");
         // 4. 构建响应结果
