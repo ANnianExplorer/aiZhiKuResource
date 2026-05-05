@@ -3,8 +3,13 @@
     <a-flex justify="space-between">
       <h2>空间管理</h2>
       <a-space>
-        <!--移除 target="_blank" 属性，让它在当前页面跳转而不是打开新标签页-->
-        <a-button type="primary" href="/add_space" >+ 创建空间</a-button>
+        <a-button type="primary" href="/add_space">+ 创建空间</a-button>
+        <a-button type="primary" ghost href="/space_analyze?queryPublic=1">
+          分析公共图库
+        </a-button>
+        <a-button type="primary" ghost href="/space_analyze?queryAll=1">
+          分析全空间
+        </a-button>
       </a-space>
     </a-flex>
     <div style="margin-bottom: 16px" />
@@ -58,6 +63,9 @@
           <a-space wrap>
             <a-button type="link" :href="`/add_space?id=${record.id}`">
               编辑
+            </a-button>
+            <a-button type="link" :href="`/space_analyze?spaceId=${record.id}`">
+              分析
             </a-button>
             <a-button type="link" danger @click="doDelete(record.id)">删除</a-button>
           </a-space>

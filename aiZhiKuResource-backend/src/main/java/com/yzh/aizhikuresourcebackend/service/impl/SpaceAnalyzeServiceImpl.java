@@ -68,6 +68,7 @@ public class SpaceAnalyzeServiceImpl extends ServiceImpl<SpaceMapper, Space> imp
             queryWrapper.select("picSize");// 只查询图片大小字段，减少数据传输
             if (queryPublic) {
                 queryWrapper.isNull("spaceId");// 空间ID为null的图片是公共图片
+                queryWrapper.eq("reviewStatus", 1);// 状态为1的图片是审核通过的图片
             }
             // 2. 查询数据
             // 注意：这里的查询可能会涉及到大量数据，如果图片数量非常多，可能会导致性能问题。

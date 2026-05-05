@@ -28,6 +28,20 @@
         应用结果
       </a-button>
     </a-flex>
+    <!-- 详细操作提示 -->
+    <a-alert type="info" show-icon style="margin-top: 12px">
+      <template #message>
+        <span style="font-weight: 500">💡 操作指南</span>
+      </template>
+      <template #description>
+        <div style="font-size: 12px; line-height: 1.8; color: rgba(0, 0, 0, 0.65)">
+          <div>• <strong>图像格式</strong>：JPG、JPEG、PNG、HEIF、WEBP</div>
+          <div>• <strong>图像大小</strong>：不超过10MB</div>
+          <div>• <strong>图像分辨率</strong>：不低于512×512像素且不超过4096×4096像素</div>
+          <div>• <strong>图像单边长度范围</strong>：[512, 4096]，单位像素</div>
+        </div>
+      </template>
+    </a-alert>
   </a-modal>
 </template>
 
@@ -63,8 +77,8 @@ const createTask = async () => {
     pictureId: props.picture.id,
     // 根据需要设置扩图参数
     parameters: {
-      x_scale: 2,
-      y_scale: 2,
+      xScale: 2,
+      yScale: 2,
     },
   })
   if (res.data.code === 0 && res.data.data) {
@@ -140,6 +154,10 @@ const handleUpload = async () => {
     if (props.picture) {
       params.id = props.picture.id
     }
+    // alert('即将上传图片，图片URL为：' + params.fileUrl)
+    // // 去掉?之后的后缀
+    // params.fileUrl = params.fileUrl.split('?')[0]
+    // alert('即将上传图片，图片URL为：' + params.fileUrl)
     const res = await uploadPictureByUrl(params)
     if (res.data.code === 0 && res.data.data) {
       message.success('图片上传成功')
@@ -167,6 +185,8 @@ const openModal = () => {
 
 // 关闭弹窗
 const closeModal = () => {
+  // 轮询过程中关闭弹窗，清理轮询
+  clearPolling()
   visible.value = false
 }
 

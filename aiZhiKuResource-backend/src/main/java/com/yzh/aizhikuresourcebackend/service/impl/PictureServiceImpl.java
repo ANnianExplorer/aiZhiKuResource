@@ -183,7 +183,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
                 boolean update = spaceService.lambdaUpdate()
                         .eq(Space::getId, finalSpaceId)
                         .setSql("totalSize = totalSize + " + picture.getPicSize() + " - " + finalOldPictureSize)
-                        .setSql("totalCount = totalCount + " + (picture.getId() == null ? 1 : 0))
+                        .setSql("totalCount = totalCount + " + (finalOldPictureSize == 0 ? 1 : 0))
                         .update();
                 ThrowUtils.throwIf(!update, ErrorCode.OPERATION_ERROR, "更新空间信息失败");
             }

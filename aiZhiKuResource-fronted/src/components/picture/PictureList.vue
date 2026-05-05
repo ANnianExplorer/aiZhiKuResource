@@ -83,6 +83,10 @@ interface Props {
   canDelete?: boolean
   onReload?: () => void
 }
+/*
+使用 withDefaults：宽松（有默认值可不传）当组件有合理的默认行为时（如你的 PictureList，默认不显示操作按钮）
+使用 defineProps：严格（可选需加 ?）当所有配置都应由父组件明确指定时
+ */
 
 const props = withDefaults(defineProps<Props>(), {
   dataList: () => [],
