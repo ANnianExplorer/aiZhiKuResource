@@ -85,7 +85,7 @@ public class SpaceVO implements Serializable {
     private Integer spaceType;
 
     /**
-     * 权限列表
+     * 权限列表  新增--Sa-Token权限认证后，前端需要知道用户对图片有哪些权限，来决定是否展示编辑和删除按钮等操作按钮
      */
     private List<String> permissionList = new ArrayList<>();
 

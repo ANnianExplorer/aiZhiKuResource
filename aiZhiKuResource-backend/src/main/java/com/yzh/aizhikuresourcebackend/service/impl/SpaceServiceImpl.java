@@ -51,6 +51,10 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
     @Resource
     private SpaceUserService spaceUserService;
 
+//    @Resource
+//    @Lazy
+//    private DynamicShardingManager dynamicShardingManager;
+
     @Resource
     private TransactionTemplate transactionTemplate;// 事务模板，提供编程式事务管理的支持，可以在代码中手动控制事务的开始、提交和回滚
 
@@ -122,6 +126,9 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
                     boolean result = spaceUserService.save(spaceUser);
                     ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR, "创建团队成员记录失败");
                 }
+
+                // 创建分表
+                //dynamicShardingManager.createSpacePictureTable(space);
 
                 return space.getId();
             });

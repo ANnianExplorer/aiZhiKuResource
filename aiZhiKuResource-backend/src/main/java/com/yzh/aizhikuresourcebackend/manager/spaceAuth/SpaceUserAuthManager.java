@@ -4,9 +4,15 @@ import cn.hutool.core.io.resource.ResourceUtil;
 import cn.hutool.core.util.ObjUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONUtil;
+import com.yzh.aizhikuresourcebackend.domain.entity.Space;
+import com.yzh.aizhikuresourcebackend.domain.entity.SpaceUser;
+import com.yzh.aizhikuresourcebackend.domain.entity.User;
+import com.yzh.aizhikuresourcebackend.domain.enums.SpaceRoleEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.SpaceTypeEnum;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.model.SpaceUserAuthConfig;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.model.SpaceUserRole;
 import com.yzh.aizhikuresourcebackend.service.SpaceService;
+import com.yzh.aizhikuresourcebackend.service.SpaceUserService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Component;
@@ -25,6 +31,9 @@ public class SpaceUserAuthManager {
 
     @Resource
     private SpaceService spaceService;
+
+    @Resource
+    private SpaceUserService spaceUserService;
 
     @Resource
     private UserService userService;
@@ -57,5 +66,54 @@ public class SpaceUserAuthManager {
             return List.of();
         }
         return role.getPermissions();
+    }
+
+
+    /**
+     * 获取用户权限列表
+     *
+     * @param space  空间
+     * @param loginUser 登录用户
+     * @return 权限列表
+     */
+    public List<String> getPermissionList(Space space, User loginUser) {
+        if (loginUser == null) {
+            return List.of();
+        }
+        // 管理员权限
+        List<String> ADMIN_PERMISSIONS = getPermissionsByRole(SpaceRoleEnum.ADMIN.getValue());
+        // 公共图库
+        if (space == null) {
+            if (userService.isAdmin(loginUser)) {
+                return ADMIN_PERMISSIONS;
+            }
+            return List.of();
+        }
+        SpaceTypeEnum spaceTypeEnum = SpaceTypeEnum.getEnumByValue(space.getSpaceType());
+        if (spaceTypeEnum == null) {
+            return List.of();
+        }
+        // 根据空间获取对应的权限
+        switch (spaceTypeEnum) {
+            case PRIVATE:
+                // 私有空间，仅本人或管理员有所有权限
+                if (space.getUserId().equals(loginUser.getId()) || userService.isAdmin(loginUser)) {
+                    return ADMIN_PERMISSIONS;
+                } else {
+                    return List.of();
+                }
+            case TEAM:
+                // 团队空间，查询 SpaceUser 并获取角色和权限
+                SpaceUser spaceUser = spaceUserService.lambdaQuery()
+                        .eq(SpaceUser::getSpaceId, space.getId())
+                        .eq(SpaceUser::getUserId, loginUser.getId())
+                        .one();
+                if (spaceUser == null) {
+                    return List.of();
+                } else {
+                    return getPermissionsByRole(spaceUser.getSpaceRole());
+                }
+        }
+        return List.of();
     }
 }

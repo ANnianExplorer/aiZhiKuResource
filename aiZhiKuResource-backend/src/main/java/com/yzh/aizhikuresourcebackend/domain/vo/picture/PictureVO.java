@@ -7,6 +7,7 @@ import lombok.Data;
 import org.springframework.beans.BeanUtils;
 
 import java.io.Serializable;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 
@@ -107,6 +108,11 @@ public class PictureVO implements Serializable {
      * 主色调
      */
     private String picColor;
+
+    /**
+     * 权限列表  新增--Sa-Token权限认证后，前端需要知道用户对图片有哪些权限，来决定是否展示编辑和删除按钮等操作按钮
+     */
+    private List<String> permissionList = new ArrayList<>();
   
     private static final long serialVersionUID = 1L;  
   

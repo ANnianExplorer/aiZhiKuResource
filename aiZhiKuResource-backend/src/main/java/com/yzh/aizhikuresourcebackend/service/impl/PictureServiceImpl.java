@@ -272,8 +272,8 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         // 判断是否存在
         Picture oldPicture = this.getById(pictureId);
         ThrowUtils.throwIf(oldPicture == null, ErrorCode.NOT_FOUND_ERROR, "图片不存在");
-        // 校验权限
-        this.checkPictureSpaceAuth(loginUser, oldPicture);
+        // 校验权限，已经改为Sa-Token注解进行校验
+        // this.checkPictureSpaceAuth(loginUser, oldPicture);
 
         // 5. 通过事务控制来完成删除和空间信息的更新（如果有空间的话）
         transactionTemplate.execute(status -> {
@@ -318,8 +318,8 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         long id = pictureEditRequest.getId();
         Picture oldPicture = this.getById(id);
         ThrowUtils.throwIf(oldPicture == null, ErrorCode.NOT_FOUND_ERROR);
-        // 权限校验
-        checkPictureSpaceAuth(loginUser, oldPicture);
+        // 权限校验，已经改为Sa-Token注解进行校验
+        // checkPictureSpaceAuth(loginUser, oldPicture);
         // 添加审核信息
         this.fillReviewInfo(picture, loginUser);
         // 操作数据库
@@ -558,7 +558,8 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
                         .orElseThrow(
                         () -> new BusinessException(ErrorCode.NOT_FOUND_ERROR, "图片不存在")
                 );
-        this.checkPictureSpaceAuth(loginUser, picture);
+        // 权限校验，已经改为Sa-Token注解进行校验
+        //this.checkPictureSpaceAuth(loginUser, picture);
 
         // 3. 创建外部绘画任务
         CreateOutPaintingTaskRequest createOutPaintingTaskRequest = new CreateOutPaintingTaskRequest();
