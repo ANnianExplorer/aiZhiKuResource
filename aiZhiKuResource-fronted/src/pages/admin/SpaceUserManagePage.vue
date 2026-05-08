@@ -44,7 +44,19 @@
         </template>
         <template v-else-if="column.key === 'action'">
           <a-space wrap>
-            <a-button type="link" danger @click="doDelete(record.id)">删除</a-button>
+            <a-popconfirm
+              title="确定要删除该成员吗？"
+              ok-text="确定"
+              cancel-text="取消"
+              @confirm="doDelete(record.id)"
+            >
+              <a-button danger>
+                删除
+                <template #icon>
+                  <DeleteOutlined />
+                </template>
+              </a-button>
+            </a-popconfirm>
           </a-space>
         </template>
       </template>
@@ -62,6 +74,7 @@ import {
   listSpaceUser,
 } from '@/api/spaceUserController'
 import dayjs from 'dayjs'
+import { DeleteOutlined } from '@ant-design/icons-vue'
 
 interface Props {
   id: string
