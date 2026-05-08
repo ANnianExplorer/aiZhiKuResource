@@ -17,6 +17,7 @@ import java.util.Properties;
  * @since 2026/5/7
  *//*
 
+
 public class PictureShardingAlgorithm implements StandardShardingAlgorithm<Long> {
 
     */
@@ -27,6 +28,7 @@ public class PictureShardingAlgorithm implements StandardShardingAlgorithm<Long>
      * @param preciseShardingValue 分片键值
      * @return 数据源名称
      *//*
+
 
     @Override
     public String doSharding(Collection<String> availableTargetNames, PreciseShardingValue<Long> preciseShardingValue) {
@@ -59,4 +61,5 @@ public class PictureShardingAlgorithm implements StandardShardingAlgorithm<Long>
     public void init(Properties properties) {
 
     }
-}*/
+}
+*/

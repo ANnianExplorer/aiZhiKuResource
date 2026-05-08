@@ -145,15 +145,21 @@
         SpringBoot 3.x 版本已经不支持 shardingsphere-jdbc-core-spring-boot-starter
 
         -->
-<!--        <dependency>-->
-<!--            <groupId>org.apache.shardingsphere</groupId>-->
-<!--            <artifactId>shardingsphere-jdbc</artifactId>-->
-<!--            <version>5.5.0</version>-->
-<!--        </dependency>-->
+<!--        <dependency>
+            <groupId>org.apache.shardingsphere</groupId>
+            <artifactId>shardingsphere-jdbc</artifactId>
+            <version>5.5.2</version>
+        </dependency>-->
         <!--<dependency>
             <groupId>org.apache.shardingsphere</groupId>
             <artifactId>shardingsphere-jdbc-core-spring-boot-starter</artifactId>
             <version>5.2.0</version>
+        </dependency>-->
+
+<!--        <dependency>
+            <groupId>org.apache.shardingsphere</groupId>
+            <artifactId>shardingsphere-jdbc-core</artifactId>
+            <version>5.4.1</version>
         </dependency>-->
 
     </dependencies>

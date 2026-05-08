@@ -92,8 +92,16 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "空间创建权限错误，只能创建普通版空间");
         }
 
+        // 使用的是LOCK_MAP.computeIfAbsent方法来获取锁对象，这个方法会根据用户ID生成一个唯一的锁对象，并且保证在多线程环境下不会有重复的锁对象被创建。这样就可以确保同一个用户在同一时间只能创建一个空间，避免重复创建空间的问题。
+        // 使用ConcurrentHashMap的好处是它是线程安全的，可以在多线程环境下安全地进行读写操作，而不需要额外的同步机制。这使得我们可以高效地管理用户ID和锁对象之间的映射关系，确保在高并发情况下也能正确地控制空间创建的流程。
         Object lock = LOCK_MAP.computeIfAbsent(userId, k -> new Object());
 
+        /**
+         * 使用 ConcurrentHashMap 做用户级锁管理【保证容器并发安全】
+         * 通过 synchronized 保证同一用户请求串行执行【保证业务并发安全】
+         * 再结合 TransactionTemplate 保证数据库操作原子性【保证数据一致性】
+         * 从而实现单体低并发场景下的业务并发安全。
+         */
         synchronized (lock) {
             // 事务控制，保证在判断和创建空间的过程中不会有其他线程插入数据，导致重复创建空间
             Long newSpaceId = transactionTemplate.execute(status -> {

@@ -102,10 +102,10 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
             // 如果有空间 id，就要判断空间是否存在
             Space space = spaceService.getById(spaceId);
             ThrowUtils.throwIf(space == null, ErrorCode.NOT_FOUND_ERROR, "空间不存在");
-            // 校验权限
-            if (!loginUser.getId().equals(space.getUserId())) {
-                throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无空间权限");
-            }
+            // 校验权限，已经通过Sa-Token注解进行校验，这里就不需要再校验了
+//            if (!loginUser.getId().equals(space.getUserId())) {
+//                throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无空间权限");
+//            }
             if (space.getTotalCount() >= space.getMaxCount()) {
                 throw new BusinessException(ErrorCode.OPERATION_ERROR, "空间条数不足");
             }
@@ -126,9 +126,10 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
             // 说明是更新图片，先查询数据库，判断图片是否存在
             ThrowUtils.throwIf(oldPicture == null, ErrorCode.PARAMS_ERROR, "图片不存在");
             // 增加权限校验，仅本人或管理员可以编辑更新图片
-            if (!loginUser.getId().equals(this.getById(pictureId).getUserId()) && !userService.isAdmin(loginUser)) {
-                throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无权限操作");
-            }
+            // 已经通过Sa-Token注解进行校验，这里就不需要再校验了
+//            if (!loginUser.getId().equals(this.getById(pictureId).getUserId()) && !userService.isAdmin(loginUser)) {
+//                throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无权限操作");
+//            }
             // 如果是更新图片，还要校验一下，前后的空间id是否一致
             // 取oldSpaceId
             Space oldSpace = spaceService.getById(oldPicture.getSpaceId());

@@ -63,11 +63,12 @@
             </a-descriptions-item>
           </a-descriptions>
           <a-space wrap>
-            <a-button v-if="canEdit"
-                      :icon="h(EditOutlined)"
-                      type="default"
-                      @click="doEdit(picture)"
-                      style="color: green"
+            <a-button
+              v-if="canEditPicture"
+              :icon="h(EditOutlined)"
+              type="default"
+              @click="doEdit(picture)"
+              style="color: green"
             >
               编辑
               <template #icon>
@@ -81,13 +82,12 @@
             <!--              </template>-->
             <!--            </a-button>-->
             <a-popconfirm
-              v-if="canEdit"
               title="确定要删除该图片吗？"
               ok-text="确定"
               cancel-text="取消"
               @confirm="doDelete"
             >
-              <a-button danger>
+              <a-button danger v-if="canDeletePicture">
                 删除
                 <template #icon>
                   <DeleteOutlined />
@@ -128,6 +128,7 @@ import { downloadImage, formatSize, toHexColor } from '@/utils'
 import router from '@/router'
 import { EditOutlined, DeleteOutlined, ShareAltOutlined, DownloadOutlined, BackwardFilled } from '@ant-design/icons-vue'
 import ShareModal from '@/components/ShareModal.vue'
+import { SPACE_PERMISSION_ENUM } from '@/constants/space'
 
 const props = defineProps<{
   id: string | number
@@ -163,7 +164,7 @@ onMounted(() => {
 
 const loginUserStore = useLoginUserStore()
 // 是否具有编辑权限
-const canEdit = computed(() => {
+/*const canEdit = computed(() => {
   const loginUser = loginUserStore.loginUser
   // 未登录不可编辑
   if (!loginUser.id) {
@@ -172,7 +173,18 @@ const canEdit = computed(() => {
   // 仅本人或管理员可编辑
   const user = picture.value.user || {}
   return loginUser.id === user.id || loginUser.userRole === 'admin'
-})
+})*/
+
+// 重新Sa-Token后端校验逻辑返回给前端权限集合进行鉴权
+// 通用权限检查函数
+function createPermissionChecker(permission: string) {
+  return computed(() => {
+    console.log("权限列表"+picture.value.permissionList)
+    return (picture.value.permissionList ?? []).includes(permission)
+  })
+}
+const canEditPicture = createPermissionChecker(SPACE_PERMISSION_ENUM.PICTURE_EDIT)
+const canDeletePicture = createPermissionChecker(SPACE_PERMISSION_ENUM.PICTURE_DELETE)
 // 编辑
 const doEdit = () => {
   router.push({

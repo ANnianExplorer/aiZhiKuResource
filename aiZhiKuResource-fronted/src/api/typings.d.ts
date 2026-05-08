@@ -77,6 +77,12 @@ declare namespace API {
     message?: string
   }
 
+  type BaseResponseListSpaceUserVO = {
+    code?: number
+    data?: SpaceUserVO[]
+    message?: string
+  }
+
   type BaseResponseLong = {
     code?: number
     data?: number
@@ -140,6 +146,12 @@ declare namespace API {
   type BaseResponseSpaceUsageAnalyzeResponse = {
     code?: number
     data?: SpaceUsageAnalyzeResponse
+    message?: string
+  }
+
+  type BaseResponseSpaceUser = {
+    code?: number
+    data?: SpaceUser
     message?: string
   }
 
@@ -449,6 +461,7 @@ declare namespace API {
     thumbnailUrl?: string
     spaceId?: number
     picColor?: string
+    permissionList?: string[]
   }
 
   type SearchPictureByColorRequest = {
@@ -480,12 +493,14 @@ declare namespace API {
     createTime?: string
     editTime?: string
     updateTime?: string
+    spaceType?: number
     isDelete?: number
   }
 
   type SpaceAddRequest = {
     spaceName?: string
     spaceLevel?: number
+    spaceType?: number
   }
 
   type SpaceCategoryAnalyzeRequest = {
@@ -521,6 +536,7 @@ declare namespace API {
     userId?: number
     spaceName?: string
     spaceLevel?: number
+    spaceType?: number
   }
 
   type SpaceRankAnalyzeRequest = {
@@ -572,6 +588,21 @@ declare namespace API {
     countUsageRatio?: number
   }
 
+  type SpaceUser = {
+    id?: number
+    spaceId?: number
+    userId?: number
+    spaceRole?: string
+    createTime?: string
+    updateTime?: string
+  }
+
+  type SpaceUserAddRequest = {
+    spaceId?: number
+    userId?: number
+    spaceRole?: string
+  }
+
   type SpaceUserAnalyzeRequest = {
     spaceId?: number
     queryPublic?: boolean
@@ -583,6 +614,29 @@ declare namespace API {
   type SpaceUserAnalyzeResponse = {
     period?: string
     count?: number
+  }
+
+  type SpaceUserEditRequest = {
+    id?: number
+    spaceRole?: string
+  }
+
+  type SpaceUserQueryRequest = {
+    id?: number
+    spaceId?: number
+    userId?: number
+    spaceRole?: string
+  }
+
+  type SpaceUserVO = {
+    id?: number
+    spaceId?: number
+    userId?: number
+    spaceRole?: string
+    createTime?: string
+    updateTime?: string
+    user?: UserVO
+    space?: SpaceVO
   }
 
   type SpaceVO = {
@@ -598,6 +652,7 @@ declare namespace API {
     editTime?: string
     updateTime?: string
     user?: UserVO
+    spaceType?: number
     permissionList?: string[]
   }
 

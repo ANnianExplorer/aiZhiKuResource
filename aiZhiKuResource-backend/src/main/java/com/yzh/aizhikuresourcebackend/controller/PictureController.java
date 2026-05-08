@@ -215,7 +215,7 @@ public class PictureController {
 //        }
         // 获取权限列表
         User loginUser = userService.getCurrentUser(request);
-        List<String> permissionList = spaceUserAuthManager.getPermissionList(space, loginUser);
+        List<String> permissionList = spaceUserAuthManager.getPermissionList(space, picture, loginUser);
         PictureVO pictureVO = pictureService.getPictureVO(picture, request);
         pictureVO.setPermissionList(permissionList);
         // 获取封装类

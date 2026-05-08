@@ -10,7 +10,6 @@ import jakarta.annotation.PostConstruct;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.shardingsphere.driver.jdbc.core.connection.ShardingSphereConnection;
-import org.apache.shardingsphere.infra.metadata.database.rule.ShardingSphereRuleMetaData;
 import org.apache.shardingsphere.mode.manager.ContextManager;
 import org.apache.shardingsphere.sharding.api.config.ShardingRuleConfiguration;
 import org.apache.shardingsphere.sharding.api.config.rule.ShardingTableRuleConfiguration;
@@ -35,6 +34,7 @@ import java.util.stream.Collectors;
  * @since 2026/5/7
  *//*
 
+
 @Component
 @Slf4j
 public class DynamicShardingManager {
@@ -49,17 +49,20 @@ public class DynamicShardingManager {
 
     private static final String DATABASE_NAME = "logic_db"; // 配置文件中的数据库名称
 
+
     */
 /**
      * 初始化动态分表配置
      * 将管理器注册为 Bean，通过 `@PostConstruct` 注解，在 Bean 加载后获取所有的分表并更新配置。
      *//*
 
+
     @PostConstruct
     public void initialize() {
         log.info("初始化动态分表配置...");
         updateShardingTableNodes();
     }
+
 
     */
 /**
@@ -68,6 +71,7 @@ public class DynamicShardingManager {
      *
      * @return 所有动态表名
      *//*
+
 
     private Set<String> fetchAllPictureTableNames() {
         // 为了测试方便，直接对所有团队空间分表（实际上线改为仅对旗舰版生效）
@@ -84,11 +88,13 @@ public class DynamicShardingManager {
         return tableNames;
     }
 
+
     */
 /**
      * 更新 ShardingSphere 的 actual-data-nodes 动态表名配置
      * 获取到 ShardingSphere 的 ContextManager，找到配置文件中的那条规则进行更新即可
      *//*
+
 
     private void updateShardingTableNodes() {
         Set<String> tableNames = fetchAllPictureTableNames();
@@ -130,10 +136,12 @@ public class DynamicShardingManager {
         }
     }
 
+
     */
 /**
      * 获取 ShardingSphere ContextManager
      *//*
+
 
     private ContextManager getContextManager() {
         try (ShardingSphereConnection connection = dataSource.getConnection().unwrap(ShardingSphereConnection.class)) {
@@ -142,6 +150,7 @@ public class DynamicShardingManager {
             throw new RuntimeException("获取 ShardingSphere ContextManager 失败", e);
         }
     }
+
 
     */
 /**
@@ -152,6 +161,7 @@ public class DynamicShardingManager {
      *
      * @param space 团队空间
      *//*
+
 
     public void createSpacePictureTable(Space space) {
         // 动态创建分表
@@ -170,4 +180,5 @@ public class DynamicShardingManager {
             }
         }
     }
-}*/
+}
+*/

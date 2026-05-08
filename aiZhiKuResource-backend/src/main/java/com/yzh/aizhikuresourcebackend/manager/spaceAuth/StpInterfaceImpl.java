@@ -108,8 +108,8 @@ public class StpInterfaceImpl implements StpInterface {
             }
             // 取出当前登录用户对应的 spaceUser 记录
             SpaceUser loginSpaceUser = spaceUserService.lambdaQuery()
-                    .eq(SpaceUser::getSpaceId, authContext.getSpaceId())
-                    .eq(SpaceUser::getUserId, loginUser.getId())
+                    .eq(SpaceUser::getSpaceId, spaceUser.getSpaceId())
+                    .eq(SpaceUser::getUserId, userId)
                     .one();
             // 如果当前登录用户对应的 spaceUser 记录不存在，那么返回空集合；如果存在，那么根据 spaceRole 获取权限列表并返回
             if (loginSpaceUser == null) {
