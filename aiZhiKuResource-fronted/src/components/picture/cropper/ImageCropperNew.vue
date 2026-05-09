@@ -6,10 +6,10 @@
     title="编辑图片"
     :footer="false"
     @cancel="closeModal"
-    width="1100px"
+    width="760px"
   >
     <!-- 顶部控制栏：比例与旋转 -->
-    <div class="control-panel">
+    <div class="control-panel" v-if="!isTeamSpace">
       <a-space direction="vertical" style="width: 100%">
         <div class="row">
           <span class="label-text">裁剪比例：</span>
@@ -21,6 +21,13 @@
             <a-radio-button value="3:4">3:4</a-radio-button>
             <a-radio-button value="9:16">9:16</a-radio-button>
           </a-radio-group>
+        </div>
+
+        <div class="row" v-if="aspectRatio === 'free'">
+          <span class="label-text">裁剪框宽：</span>
+          <a-slider v-model:value="customWidth" :min="100" :max="500" :step="10" style="width: 150px" @change="updateCustomSize" />
+          <span class="label-text" style="margin-left: 16px">裁剪框高：</span>
+          <a-slider v-model:value="customHeight" :min="100" :max="500" :step="10" style="width: 150px" @change="updateCustomSize" />
         </div>
 
         <div class="row">
@@ -68,8 +75,8 @@
           <div
             class="preview-box"
             :style="{
-              width: previews.w ? Math.min(previews.w, 450) + 'px' : '200px',
-              height: previews.h ? Math.min(previews.h, 450) + 'px' : '200px',
+              width: previews.w ? Math.min(previews.w, 220) + 'px' : '150px',
+              height: previews.h ? Math.min(previews.h, 220) + 'px' : '150px',
               overflow: 'hidden'
             }"
           >
@@ -85,32 +92,39 @@
       </div>
     </div>
 
+    <!-- 协同编辑操作 -->
+    <div class="image-edit-actions" v-if="isTeamSpace" style="text-align: center">
+      <a-space>
+        <a-button v-if="editingUser" disabled> {{ editingUser.userName }}正在编辑</a-button>
+        <a-button v-if="canEnterEdit" type="primary" ghost @click="enterEdit">进入编辑</a-button>
+        <a-button v-if="canExitEdit" danger ghost @click="exitEdit">退出编辑</a-button>
+      </a-space>
+    </div>
+    <div style="height: 12px"></div>
     <!-- 底部操作按钮 -->
-    <div class="image-cropper-actions">
+    <div class="image-cropper-actions" style="text-align: center">
       <a-space wrap :size="[8, 8]">
-        <a-button size="small" @click="rotateLeft">↺ 左旋</a-button>
-        <a-button size="small" @click="rotateRight">↻ 右旋</a-button>
+        <a-button size="small" @click="rotateLeft" :disabled="!canEdit">↺ 左旋</a-button>
+        <a-button size="small" @click="rotateRight" :disabled="!canEdit">↻ 右旋</a-button>
         <a-divider type="vertical" />
-        <a-button size="small" @click="zoomIn">🔍 放大</a-button>
-        <a-button size="small" @click="zoomOut">🔎 缩小</a-button>
+        <a-button size="small" @click="zoomIn" :disabled="!canEdit">🔍 放大</a-button>
+        <a-button size="small" @click="zoomOut" :disabled="!canEdit">🔎 缩小</a-button>
         <a-divider type="vertical" />
-        <a-button size="small" @click="resetCrop">🔄 重置</a-button>
-        <a-button type="primary" size="small" :loading="loading" @click="handleConfirm">✓ 确认裁剪</a-button>
+<!--        <a-button size="small" @click="resetCrop">🔄 重置</a-button>-->
+        <a-button type="primary" size="small" :loading="loading" :disabled="!canEdit" @click="handleConfirm">✓ 确认裁剪</a-button>
       </a-space>
     </div>
 
     <!-- 详细操作提示 -->
-    <a-alert type="info" show-icon style="margin-top: 12px">
+    <a-alert type="info" show-icon style="margin-top: 8px; padding: 4px 12px">
       <template #message>
-        <span style="font-weight: 500">💡 操作指南</span>
+        <span style="font-weight: 500; font-size: 12px">💡 操作指南</span>
       </template>
       <template #description>
-        <div style="font-size: 12px; line-height: 1.8; color: rgba(0, 0, 0, 0.65)">
-          <div>• <strong>裁剪调整</strong>：拖动裁剪框的边框或角点可调整大小，拖动内部可移动位置</div>
-          <div>• <strong>图片操作</strong>：鼠标滚轮缩放图片，按住左键拖动可调整图片位置</div>
-          <div>• <strong>旋转功能</strong>：点击「左旋/右旋」按钮每次旋转 90°，滑块显示当前角度</div>
-          <div>• <strong>比例切换</strong>：选择固定比例后裁剪框将锁定宽高比，自由比例可任意调整</div>
-          <div>• <strong>实时预览</strong>：右侧面板实时显示裁剪后的效果及最终尺寸</div>
+        <div style="font-size: 11px; line-height: 1.5; color: rgba(0, 0, 0, 0.65)">
+          • <strong>裁剪调整</strong>：选择固定比例或在自由比例下使用滑块调整裁剪框大小 &nbsp;<br/>
+          • <strong>图片操作</strong>：鼠标滚轮缩放，按住左键拖动图片调整位置（基于图片而非裁剪区本身） <br/>
+          • <strong>旋转功能</strong>：点击「左旋/右旋」每次旋转 90°
         </div>
       </template>
     </a-alert>
@@ -118,16 +132,21 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, nextTick } from 'vue'
+import { ref, computed, nextTick, watchEffect, onUnmounted } from 'vue'
 import { uploadPicture } from '@/api/pictureController'
 import { message } from 'ant-design-vue'
 import { VueCropper } from 'cropper-next-vue'
 import 'cropper-next-vue/style.css'
+import { useLoginUserStore } from '@/stores/useLoginUserStore'
+import PictureEditWebSocket from '@/utils/pictureEditWebSocket'
+import { PICTURE_EDIT_ACTION_ENUM, PICTURE_EDIT_MESSAGE_TYPE_ENUM } from '@/constants/picture'
+import { SPACE_TYPE_ENUM } from '@/constants/space'
 
 interface Props {
   imageUrl?: string
   picture?: API.PictureVO
   spaceId?: number
+  space?: API.SpaceVO
   onSuccess?: (newPicture: API.PictureVO) => void
 }
 
@@ -140,7 +159,9 @@ const loading = ref(false)
 // 核心状态变量
 const aspectRatio = ref('free')
 const rotateAngle = ref(0)
-const cropLayout = ref({ width: 320, height: 320 })
+const customWidth = ref(240)
+const customHeight = ref(240)
+const cropLayout = ref({ width: 240, height: 240 })
 
 // 实时预览数据
 const previews = ref<any>({
@@ -162,8 +183,14 @@ const openModal = () => {
   resetCrop()
 }
 
+// 关闭弹窗
 const closeModal = () => {
   visible.value = false
+  // 断开连接
+  if (websocket) {
+    websocket.disconnect()
+  }
+  editingUser.value = undefined
 }
 
 /**
@@ -192,17 +219,29 @@ const handleRotateChange = (value: number) => {
  */
 const handleAspectRatioChange = () => {
   if (aspectRatio.value === 'free') {
-    cropLayout.value = { width: 320, height: 320 }
+    cropLayout.value = { width: customWidth.value, height: customHeight.value }
   } else {
     const [width, height] = aspectRatio.value.split(':').map(Number)
     cropLayout.value = {
-      width: 320,
-      height: 320 * (height / width)
+      width: 240,
+      height: 240 * (height / width)
     }
   }
 
   if (cropperRef.value) {
     cropperRef.value.setCropLayout(cropLayout.value)
+  }
+}
+
+/**
+ * 自由比例下更新宽高
+ */
+const updateCustomSize = () => {
+  if (aspectRatio.value === 'free') {
+    cropLayout.value = { width: customWidth.value, height: customHeight.value }
+    if (cropperRef.value) {
+      cropperRef.value.setCropLayout(cropLayout.value)
+    }
   }
 }
 
@@ -214,6 +253,7 @@ const rotateLeft = () => {
   cropperRef.value.rotateLeft()
   const newAngle = normalizeRotate(rotateAngle.value - 90)
   rotateAngle.value = newAngle
+  editAction(PICTURE_EDIT_ACTION_ENUM.ROTATE_LEFT)
 }
 
 /**
@@ -224,6 +264,7 @@ const rotateRight = () => {
   cropperRef.value.rotateRight()
   const newAngle = normalizeRotate(rotateAngle.value + 90)
   rotateAngle.value = newAngle
+  editAction(PICTURE_EDIT_ACTION_ENUM.ROTATE_RIGHT)
 }
 
 /**
@@ -231,7 +272,15 @@ const rotateRight = () => {
  */
 const zoomIn = () => {
   if (!cropperRef.value) return
-  cropperRef.value.changeScale(0.1)
+  const el = cropperRef.value.$el
+  if (el) {
+    const rect = el.getBoundingClientRect()
+    const clientX = rect.left + rect.width / 2
+    const clientY = rect.top + rect.height / 2
+    el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, clientX, clientY }))
+    window.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, wheelDelta: 120, clientX, clientY, bubbles: true, cancelable: true }))
+  }
+  editAction(PICTURE_EDIT_ACTION_ENUM.ZOOM_IN)
 }
 
 /**
@@ -239,7 +288,15 @@ const zoomIn = () => {
  */
 const zoomOut = () => {
   if (!cropperRef.value) return
-  cropperRef.value.changeScale(-0.1)
+  const el = cropperRef.value.$el
+  if (el) {
+    const rect = el.getBoundingClientRect()
+    const clientX = rect.left + rect.width / 2
+    const clientY = rect.top + rect.height / 2
+    el.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, clientX, clientY }))
+    window.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, wheelDelta: -120, clientX, clientY, bubbles: true, cancelable: true }))
+  }
+  editAction(PICTURE_EDIT_ACTION_ENUM.ZOOM_OUT)
 }
 
 /**
@@ -325,6 +382,157 @@ const handleUpload = async ({ file }: any) => {
   }
 }
 
+// --------------- WebSocket 协同实时编辑 --------------
+const loginUserStore = useLoginUserStore()
+let loginUser = loginUserStore.loginUser
+// 正在编辑的用户
+const editingUser = ref<API.UserVO>()
+// 没有用户正在编辑中，可进入编辑
+const canEnterEdit = computed(() => {
+  return !editingUser.value
+})
+// 正在编辑的用户是本人，可退出编辑
+const canExitEdit = computed(() => {
+  return editingUser.value?.id === loginUser.id
+})
+// 可以编辑
+const canEdit = computed(() => {
+  // 不是团队空间，则默认可编辑
+  if (!isTeamSpace.value) {
+    return true
+  }
+  return editingUser.value?.id === loginUser.id
+})
+
+let websocket: PictureEditWebSocket | null
+
+// 初始化 WebSocket 连接，绑定事件
+const initWebsocket = () => {
+  const pictureId = props.picture?.id
+  if (!pictureId || !visible.value) {
+    return
+  }
+  // 防止之前的连接未释放
+  if (websocket) {
+    websocket.disconnect()
+  }
+  // 创建 WebSocket 实例
+  websocket = new PictureEditWebSocket(pictureId)
+  // 建立 WebSocket 连接
+  websocket.connect()
+
+  // 监听通知消息
+  websocket.on(PICTURE_EDIT_MESSAGE_TYPE_ENUM.INFO, (msg) => {
+    console.log('收到通知消息：', msg)
+    message.info(msg.message)
+  })
+
+  // 监听错误消息
+  websocket.on(PICTURE_EDIT_MESSAGE_TYPE_ENUM.ERROR, (msg) => {
+    console.log('收到错误消息：', msg)
+    message.error(msg.message)
+  })
+
+  // 监听进入编辑状态消息
+  websocket.on(PICTURE_EDIT_MESSAGE_TYPE_ENUM.ENTER_EDIT, (msg) => {
+    console.log('收到进入编辑状态消息：', msg)
+    message.info(msg.message)
+    editingUser.value = msg.user
+  })
+
+  // 监听编辑操作消息
+  websocket.on(PICTURE_EDIT_MESSAGE_TYPE_ENUM.EDIT_ACTION, (msg) => {
+    console.log('收到编辑操作消息：', msg)
+    message.info(msg.message || '接收到了协同编辑操作')
+    switch (msg.editAction) {
+      case PICTURE_EDIT_ACTION_ENUM.ROTATE_LEFT:
+        cropperRef.value.rotateLeft()
+        break
+      case PICTURE_EDIT_ACTION_ENUM.ROTATE_RIGHT:
+        cropperRef.value.rotateRight()
+        break
+      case PICTURE_EDIT_ACTION_ENUM.ZOOM_IN:
+        if (cropperRef.value && cropperRef.value.$el) {
+          const el1 = cropperRef.value.$el;
+          const rect1 = el1.getBoundingClientRect();
+          const cx1 = rect1.left + rect1.width / 2;
+          const cy1 = rect1.top + rect1.height / 2;
+          el1.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, clientX: cx1, clientY: cy1 }));
+          window.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, clientX: cx1, clientY: cy1, bubbles: true, cancelable: true }));
+        }
+        break
+      case PICTURE_EDIT_ACTION_ENUM.ZOOM_OUT:
+        if (cropperRef.value && cropperRef.value.$el) {
+          const el2 = cropperRef.value.$el;
+          const rect2 = el2.getBoundingClientRect();
+          const cx2 = rect2.left + rect2.width / 2;
+          const cy2 = rect2.top + rect2.height / 2;
+          el2.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, clientX: cx2, clientY: cy2 }));
+          window.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, clientX: cx2, clientY: cy2, bubbles: true, cancelable: true }));
+        }
+        break
+    }
+  })
+
+  // 监听退出编辑状态消息
+  websocket.on(PICTURE_EDIT_MESSAGE_TYPE_ENUM.EXIT_EDIT, (msg) => {
+    console.log('收到退出编辑状态消息：', msg)
+    message.info(msg.message)
+    editingUser.value = undefined
+  })
+}
+
+// 进入编辑状态
+const enterEdit = () => {
+  if (websocket) {
+    // 发送进入编辑状态的消息
+    websocket.sendMessage({
+      type: PICTURE_EDIT_MESSAGE_TYPE_ENUM.ENTER_EDIT,
+    })
+  }
+}
+
+// 退出编辑状态
+const exitEdit = () => {
+  if (websocket) {
+    // 发送退出编辑状态的消息
+    websocket.sendMessage({
+      type: PICTURE_EDIT_MESSAGE_TYPE_ENUM.EXIT_EDIT,
+    })
+  }
+}
+
+// 编辑图片操作
+const editAction = (action: string) => {
+  if (websocket) {
+    // 发送编辑操作的请求
+    websocket.sendMessage({
+      type: PICTURE_EDIT_MESSAGE_TYPE_ENUM.EDIT_ACTION,
+      editAction: action,
+    })
+  }
+}
+// 是否为团队空间
+const isTeamSpace = computed(() => {
+  return props.space?.spaceType === SPACE_TYPE_ENUM.TEAM;
+})
+
+
+watchEffect(() => {
+  // 团队空间才初始化
+  if (isTeamSpace.value) {
+    initWebsocket()
+  }
+})
+
+onUnmounted(() => {
+  // 断开连接
+  if (websocket) {
+    websocket.disconnect()
+  }
+  editingUser.value = undefined
+})
+
 defineExpose({
   openModal
 })
@@ -352,14 +560,14 @@ defineExpose({
 
 .cropper-wrapper {
   flex: 1;
-  height: 480px;
+  height: 300px;
   background: repeating-conic-gradient(#f0f0f0 0% 25%, transparent 0% 50%) 50% / 20px 20px;
   border-radius: 4px;
   border: 1px solid #e8e8e8;
 }
 
 .preview-wrapper {
-  width: 480px;
+  width: 260px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -387,8 +595,8 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 400px;
-  max-height: 500px;
+  min-height: 220px;
+  max-height: 250px;
   overflow: auto;
 }
 

@@ -7,6 +7,7 @@ import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.enums.SpaceRoleEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.SpaceTypeEnum;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.SpaceUserAuthManager;
+import com.yzh.aizhikuresourcebackend.manager.spaceAuth.constant.SpaceUserPermissionConstant;
 import com.yzh.aizhikuresourcebackend.service.PictureService;
 import com.yzh.aizhikuresourcebackend.service.SpaceService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
@@ -105,7 +106,7 @@ public class WsHandshakeInterceptor implements HandshakeInterceptor {
             // 6. 校验空间权限
             // 必须具备编辑权限才可以访问，建立WebSocket连接
             List<String> permissionList = spaceUserAuthManager.getPermissionList(space, currentUser);
-            if (!permissionList.contains(SpaceRoleEnum.EDITOR.getValue())) {
+            if (!permissionList.contains(SpaceUserPermissionConstant.PICTURE_EDIT)) {
                 log.info("用户没有编辑权限，拒绝握手");
                 return false;
             }

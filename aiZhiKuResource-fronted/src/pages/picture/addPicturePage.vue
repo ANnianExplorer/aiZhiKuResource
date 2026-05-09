@@ -33,6 +33,7 @@
         :imageUrl="picture?.url"
         :picture="picture"
         :spaceId="spaceId"
+        :space="space"
         :onSuccess="onCropSuccess"
       />
       <ImageOutPainting
@@ -91,7 +92,7 @@ import ImageCropper from '@/components/picture/cropper/ImageCropper.vue'
 import ImageOutPainting from '@/components/picture/outpainting/ImageOutPaintingModal.vue'
 import ImageCropperNew from '@/components/picture/cropper/ImageCropperNew.vue'
 import UrlPictureUpload from '@/components/picture/upload/URLPictureUpload.vue'
-import { computed, h, onMounted, reactive, ref } from 'vue'
+import { computed, h, onMounted, reactive, ref, watchEffect } from 'vue'
 import { message } from 'ant-design-vue'
 import router from '@/router'
 import { editPicture, getPictureVoById, listPictureTagCategory } from '@/api/pictureController'
@@ -250,6 +251,26 @@ const onImageOutPaintingSuccess = (newPicture: API.PictureVO) => {
 }
 // ====================================================================================================================
 
+// ====================================================================================================================
+// 用于团队空间协同编辑图片，获取到空间信息
+const space = ref<API.SpaceVO>()
+
+// 获取空间信息
+const fetchSpace = async () => {
+  // 获取数据
+  if (spaceId.value) {
+    const res = await getSpaceVoById({
+      id: spaceId.value,
+    })
+    if (res.data.code === 0 && res.data.data) {
+      space.value = res.data.data
+    }
+  }
+}
+
+watchEffect(() => {
+  fetchSpace()
+})
 // 返回上一页
 const goBack = () => {
   router.back()
