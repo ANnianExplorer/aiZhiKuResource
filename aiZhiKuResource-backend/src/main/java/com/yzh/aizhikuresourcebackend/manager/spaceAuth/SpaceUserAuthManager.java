@@ -119,7 +119,7 @@ public class SpaceUserAuthManager {
         return List.of();
     }
     /**
-     * 获取用户权限列表 针对空间详情页的权限控制，空间详情页不涉及图片，所以不需要传 picture 参数
+     * 获取用户权限列表 针对空间详情页的权限控制
      *
      * @param space  空间
      * @param loginUser 登录用户
