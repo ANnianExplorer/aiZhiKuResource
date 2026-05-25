@@ -1,6 +1,11 @@
 <template>
-  <div id="mySpace">
-    <p>正在跳转，请稍候...</p>
+  <div id="mySpace" class="az-page">
+    <section class="redirect-card az-glass">
+      <div class="loading-orb"></div>
+      <span class="az-pill">我的空间</span>
+      <h1>正在为你打开个人资源空间</h1>
+      <p>请稍候，系统正在检查你的个人空间。如果还没有创建，会自动引导你创建。</p>
+    </section>
   </div>
 </template>
 
@@ -47,3 +52,54 @@ onMounted(() => {
   checkUserSpace()
 })
 </script>
+
+<style scoped>
+#mySpace {
+  min-height: 60vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.redirect-card {
+  width: min(680px, 100%);
+  padding: 42px;
+  border-radius: 36px;
+  text-align: center;
+}
+
+.loading-orb {
+  width: 72px;
+  height: 72px;
+  margin: 0 auto 22px;
+  border-radius: 28px;
+  background:
+    radial-gradient(circle at 35% 25%, rgba(255, 255, 255, 0.92), transparent 36%),
+    rgba(127, 155, 138, 0.18);
+  box-shadow: 0 18px 42px rgba(95, 127, 109, 0.18);
+  animation: floatPulse 1.8s ease-in-out infinite;
+}
+
+.redirect-card h1 {
+  margin: 18px 0 12px;
+  color: var(--az-text-primary);
+  font-size: 34px;
+  letter-spacing: -0.04em;
+}
+
+.redirect-card p {
+  margin: 0;
+  color: var(--az-text-secondary);
+  line-height: 1.8;
+}
+
+@keyframes floatPulse {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+</style>

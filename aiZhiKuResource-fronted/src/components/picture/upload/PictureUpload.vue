@@ -6,11 +6,19 @@
       :custom-request="handleUpload"
       :before-upload="beforeUpload"
     >
-      <img v-if="picture?.url" :src="picture?.url" alt="avatar" />
-      <div v-else>
-        <loading-outlined v-if="loading"></loading-outlined>
-        <plus-outlined v-else></plus-outlined>
+      <div v-if="picture?.url" class="upload-preview">
+        <img :src="picture?.url" alt="avatar" />
+        <div class="preview-mask">
+          <span>点击替换图片</span>
+        </div>
+      </div>
+      <div v-else class="upload-empty">
+        <div class="upload-icon">
+          <loading-outlined v-if="loading"></loading-outlined>
+          <plus-outlined v-else></plus-outlined>
+        </div>
         <div class="ant-upload-text">点击或拖拽上传图片</div>
+        <p>支持 JPG / PNG，大小不超过 2MB</p>
       </div>
     </a-upload>
   </div>
@@ -102,23 +110,94 @@ const handleUpload = async ({ file }: any) => {
 <style scoped>
 .picture-upload :deep(.ant-upload) {
   width: 100% !important;
-  height: 100% !important;
-  min-height: 152px;
-  min-width: 152px;
+  height: auto !important;
+  min-height: 380px;
+  border: 1px dashed rgba(95, 127, 109, 0.28) !important;
+  border-radius: 28px !important;
+  background:
+    radial-gradient(circle at 18% 12%, rgba(255, 255, 255, 0.9), transparent 30%),
+    rgba(255, 255, 255, 0.42) !important;
+  transition:
+    transform 320ms var(--az-ease-soft),
+    box-shadow 320ms ease,
+    border-color 320ms ease,
+    background 320ms ease;
+}
+
+.picture-upload :deep(.ant-upload:hover) {
+  transform: translateY(-4px);
+  border-color: rgba(95, 127, 109, 0.46) !important;
+  box-shadow: 0 24px 58px rgba(40, 60, 50, 0.14);
+  background: rgba(255, 255, 255, 0.66) !important;
 }
 
 .picture-upload img {
-  max-width: 100%;
-  max-height: 480px;
+  width: 100%;
+  height: 100%;
+  max-height: 520px;
+  object-fit: contain;
 }
 
-.ant-upload-select-picture-card i {
-  font-size: 32px;
-  color: #999;
+.upload-empty {
+  min-height: 360px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--az-text-secondary);
+}
+
+.upload-icon {
+  width: 72px;
+  height: 72px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 26px;
+  color: var(--az-accent-strong);
+  font-size: 30px;
+  background: rgba(127, 155, 138, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.76);
 }
 
 .ant-upload-select-picture-card .ant-upload-text {
-  margin-top: 8px;
-  color: #666;
+  color: var(--az-text-primary);
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.upload-empty p {
+  margin: 0;
+  color: var(--az-text-tertiary);
+}
+
+.upload-preview {
+  position: relative;
+  width: 100%;
+  min-height: 380px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 26px;
+}
+
+.preview-mask {
+  position: absolute;
+  inset: auto 18px 18px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  color: #fff;
+  background: rgba(18, 28, 22, 0.42);
+  backdrop-filter: blur(16px);
+  opacity: 0;
+  transform: translateY(8px);
+  transition: all var(--az-duration-base) var(--az-ease-soft);
+}
+
+.upload-preview:hover .preview-mask {
+  opacity: 1;
+  transform: translateY(0);
 }
 </style>

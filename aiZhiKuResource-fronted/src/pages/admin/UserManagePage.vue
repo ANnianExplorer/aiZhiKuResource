@@ -1,5 +1,12 @@
 <template>
   <div id="userManagePage">
+    <div class="admin-page-heading az-glass">
+      <div>
+        <span class="az-pill">Admin Console</span>
+        <h2>用户管理</h2>
+        <p>管理用户资料、角色和账号状态。</p>
+      </div>
+    </div>
     <a-form layout="inline" :model="searchParams" @finish="doSearch">
       <a-form-item label="账号">
         <a-input v-model:value="searchParams.userAccount" placeholder="输入账号" />

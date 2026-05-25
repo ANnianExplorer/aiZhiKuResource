@@ -1,89 +1,115 @@
 <template>
-  <div id="addPicturePage">
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px">
-      <h1 style="margin-bottom: 18px">
-        {{ route.query.id ? '编辑图片' : '添加图片' }}
-      </h1>
-      <a-button type="primary" @click="goBack"> 返回上一页</a-button>
-    </div>
-    <!--    <PictureUpload :picture="picture" :onSuccess="onSuccess"/>-->
-    <!-- 选择上传方式 -->
-    <a-typography-paragraph v-if="spaceId" type="secondary">
-      上传至空间 <a :href="`/space/${spaceId}`">{{ spaceName }}</a>
-    </a-typography-paragraph>
-    <a-tabs v-model:activeKey="uploadType">
-      <a-tab-pane key="file" tab="文件上传">
-        <PictureUpload :picture="picture" :spaceId="spaceId" :onSuccess="onSuccess" />
-      </a-tab-pane>
-      <a-tab-pane key="url" tab="URL 上传" force-render>
-        <UrlPictureUpload :picture="picture" :spaceId="spaceId" :onSuccess="onSuccess" />
-      </a-tab-pane>
-    </a-tabs>
+  <div id="addPicturePage" class="az-page">
+    <section class="upload-hero az-glass">
+      <div>
+        <span class="az-pill">{{ route.query.id ? '编辑资源' : '创作上传' }}</span>
+        <h1>{{ route.query.id ? '完善这张图片的资源信息' : '上传一个新的灵感资源' }}</h1>
+        <p>
+          当前阶段支持图片上传，后续会继续扩展文档、视频、模板和 AI 资源。
+          先把封面、标题、标签和空间归属整理好。
+        </p>
+      </div>
+      <a-button shape="round" @click="goBack">返回上一页</a-button>
+    </section>
 
-    <!-- 剪裁图片 -->
-    <div v-if="picture" class="edit-bar">
-      <a-space size="middle">
-        <a-button :icon="h(EditOutlined)" @click="doEditPicture">编辑图片</a-button>
-        <a-button type="primary" ghost :icon="h(FullscreenOutlined)" @click="doImagePainting">
-          AI 扩图
-        </a-button>
-      </a-space>
-      <ImageCropperNew
-        ref="imageCropperRef"
-        :imageUrl="picture?.url"
-        :picture="picture"
-        :spaceId="spaceId"
-        :space="space"
-        :onSuccess="onCropSuccess"
-      />
-      <ImageOutPainting
-        ref="imageOutPaintingRef"
-        :picture="picture"
-        :spaceId="spaceId"
-        :onSuccess="onImageOutPaintingSuccess"
-      />
-    </div>
-    <a-form
-      layout="vertical"
-      :model="pictureForm"
-      @finish="handleSubmit"
-      v-if="picture"
-    ><!--只有picture存在，也就是上传成功之后，才会显示表单-->
-      <a-form-item label="名称" name="name">
-        <a-input v-model:value="pictureForm.name" placeholder="请输入名称" />
-      </a-form-item>
-      <a-form-item label="简介" name="introduction">
-        <a-textarea
-          v-model:value="pictureForm.introduction"
-          placeholder="请输入简介"
-          :rows="2"
-          autoSize
-          allowClear
-        />
-      </a-form-item>
-      <a-form-item label="分类" name="category">
-        <a-auto-complete
-          v-model:value="pictureForm.category"
-          placeholder="请输入分类"
-          allowClear
-          :options="categoryOptions"
-        />
-      </a-form-item>
-      <a-form-item label="标签" name="tags">
-        <a-select
-          v-model:value="pictureForm.tags"
-          mode="tags"
-          placeholder="请输入标签"
-          allowClear
-          :options="tagOptions"
-        />
-      </a-form-item>
-      <a-form-item>
-        <a-button type="primary" html-type="submit" style="width: 100%">
-          {{ route.query.id ? '编辑' : '创建' }}
-        </a-button>
-      </a-form-item>
-    </a-form>
+    <section class="type-strip az-glass">
+      <button class="type-chip active">图片</button>
+      <button class="type-chip disabled" @click="showComingSoon('文档上传')">文档</button>
+      <button class="type-chip disabled" @click="showComingSoon('视频上传')">视频</button>
+      <button class="type-chip disabled" @click="showComingSoon('模板资源')">模板</button>
+      <button class="type-chip disabled" @click="showComingSoon('AI 资源')">AI 资源</button>
+      <span v-if="spaceId" class="space-target">
+        上传至 <a :href="`/space/${spaceId}`">{{ spaceName || '当前空间' }}</a>
+      </span>
+    </section>
+
+    <section class="upload-workspace">
+      <div class="upload-card az-glass">
+        <div class="panel-title">
+          <span>Step 01</span>
+          <strong>选择上传方式</strong>
+        </div>
+        <a-tabs v-model:activeKey="uploadType">
+          <a-tab-pane key="file" tab="文件上传">
+            <PictureUpload :picture="picture" :spaceId="spaceId" :onSuccess="onSuccess" />
+          </a-tab-pane>
+          <a-tab-pane key="url" tab="URL 上传" force-render>
+            <UrlPictureUpload :picture="picture" :spaceId="spaceId" :onSuccess="onSuccess" />
+          </a-tab-pane>
+        </a-tabs>
+      </div>
+
+      <div class="form-card az-glass">
+        <div class="panel-title">
+          <span>Step 02</span>
+          <strong>整理资源信息</strong>
+        </div>
+        <div v-if="!picture" class="empty-form-tip">
+          <h3>上传成功后继续编辑</h3>
+          <p>图片上传后会在这里填写名称、简介、分类和标签。</p>
+        </div>
+        <template v-else>
+          <div class="edit-bar">
+            <a-space size="middle" wrap>
+              <a-button :icon="h(EditOutlined)" @click="doEditPicture">编辑图片</a-button>
+              <a-button type="primary" ghost :icon="h(FullscreenOutlined)" @click="doImagePainting">
+                AI 扩图
+              </a-button>
+            </a-space>
+            <ImageCropperNew
+              ref="imageCropperRef"
+              :imageUrl="picture?.url"
+              :picture="picture"
+              :spaceId="spaceId"
+              :space="space"
+              :onSuccess="onCropSuccess"
+            />
+            <ImageOutPainting
+              ref="imageOutPaintingRef"
+              :picture="picture"
+              :spaceId="spaceId"
+              :onSuccess="onImageOutPaintingSuccess"
+            />
+          </div>
+          <a-form layout="vertical" :model="pictureForm" @finish="handleSubmit">
+            <a-form-item label="名称" name="name">
+              <a-input v-model:value="pictureForm.name" placeholder="请输入名称" />
+            </a-form-item>
+            <a-form-item label="简介" name="introduction">
+              <a-textarea
+                v-model:value="pictureForm.introduction"
+                placeholder="请输入简介"
+                :rows="2"
+                autoSize
+                allowClear
+              />
+            </a-form-item>
+            <a-form-item label="分类" name="category">
+              <a-auto-complete
+                v-model:value="pictureForm.category"
+                placeholder="请输入分类"
+                allowClear
+                :options="categoryOptions"
+              />
+            </a-form-item>
+            <a-form-item label="标签" name="tags">
+              <a-select
+                v-model:value="pictureForm.tags"
+                mode="tags"
+                placeholder="请输入标签"
+                allowClear
+                :options="tagOptions"
+              />
+            </a-form-item>
+            <a-form-item>
+              <a-button type="primary" html-type="submit" block>
+                {{ route.query.id ? '保存修改' : '创建资源' }}
+              </a-button>
+            </a-form-item>
+          </a-form>
+        </template>
+      </div>
+    </section>
   </div>
 </template>
 <script setup lang="ts">
@@ -276,6 +302,10 @@ const goBack = () => {
   router.back()
 }
 
+const showComingSoon = (name: string) => {
+  message.info(`${name}待开发`)
+}
+
 onMounted(() => {
   getOldPicture()
   getSpaceName()
@@ -285,24 +315,156 @@ onMounted(() => {
 
 <style scoped>
 #addPicturePage {
-  max-width: 720px;
-  margin: 0 auto;
-  /* 添加以下属性迫使在页面内部出现滚动条 */
-  height: calc(100vh - 120px);
-  overflow-y: auto;
-  padding: 16px;
-  /* 隐藏滚动条但保留滚动功能 */
-  scrollbar-width: none; /* Firefox */
-  -ms-overflow-style: none; /* IE and Edge */
+  padding-bottom: 44px;
 }
 
-/* Chrome, Safari, Opera 隐藏滚动条 */
-#addPicturePage::-webkit-scrollbar {
-  display: none;
+.upload-hero,
+.type-strip,
+.upload-card,
+.form-card {
+  border-radius: 32px;
+  transition:
+    transform 320ms var(--az-ease-soft),
+    box-shadow 320ms ease,
+    border-color 320ms ease;
+}
+
+.upload-hero:hover,
+.type-strip:hover,
+.upload-card:hover,
+.form-card:hover {
+  transform: translateY(-4px);
+  border-color: rgba(255, 255, 255, 0.9);
+  box-shadow: var(--az-shadow-float);
+}
+
+.upload-hero {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 34px;
+}
+
+.upload-hero h1 {
+  margin: 18px 0 12px;
+  color: var(--az-text-primary);
+  font-size: clamp(32px, 4vw, 52px);
+  line-height: 1.08;
+  letter-spacing: -0.05em;
+}
+
+.upload-hero p {
+  max-width: 720px;
+  margin: 0;
+  color: var(--az-text-secondary);
+  line-height: 1.8;
+}
+
+.type-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 18px 0;
+  padding: 14px 18px;
+}
+
+.type-chip {
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--az-border-subtle);
+  border-radius: var(--az-radius-pill);
+  color: var(--az-text-secondary);
+  background: rgba(255, 255, 255, 0.48);
+  cursor: pointer;
+  transition: all var(--az-duration-base) var(--az-ease-soft);
+}
+
+.type-chip.active,
+.type-chip:hover {
+  color: var(--az-text-primary);
+  background: rgba(255, 255, 255, 0.82);
+  transform: translateY(-2px);
+}
+
+.type-chip.disabled {
+  opacity: 0.55;
+}
+
+.space-target {
+  margin-left: auto;
+  color: var(--az-text-secondary);
+}
+
+.space-target a {
+  color: var(--az-accent-strong);
+  font-weight: 700;
+}
+
+.upload-workspace {
+  display: grid;
+  grid-template-columns: minmax(360px, 1.1fr) minmax(320px, 0.9fr);
+  gap: 20px;
+}
+
+.upload-card,
+.form-card {
+  padding: 22px;
+}
+
+.panel-title {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 18px;
+}
+
+.panel-title span {
+  color: var(--az-text-tertiary);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.panel-title strong {
+  color: var(--az-text-primary);
+  font-size: 20px;
 }
 
 #addPicturePage .edit-bar {
-  text-align: center;
-  margin: 16px 0;
+  margin-bottom: 18px;
+}
+
+.empty-form-tip {
+  min-height: 320px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 28px;
+  border: 1px dashed var(--az-border-subtle);
+  border-radius: 24px;
+  color: var(--az-text-secondary);
+  background: rgba(255, 255, 255, 0.34);
+}
+
+.empty-form-tip h3 {
+  margin: 0 0 8px;
+  color: var(--az-text-primary);
+}
+
+@media (max-width: 960px) {
+  .upload-hero {
+    flex-direction: column;
+  }
+
+  .upload-workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .space-target {
+    margin-left: 0;
+  }
 }
 </style>

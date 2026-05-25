@@ -1,30 +1,34 @@
 <template>
-  <div id="searchPicturePage" class="search-page-container">
-    <div class="header-section">
+  <div id="searchPicturePage" class="search-page-container az-page">
+    <div class="header-section az-glass">
       <div class="title-row">
-        <a-typography-title level="3" class="page-title">
+        <a-typography-title level="2" class="page-title">
           以图搜图
         </a-typography-title>
-        <a-button class="goBack" type="primary" @click="goBack()">
+        <a-button class="goBack" shape="round" @click="goBack()">
           返回上一页
         </a-button>
       </div>
+      <p>根据来源图片查找相似内容，后续会与资源库搜索、标签搜索统一为完整检索中心。</p>
       <div class="action-row">
-        <a-button  class="reSearch" type="dashed" @click="fetchData" style="margin-right: 16px; color: dodgerblue">
+        <a-button class="reSearch" shape="round" @click="fetchData">
           重新搜索 baidu
-        </a-button >
-        <a-button  class="reSearch" type="dashed" @click="doSearch2()" style="margin-right: 16px; color: chocolate">
+        </a-button>
+        <a-button class="reSearch" shape="round" @click="doSearch2()">
           重新搜索 360
-        </a-button >
+        </a-button>
       </div>
 <!--      <a-typography-text type="secondary">
         查找更多高清相似图片
       </a-typography-text>-->
     </div>
 
-    <a-divider>原图</a-divider>
-
-    <div class="original-image-wrapper">
+    <section class="original-section az-glass">
+      <div class="section-heading">
+        <span class="az-pill">来源图片</span>
+        <strong>{{ picture.name || '原图' }}</strong>
+      </div>
+      <div class="original-image-wrapper">
       <a-card class="original-image-card" hoverable>
         <template #cover>
           <!-- 增加 v-if 确保图片地址存在后再渲染，避免出现裂图 -->
@@ -43,22 +47,28 @@
         <a-card-meta :title="picture.name ?? '未知图片'" :description="picture.category ?? '无分类'" />
 -->
       </a-card>
-    </div>
-
-    <a-divider>识图结果</a-divider>
+      </div>
+    </section>
 
     <!-- 正在加载提示 -->
-    <div class="loading-container" v-if="loading">
+    <div class="loading-container az-glass" v-if="loading">
       <a-spin size="large" />
       <div class="loading-text">正在全网努力为您匹配相似图像，请稍候...</div>
     </div>
 
     <!-- 图片列表 -->
-    <a-list
-      v-else-if="dataList.length > 0"
+    <section v-else-if="dataList.length > 0" class="result-section">
+      <div class="result-heading">
+        <div>
+          <h2 class="az-section-title">识图结果</h2>
+          <p class="az-muted">点击结果可打开来源页面。</p>
+        </div>
+        <span class="az-pill">{{ dataList.length }} 条结果</span>
+      </div>
+      <a-list
       :grid="{ gutter: 16, xs: 1, sm: 2, md: 3, lg: 4, xl: 5, xxl: 6 }"
       :data-source="dataList"
-    >
+      >
       <template #renderItem="{ item }">
         <a-list-item style="padding: 0">
           <!-- 动态绑定跳转链接，可以根据实际返回值进行调整，这里兼容了 fromUrl -->
@@ -72,7 +82,8 @@
           </a>
         </a-list-item>
       </template>
-    </a-list>
+      </a-list>
+    </section>
 
     <!-- 搜索结果为空 -->
     <a-empty v-else description="未找到相关的相似图片" style="margin-top: 60px" />
@@ -173,39 +184,80 @@ onMounted(() => {
 
 <style scoped>
 .search-page-container {
-  max-width: 1200px;
-  margin: 0 auto;
+  padding-bottom: 44px;
 }
 
 .header-section {
+  padding: 30px;
+  border-radius: 34px;
+  margin-bottom: 22px;
+  transition:
+    transform 320ms var(--az-ease-soft),
+    box-shadow 320ms ease;
+}
+
+.header-section:hover,
+.original-section:hover,
+.loading-container:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--az-shadow-float);
+}
+
+.header-section p {
+  max-width: 680px;
+  margin: 0 auto 18px;
+  color: var(--az-text-secondary);
   text-align: center;
-  margin-bottom: 32px;
+  line-height: 1.8;
 }
 
 .original-image-wrapper {
   display: flex;
   justify-content: center;
-  margin-bottom: 40px;
+  margin-top: 18px;
+}
+
+.original-section {
+  padding: 22px;
+  border-radius: 32px;
+  margin-bottom: 28px;
+  transition:
+    transform 320ms var(--az-ease-soft),
+    box-shadow 320ms ease;
+}
+
+.section-heading,
+.result-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.section-heading strong {
+  color: var(--az-text-primary);
+  font-size: 20px;
 }
 
 .original-image-card {
   width: 280px;
-  border-radius: 12px;
+  border-radius: 28px;
   overflow: hidden;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08); /* 高级阴影 */
+  border: 0;
+  box-shadow: var(--az-shadow-soft);
   transition: all 0.3s;
 }
 
 .original-image-card:hover {
   transform: translateY(-4px);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.12); /* 悬浮阴影加深 */
+  box-shadow: var(--az-shadow-float);
 }
 
 .original-image {
   width: 100%;
   height: 220px;
   object-fit: cover;
-  background-color: #f0f2f5;
+  background-color: var(--az-surface-muted);
 }
 
 .image-placeholder {
@@ -213,31 +265,33 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: #f0f2f5;
+  background-color: var(--az-surface-muted);
 }
 
 .loading-container {
   text-align: center;
   padding: 60px 0;
+  border-radius: 32px;
 }
 
 .loading-text {
   margin-top: 16px;
-  color: #888;
+  color: var(--az-text-secondary);
   font-size: 16px;
 }
 
 .result-card {
-  border-radius: 12px;
+  border-radius: 24px;
   overflow: hidden;
-  border: none;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05); /* 平铺微阴影 */
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.56);
+  box-shadow: var(--az-shadow-soft);
   transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
 }
 
 .result-card:hover {
   transform: translateY(-6px);
-  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.1); /* 悬浮卡片上提并加深阴影 */
+  box-shadow: var(--az-shadow-float);
 }
 
 /* 避免图片放大超出圆角边框 */
@@ -277,6 +331,7 @@ onMounted(() => {
 .action-row {
   margin-bottom: 16px;
   display: flex;
+  gap: 10px;
   justify-content: center;
 }
 </style>
