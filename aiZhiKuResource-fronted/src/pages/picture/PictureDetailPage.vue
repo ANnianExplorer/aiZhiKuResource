@@ -1,132 +1,132 @@
 <template>
-  <div id="pictureDetailPage">
-    <a-row :gutter="[16, 16]">
-      <!-- 图片展示区 -->
-      <!-- 图片预览 -->
-      <a-col :sm="24" :md="12" :xl="14" style="margin-left: 150px">
-        <a-card title="图片预览">
-          <!--图片居中-->
-          <a-image :src="picture.url" style="max-height: 480px; object-fit: contain; " />
-        </a-card>
-      </a-col>
-      <!-- 图片信息区 -->
-      <a-col :sm="24" :md="8" :xl="6">
-        <a-card title="图片信息">
-          <a-descriptions :column="1">
-            <a-descriptions-item label="作者">
-              <a-space>
-                <a-avatar :size="24" :src="picture.user?.userAvatar" />
-                <div>{{ picture.user?.userName }}</div>
-              </a-space>
-            </a-descriptions-item>
-            <a-descriptions-item label="名称">
-              {{ picture.name ?? '未命名' }}
-            </a-descriptions-item>
-            <a-descriptions-item label="简介">
-              {{ picture.introduction ?? '-' }}
-            </a-descriptions-item>
-            <a-descriptions-item label="分类">
-              {{ picture.category ?? '默认' }}
-            </a-descriptions-item>
-            <a-descriptions-item label="标签">
-              <a-tag v-for="tag in picture.tags" :key="tag">
-                {{ tag }}
-              </a-tag>
-            </a-descriptions-item>
-            <a-descriptions-item label="格式">
-              {{ picture.picFormat ?? '-' }}
-            </a-descriptions-item>
-            <a-descriptions-item label="宽度">
-              {{ picture.picWidth ?? '-' }}
-            </a-descriptions-item>
-            <a-descriptions-item label="高度">
-              {{ picture.picHeight ?? '-' }}
-            </a-descriptions-item>
-            <a-descriptions-item label="宽高比">
-              {{ picture.picScale ?? '-' }}
-            </a-descriptions-item>
-            <a-descriptions-item label="大小">
-              {{ formatSize(picture.picSize) }}
-            </a-descriptions-item>
-            <a-descriptions-item label="主色调">
-              <a-space>
-                {{ picture.picColor ?? '-' }}
-                <div
-                  v-if="picture.picColor"
-                  :style="{
-                      backgroundColor: toHexColor(picture.picColor),
-                      width: '16px',
-                      height: '16px',
-                    }"
-                />
-              </a-space>
-            </a-descriptions-item>
-          </a-descriptions>
-          <a-space wrap>
-            <a-button
-              v-if="canEditPicture"
-              :icon="h(EditOutlined)"
-              type="default"
-              @click="doEdit(picture)"
-              style="color: green"
-            >
-              编辑
-              <template #icon>
-                <EditOutlined />
-              </template>
-            </a-button>
-            <!--            <a-button v-if="canEdit" :icon="h(DeleteOutlined)"  danger @click="doDelete">-->
-            <!--              删除-->
-            <!--              <template #icon>-->
-            <!--                <DeleteOutlined />-->
-            <!--              </template>-->
-            <!--            </a-button>-->
-            <a-popconfirm
-              title="确定要删除该图片吗？"
-              ok-text="确定"
-              cancel-text="取消"
-              @confirm="doDelete"
-            >
-              <a-button danger v-if="canDeletePicture">
-                删除
-                <template #icon>
-                  <DeleteOutlined />
-                </template>
-              </a-button>
-            </a-popconfirm>
-            <a-button type="primary" ghost @click="doShare">
+  <div id="pictureDetailPage" class="az-page">
+    <div
+      class="detail-bg"
+      :style="{ backgroundImage: `url(${picture.thumbnailUrl || picture.url || ''})` }"
+    ></div>
+
+    <section class="detail-shell">
+      <div class="preview-panel az-glass">
+        <div class="top-actions">
+          <a-button shape="round" @click="goHome">
+            <template #icon><BackwardFilled /></template>
+            返回
+          </a-button>
+          <div class="action-group">
+            <a-button shape="round" @click="doShare">
+              <template #icon><ShareAltOutlined /></template>
               分享
-              <template #icon>
-                <ShareAltOutlined />
-              </template>
             </a-button>
-            <a-button type="primary" @click="doDownload">
-              免费下载
-              <template #icon>
-                <DownloadOutlined />
-              </template>
+            <a-button type="primary" shape="round" @click="doDownload">
+              <template #icon><DownloadOutlined /></template>
+              下载
             </a-button>
-            <a-button @click="goHome">
-              返回
-              <template #icon>
-                <BackwardFilled />
-              </template>
+          </div>
+        </div>
+
+        <div class="image-stage">
+          <a-image :src="picture.url" class="detail-image" />
+        </div>
+      </div>
+
+      <aside class="info-panel az-glass">
+        <span class="az-pill">图片资源</span>
+        <h1>{{ picture.name ?? '未命名资源' }}</h1>
+        <p class="intro">
+          {{ picture.introduction ?? '暂无简介，后续可在这里展示资源摘要、AI 解析和授权说明。' }}
+        </p>
+
+        <div class="author-card">
+          <a-avatar :size="44" :src="picture.user?.userAvatar" />
+          <div>
+            <span>资源作者</span>
+            <strong>{{ picture.user?.userName || '匿名用户' }}</strong>
+          </div>
+        </div>
+
+        <div class="tag-list">
+          <span class="category-tag">{{ picture.category ?? '默认' }}</span>
+          <span v-for="tag in picture.tags" :key="tag" class="tag-item">{{ tag }}</span>
+        </div>
+
+        <div class="info-grid">
+          <div class="info-item">
+            <span>格式</span>
+            <strong>{{ picture.picFormat ?? '-' }}</strong>
+          </div>
+          <div class="info-item">
+            <span>尺寸</span>
+            <strong>{{ picture.picWidth ?? '-' }} x {{ picture.picHeight ?? '-' }}</strong>
+          </div>
+          <div class="info-item">
+            <span>比例</span>
+            <strong>{{ picture.picScale ?? '-' }}</strong>
+          </div>
+          <div class="info-item">
+            <span>大小</span>
+            <strong>{{ formatSize(picture.picSize) }}</strong>
+          </div>
+        </div>
+
+        <div class="color-line" v-if="picture.picColor">
+          <span>主色调</span>
+          <i :style="{ backgroundColor: toHexColor(picture.picColor) }"></i>
+          <strong>{{ picture.picColor }}</strong>
+        </div>
+
+        <div class="future-actions">
+          <button @click="showComingSoon('点赞')">点赞</button>
+          <button @click="showComingSoon('收藏')">收藏</button>
+          <button @click="showComingSoon('评论')">评论</button>
+          <button @click="showComingSoon('AI 解析')">AI 解析</button>
+        </div>
+
+        <div class="owner-actions">
+          <a-button v-if="canEditPicture" @click="doEdit">
+            <template #icon><EditOutlined /></template>
+            编辑资源
+          </a-button>
+          <a-popconfirm
+            v-if="canDeletePicture"
+            title="确定要删除该图片吗？"
+            ok-text="确定"
+            cancel-text="取消"
+            @confirm="doDelete"
+          >
+            <a-button danger>
+              <template #icon><DeleteOutlined /></template>
+              删除
             </a-button>
-          </a-space>
-        </a-card>
-      </a-col>
-    </a-row>
+          </a-popconfirm>
+        </div>
+      </aside>
+    </section>
+
+    <section class="detail-placeholder az-glass">
+      <div>
+        <h2>评论与相关资源</h2>
+        <p>这里将接入评论区、相似资源推荐、作者更多资源和审核/互动记录。</p>
+      </div>
+      <a-button shape="round" @click="showComingSoon('评论功能')">查看规划入口</a-button>
+    </section>
+
+    <ShareModal ref="shareModalRef" title="分享资源" :link="shareLink || ''" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { deletePicture, getPictureVoById } from '@/api/pictureController'
-import { computed, h, onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { message } from 'ant-design-vue'
-import { useLoginUserStore } from '@/stores/useLoginUserStore'
 import { downloadImage, formatSize, toHexColor } from '@/utils'
 import router from '@/router'
-import { EditOutlined, DeleteOutlined, ShareAltOutlined, DownloadOutlined, BackwardFilled } from '@ant-design/icons-vue'
+import {
+  EditOutlined,
+  DeleteOutlined,
+  ShareAltOutlined,
+  DownloadOutlined,
+  BackwardFilled,
+} from '@ant-design/icons-vue'
 import ShareModal from '@/components/ShareModal.vue'
 import { SPACE_PERMISSION_ENUM } from '@/constants/space'
 
@@ -140,20 +140,20 @@ const picture = ref<API.PictureVO>({})
 const fetchPictureDetail = async () => {
   try {
     const res = await getPictureVoById({
-      id: props.id
+      id: props.id,
     })
     if (res.data.code === 0 && res.data.data) {
       picture.value = res.data.data
     } else {
       message.error('获取图片详情失败，' + res.data.message)
       router.push({
-        path: '/no404'
+        path: '/no404',
       })
     }
   } catch (e: any) {
     message.error('获取图片详情失败：' + e.message)
     router.push({
-      path: '/no404'
+      path: '/no404',
     })
   }
 }
@@ -162,7 +162,6 @@ onMounted(() => {
   fetchPictureDetail()
 })
 
-const loginUserStore = useLoginUserStore()
 // 是否具有编辑权限
 /*const canEdit = computed(() => {
   const loginUser = loginUserStore.loginUser
@@ -179,7 +178,6 @@ const loginUserStore = useLoginUserStore()
 // 通用权限检查函数
 function createPermissionChecker(permission: string) {
   return computed(() => {
-    console.log("权限列表"+picture.value.permissionList)
     return (picture.value.permissionList ?? []).includes(permission)
   })
 }
@@ -191,8 +189,8 @@ const doEdit = () => {
     path: '/add_picture',
     query: {
       id: picture.value.id,
-      spaceId: picture.value.spaceId
-    }
+      spaceId: picture.value.spaceId,
+    },
   })
 }
 // 删除
@@ -209,7 +207,7 @@ const doDelete = async () => {
       return
     }
     await router.push({
-      path: '/'
+      path: '/',
     })
   } else {
     message.error('删除失败')
@@ -221,11 +219,9 @@ const shareModalRef = ref()
 // 分享链接
 const shareLink = ref<string>()
 // 分享
-const doShare = (picture, e) => {
-  // 阻止冒泡，避免触发点击图片事件
-  e.stopPropagation()
+const doShare = () => {
   // 生成分享链接，这样写的好处是，当项目上线后，可以自动适配域名和协议（http或https）
-  shareLink.value = `${window.location.protocol}//${window.location.host}/picture/${picture.id}`
+  shareLink.value = `${window.location.protocol}//${window.location.host}/picture/${picture.value.id}`
   if (shareModalRef.value) {
     shareModalRef.value.openModal()
   }
@@ -233,7 +229,15 @@ const doShare = (picture, e) => {
 
 // 处理下载
 const doDownload = () => {
+  if (!picture.value.url) {
+    message.warning('资源地址为空，暂时无法下载')
+    return
+  }
   downloadImage(picture.value.url)
+}
+
+const showComingSoon = (name: string) => {
+  message.info(`${name}将在后续阶段接入`)
 }
 
 // 返回
@@ -248,6 +252,260 @@ const goHome = () => {
 
 <style scoped>
 #pictureDetailPage {
-  margin-bottom: 16px;
+  position: relative;
+  padding-bottom: 40px;
+}
+
+.detail-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background-position: center;
+  background-size: cover;
+  opacity: 0.13;
+  filter: blur(38px) saturate(1.2);
+  transform: scale(1.08);
+  pointer-events: none;
+}
+
+.detail-shell {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 390px;
+  gap: 22px;
+}
+
+.preview-panel,
+.info-panel,
+.detail-placeholder {
+  border-radius: 34px;
+}
+
+.preview-panel {
+  min-height: calc(100vh - 190px);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+}
+
+.top-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.action-group {
+  display: flex;
+  gap: 10px;
+}
+
+.image-stage {
+  flex: 1;
+  min-height: 460px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 28px;
+  background:
+    linear-gradient(135deg, rgba(18, 28, 22, 0.08), rgba(255, 255, 255, 0.34)),
+    rgba(255, 255, 255, 0.38);
+}
+
+.image-stage :deep(.ant-image) {
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.detail-image {
+  max-width: 100%;
+  max-height: calc(100vh - 260px);
+  object-fit: contain;
+  border-radius: 22px;
+  box-shadow: var(--az-shadow-float);
+}
+
+.info-panel {
+  padding: 24px;
+  align-self: start;
+  position: sticky;
+  top: 102px;
+}
+
+.info-panel h1 {
+  margin: 18px 0 12px;
+  color: var(--az-text-primary);
+  font-size: 32px;
+  line-height: 1.14;
+  letter-spacing: -0.04em;
+}
+
+.intro {
+  margin: 0;
+  color: var(--az-text-secondary);
+  line-height: 1.8;
+}
+
+.author-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 22px;
+  padding: 14px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.48);
+  border: 1px solid var(--az-border-subtle);
+}
+
+.author-card span,
+.info-item span,
+.color-line span {
+  display: block;
+  color: var(--az-text-tertiary);
+  font-size: 12px;
+}
+
+.author-card strong {
+  display: block;
+  margin-top: 2px;
+  color: var(--az-text-primary);
+}
+
+.tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.category-tag,
+.tag-item {
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 11px;
+  border-radius: var(--az-radius-pill);
+  color: var(--az-text-secondary);
+  font-size: 12px;
+  background: rgba(255, 255, 255, 0.48);
+  border: 1px solid var(--az-border-subtle);
+}
+
+.category-tag {
+  color: var(--az-accent-strong);
+  background: rgba(127, 155, 138, 0.16);
+}
+
+.info-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.info-item {
+  padding: 14px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.44);
+  border: 1px solid var(--az-border-subtle);
+}
+
+.info-item strong {
+  display: block;
+  margin-top: 6px;
+  color: var(--az-text-primary);
+}
+
+.color-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.44);
+}
+
+.color-line i {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.7);
+}
+
+.future-actions,
+.owner-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.future-actions button {
+  min-height: 38px;
+  border: 1px solid var(--az-border-subtle);
+  border-radius: var(--az-radius-pill);
+  color: var(--az-text-secondary);
+  background: rgba(255, 255, 255, 0.46);
+  cursor: pointer;
+  transition: all var(--az-duration-base) var(--az-ease-soft);
+}
+
+.future-actions button:hover {
+  color: var(--az-text-primary);
+  background: rgba(255, 255, 255, 0.78);
+}
+
+.owner-actions {
+  grid-template-columns: 1fr;
+}
+
+.detail-placeholder {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 22px;
+  padding: 22px 24px;
+}
+
+.detail-placeholder h2 {
+  margin: 0;
+  color: var(--az-text-primary);
+}
+
+.detail-placeholder p {
+  margin: 6px 0 0;
+  color: var(--az-text-secondary);
+}
+
+@media (max-width: 1120px) {
+  .detail-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .info-panel {
+    position: relative;
+    top: auto;
+  }
+}
+
+@media (max-width: 640px) {
+  .top-actions,
+  .detail-placeholder {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .action-group,
+  .future-actions {
+    grid-template-columns: 1fr;
+    display: grid;
+  }
 }
 </style>

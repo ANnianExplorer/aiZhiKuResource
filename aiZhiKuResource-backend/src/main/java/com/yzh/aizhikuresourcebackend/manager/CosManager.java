@@ -62,8 +62,6 @@ public class CosManager {
 
     /**
      * 获取域名URL
-     *
-     * @param key 唯一键
      */
     public String getObjectUrl() {
         return cosClientConfig.getBucket();

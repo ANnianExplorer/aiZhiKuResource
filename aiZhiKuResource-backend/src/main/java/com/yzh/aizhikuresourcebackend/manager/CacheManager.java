@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * 通用缓存管理
- *
+ * <p>
  * // todo 后续想改造成策略模式的方式，暂时先用这个通用管理类抽象一下缓存能力
  *
  * @author yzh

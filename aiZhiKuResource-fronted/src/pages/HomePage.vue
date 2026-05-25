@@ -1,63 +1,138 @@
 <template>
-  <div id="homePage">
-    <!-- 搜索框 -->
-    <div class="search-bar">
+  <div id="homePage" class="az-page">
+    <section class="hero az-glass">
+      <div class="hero-content">
+        <span class="az-pill">AI 智库资源空间</span>
+        <h1>发现、沉淀和共享你的灵感资源</h1>
+        <p>
+          从图片素材开始，逐步扩展到文档、视频、模板和 AI 知识资源。
+          让个人空间和团队空间成为可探索的资料馆。
+        </p>
+        <div class="hero-actions">
+          <a-button type="primary" size="large" shape="round" @click="scrollToResources">开始探索</a-button>
+          <a-button size="large" shape="round" @click="$router.push('/add_picture')">上传资源</a-button>
+        </div>
+      </div>
+
+      <div class="hero-preview">
+        <div class="preview-card main">
+          <img :src="heroImage" alt="精选资源" />
+          <div class="preview-overlay">
+            <span>今日精选</span>
+            <strong>{{ dataList[0]?.name || '高质量资源封面' }}</strong>
+          </div>
+        </div>
+        <div class="floating-stat">
+          <strong>{{ total }}</strong>
+          <span>已收录资源</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="search-panel az-glass">
       <a-input-search
         v-model:value="searchParams.searchText"
-        placeholder="从海量图片中搜索"
+        placeholder="搜索图片、文档、视频、模板或灵感合集"
         enter-button="搜索"
         size="large"
         @search="doSearch"
       />
-    </div>
-    <!-- 分类和标签筛选 -->
-    <a-tabs v-model:active-key="selectedCategory" @change="doSearch">
-      <a-tab-pane key="all" tab="全部" />
-      <a-tab-pane v-for="category in categoryList" :tab="category" :key="category" />
-    </a-tabs>
-    <div class="tag-bar">
-      <span style="margin-right: 8px">标签：</span>
-      <a-space :size="[0, 8]" wrap>
-        <a-checkable-tag
-          v-for="(tag, index) in tagList"
-          :key="tag"
-          v-model:checked="selectedTagList[index]"
-          @change="doSearch"
+      <div class="resource-types">
+        <button class="type-item active">全部</button>
+        <button class="type-item active-soft">图片</button>
+        <button class="type-item disabled">视频</button>
+        <button class="type-item disabled">文档</button>
+        <button class="type-item disabled">模板</button>
+        <button class="type-item disabled">AI 资源</button>
+      </div>
+    </section>
+
+    <section class="filter-panel az-glass">
+      <div class="category-row">
+        <button
+          class="category-pill"
+          :class="{ active: selectedCategory === 'all' }"
+          @click="handleCategoryChange('all')"
         >
-          {{ tag }}
-        </a-checkable-tag>
-      </a-space>
+          全部
+        </button>
+        <button
+          v-for="category in categoryList"
+          :key="category"
+          class="category-pill"
+          :class="{ active: selectedCategory === category }"
+          @click="handleCategoryChange(category)"
+        >
+          {{ category }}
+        </button>
+      </div>
+      <div class="tag-bar">
+        <span class="tag-label">标签</span>
+        <a-space :size="[0, 8]" wrap>
+          <a-checkable-tag
+            v-for="(tag, index) in tagList"
+            :key="tag"
+            v-model:checked="selectedTagList[index]"
+            @change="doSearch"
+          >
+            {{ tag }}
+          </a-checkable-tag>
+        </a-space>
+      </div>
+    </section>
+
+    <section ref="resourceSectionRef" class="content-toolbar">
+      <div>
+        <h2 class="az-section-title">推荐资源</h2>
+        <p class="az-muted">基于当前图片资源接口展示，后续将接入视频、文档和热点排序。</p>
+      </div>
+      <div class="toolbar-stats">
+        <span>{{ searchParams.current || 1 }} / {{ totalPages || 1 }}</span>
+      </div>
+    </section>
+
+    <PictureList :dataList="dataList" :loading="loading" :show-op="true" />
+
+    <div class="pagination-wrap az-glass">
+      <button class="page-jump-btn" :disabled="(searchParams.current || 1) <= 1" @click="onPageChange((searchParams.current || 1) - 1, searchParams.pageSize || 12)">
+        上一页
+      </button>
+      <a-pagination
+        v-model:current="searchParams.current"
+        v-model:pageSize="searchParams.pageSize"
+        :total="total"
+        :show-size-changer="false"
+        :show-total="showPaginationTotal"
+        @change="onPageChange"
+      />
+      <button class="page-jump-btn" :disabled="(searchParams.current || 1) >= (totalPages || 1)" @click="onPageChange((searchParams.current || 1) + 1, searchParams.pageSize || 12)">
+        下一页
+      </button>
     </div>
-    <!-- 图片列表 -->
-    <PictureList
-      :dataList="dataList"
-      :loading="loading"
-      :show-op="true"
-    />
-    <!-- 分页 -->
-    <a-pagination
-      style="text-align: right"
-      v-model:current="searchParams.current"
-      v-model:pageSize="searchParams.pageSize"
-      :total="total"
-      @change="onPageChange"
-    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import {
   getPictureVoList, listPictureTagCategory
 
 } from '@/api/pictureController'
 import { message } from 'ant-design-vue'
 import PictureList from '@/components/picture/PictureList.vue' // 定义数据
+import defaultLogo from '@/assets/logo.png'
 
 // 定义数据
 const dataList = ref<API.PictureVO[]>([])
 const total = ref(0)
 const loading = ref(true)
+const resourceSectionRef = ref<HTMLElement | null>(null)
+
+const heroImage = computed(() => dataList.value[0]?.thumbnailUrl || dataList.value[0]?.url || defaultLogo)
+const totalPages = computed(() => Math.ceil(total.value / (searchParams.pageSize || 12)))
+const showPaginationTotal = (totalCount: number) => {
+  return `第 ${searchParams.current || 1} / ${totalPages.value || 1} 页 · 共 ${totalCount} 条`
+}
 
 // 搜索条件
 const searchParams = reactive<API.PictureQueryRequest>({
@@ -113,6 +188,18 @@ const doSearch = () => {
   fetchData()
 }
 
+const scrollToResources = () => {
+  resourceSectionRef.value?.scrollIntoView({
+    behavior: 'smooth',
+    block: 'start',
+  })
+}
+
+const handleCategoryChange = (category: string) => {
+  selectedCategory.value = category
+  doSearch()
+}
+
 // 标签和分类列表
 const categoryList = ref<string[]>([])
 const selectedCategory = ref<string>('all')
@@ -140,15 +227,416 @@ onMounted(() => {
 
 <style scoped>
 #homePage {
-  margin-bottom: 16px;
+  padding: 4px 0 40px;
 }
 
-#homePage .search-bar {
-  max-width: 480px;
-  margin: 0 auto 16px;
+.hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 420px;
+  gap: 32px;
+  min-height: 360px;
+  padding: 42px;
+  margin-bottom: 24px;
+  overflow: hidden;
+  border-radius: 36px;
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow:
+    0 30px 80px rgba(40, 60, 50, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.68);
+  transition:
+    transform 360ms var(--az-ease-soft),
+    box-shadow 360ms ease,
+    border-color 360ms ease;
+}
+
+.hero:hover {
+  transform: translateY(-6px);
+  border-color: rgba(255, 255, 255, 0.96);
+  box-shadow:
+    0 42px 96px rgba(40, 60, 50, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.78);
+}
+
+.hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 18% 18%, rgba(255, 255, 255, 0.66), transparent 30%),
+    linear-gradient(135deg, rgba(127, 155, 138, 0.16), rgba(181, 166, 203, 0.12));
+  pointer-events: none;
+}
+
+.hero::after {
+  content: '';
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  bottom: -24px;
+  height: 52px;
+  border-radius: 50%;
+  background: rgba(40, 60, 50, 0.14);
+  filter: blur(28px);
+  pointer-events: none;
+}
+
+.hero-content,
+.hero-preview {
+  position: relative;
+  z-index: 1;
+}
+
+.hero-content {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.hero h1 {
+  max-width: 680px;
+  margin: 20px 0 16px;
+  color: var(--az-text-primary);
+  font-size: clamp(38px, 5vw, 68px);
+  line-height: 1.02;
+  letter-spacing: -0.06em;
+}
+
+.hero p {
+  max-width: 620px;
+  margin: 0;
+  color: var(--az-text-secondary);
+  font-size: 17px;
+  line-height: 1.8;
+}
+
+.hero-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 30px;
+}
+
+.hero-preview {
+  min-height: 280px;
+}
+
+.preview-card {
+  position: absolute;
+  inset: 10px 20px 10px 0;
+  overflow: hidden;
+  border-radius: 32px;
+  box-shadow:
+    0 34px 70px rgba(20, 30, 25, 0.26),
+    0 0 0 1px rgba(255, 255, 255, 0.42);
+  background: rgba(255, 255, 255, 0.5);
+  transform: translateY(-2px);
+  transition:
+    transform 420ms var(--az-ease-soft),
+    box-shadow 420ms ease;
+}
+
+.hero:hover .preview-card {
+  transform: translateY(-8px) scale(1.015);
+  box-shadow:
+    0 42px 88px rgba(20, 30, 25, 0.32),
+    0 0 0 1px rgba(255, 255, 255, 0.54);
+}
+
+.preview-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.02);
+}
+
+.preview-overlay {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px;
+  border-radius: 22px;
+  color: #fff;
+  background: rgba(18, 28, 22, 0.38);
+  backdrop-filter: blur(18px);
+}
+
+.preview-overlay span {
+  font-size: 12px;
+  opacity: 0.78;
+}
+
+.preview-overlay strong {
+  font-size: 18px;
+}
+
+.floating-stat {
+  position: absolute;
+  top: 28px;
+  right: 0;
+  min-width: 138px;
+  padding: 18px;
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.76);
+  box-shadow: 0 22px 44px rgba(40, 60, 50, 0.18);
+  transform: translate(12px, -10px);
+  transition:
+    transform 360ms var(--az-ease-soft),
+    box-shadow 360ms ease;
+}
+
+.hero:hover .floating-stat {
+  transform: translate(18px, -18px);
+  box-shadow: 0 28px 58px rgba(40, 60, 50, 0.24);
+}
+
+.floating-stat strong {
+  display: block;
+  color: var(--az-text-primary);
+  font-size: 28px;
+}
+
+.floating-stat span {
+  color: var(--az-text-secondary);
+  font-size: 12px;
+}
+
+.search-panel {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) auto;
+  gap: 18px;
+  align-items: center;
+  margin: 18px auto 28px;
+  padding: 18px;
+  border-radius: 28px;
+  position: relative;
+  z-index: 2;
+  width: min(1120px, calc(100% - 48px));
+  border: 1px solid rgba(255, 255, 255, 0.82);
+  box-shadow:
+    0 24px 58px rgba(40, 60, 50, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  transform: translateY(-6px);
+  transition:
+    transform 320ms var(--az-ease-soft),
+    box-shadow 320ms ease,
+    border-color 320ms ease;
+}
+
+.search-panel:hover {
+  transform: translateY(-12px);
+  border-color: rgba(255, 255, 255, 0.96);
+  box-shadow:
+    0 34px 72px rgba(40, 60, 50, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.82);
+}
+
+.search-panel::before {
+  content: '';
+  position: absolute;
+  inset: 10px 20px -18px;
+  z-index: -1;
+  border-radius: inherit;
+  background: rgba(40, 60, 50, 0.1);
+  filter: blur(22px);
+}
+
+.search-panel :deep(.ant-input-search-button) {
+  border-radius: 0 var(--az-radius-md) var(--az-radius-md) 0 !important;
+}
+
+.resource-types,
+.category-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.type-item,
+.category-pill {
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--az-border-subtle);
+  border-radius: var(--az-radius-pill);
+  color: var(--az-text-secondary);
+  background: rgba(255, 255, 255, 0.45);
+  cursor: pointer;
+  transition: all var(--az-duration-base) var(--az-ease-soft);
+}
+
+.type-item:hover,
+.category-pill:hover {
+  transform: translateY(-2px);
+}
+
+.type-item.active,
+.type-item.active-soft,
+.category-pill.active,
+.category-pill:hover {
+  color: var(--az-text-primary);
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow: 0 10px 24px rgba(40, 60, 50, 0.08);
+}
+
+.type-item.disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.filter-panel {
+  margin: 0 0 34px;
+  padding: 18px;
+  border-radius: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow:
+    0 18px 44px rgba(40, 60, 50, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.58);
+  transition:
+    transform 320ms var(--az-ease-soft),
+    box-shadow 320ms ease,
+    border-color 320ms ease;
+}
+
+.filter-panel:hover {
+  transform: translateY(-4px);
+  border-color: rgba(255, 255, 255, 0.9);
+  box-shadow:
+    0 26px 58px rgba(40, 60, 50, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72);
 }
 
 #homePage .tag-bar {
-  margin-bottom: 16px;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin-top: 16px;
+}
+
+.tag-label {
+  flex: 0 0 auto;
+  color: var(--az-text-tertiary);
+  font-size: 13px;
+  line-height: 28px;
+}
+
+.content-toolbar {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: flex-end;
+  margin-bottom: 18px;
+}
+
+.content-toolbar p {
+  margin: 8px 0 0;
+}
+
+.toolbar-stats {
+  color: var(--az-text-tertiary);
+}
+
+.pagination-wrap {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 14px;
+  margin-top: 24px;
+  padding: 14px 18px;
+  border-radius: 22px;
+  transition:
+    transform 320ms var(--az-ease-soft),
+    box-shadow 320ms ease,
+    border-color 320ms ease;
+}
+
+.pagination-wrap:hover {
+  transform: translateY(-4px);
+  border-color: rgba(255, 255, 255, 0.9);
+  box-shadow:
+    0 24px 52px rgba(40, 60, 50, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+.pagination-wrap :deep(.ant-pagination) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pagination-wrap :deep(.ant-pagination-item),
+.pagination-wrap :deep(.ant-pagination-prev),
+.pagination-wrap :deep(.ant-pagination-next) {
+  transition:
+    transform 220ms var(--az-ease-soft),
+    box-shadow 220ms ease;
+}
+
+.pagination-wrap :deep(.ant-pagination-item:hover),
+.pagination-wrap :deep(.ant-pagination-prev:hover),
+.pagination-wrap :deep(.ant-pagination-next:hover) {
+  transform: translateY(-2px);
+}
+
+.pagination-wrap :deep(.ant-pagination-item-active) {
+  border-color: var(--az-accent-strong);
+  background: rgba(127, 155, 138, 0.16);
+  box-shadow: 0 10px 22px rgba(95, 127, 109, 0.14);
+}
+
+.page-jump-btn {
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--az-border-subtle);
+  border-radius: var(--az-radius-pill);
+  color: var(--az-text-secondary);
+  background: rgba(255, 255, 255, 0.5);
+  cursor: pointer;
+  transition: all var(--az-duration-base) var(--az-ease-soft);
+}
+
+.page-jump-btn:not(:disabled):hover {
+  color: var(--az-text-primary);
+  background: rgba(255, 255, 255, 0.82);
+  transform: translateY(-2px);
+}
+
+.page-jump-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+@media (max-width: 1080px) {
+  .hero {
+    grid-template-columns: 1fr;
+  }
+
+  .hero-preview {
+    display: none;
+  }
+
+  .search-panel {
+    grid-template-columns: 1fr;
+    margin-top: 16px;
+    width: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .hero {
+    padding: 26px;
+    border-radius: 28px;
+  }
+
+  .hero-actions,
+  .content-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
 }
 </style>

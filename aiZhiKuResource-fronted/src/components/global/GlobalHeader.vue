@@ -1,155 +1,205 @@
 <template>
-  <a-row :wrap="false">
-    <a-col flex="200px">
-      <RouterLink to="/">
-        <div class="title-bar">
+  <div class="global-header-root">
+    <div class="global-header">
+      <RouterLink to="/" class="brand">
+        <span class="brand-mark">
           <img class="logo" src="../../assets/logo.png" alt="logo" />
-          <div class="title">aiZhiKu资源</div>
-        </div>
+        </span>
+        <span class="brand-text">
+          <strong>aiZhiKu</strong>
+          <small>Resource Space</small>
+        </span>
       </RouterLink>
-    </a-col>
-    <a-col flex="auto">
-      <a-menu
-        v-model:selectedKeys="current"
-        mode="horizontal"
-        :items="items"
-        @click="doMenuClick"
-      />
-    </a-col>
-    <a-col flex="120px">
-      <div class="user-login-status">
-        <div v-if="loginUserStore.loginUser.id">
-          <a-dropdown>
-            <ASpace>
-              <a-avatar :src="loginUserStore.loginUser.userAvatar" />
-              {{ loginUserStore.loginUser.userName ?? '未登录' }}
-            </ASpace>
-            <template #overlay>
-              <a-menu>
-                <a-menu-item @click="showUpdateModal">
-                  <EditOutlined />
-                  修改信息
-                </a-menu-item>
-                <a-menu-item>
-                  <router-link to="/my_space">
-                    <UserOutlined />
-                      我的空间
-                  </router-link>
-                </a-menu-item>
-                <a-menu-item @click="doLogout">
-                  <LogoutOutlined />
-                  退出登录
-                </a-menu-item>
-              </a-menu>
-            </template>
-          </a-dropdown>
-        </div>
-        <div v-else>
-          <a-button type="primary" href="/user/login">登录</a-button>
-        </div>
-      </div>
-    </a-col>
-  </a-row>
 
-  <!-- 修改用户信息弹窗 -->
-  <a-modal
-    v-model:open="isUpdateModalVisible"
-    title="修改个人信息"
-    @ok="handleUpdateUserInfo"
-    @cancel="handleUpdateModalCancel"
-    ok-text="确认"
-    cancel-text="取消"
-  >
-    <div v-if="loginUserStore.loginUser.createTime" style="margin-bottom: 16px; text-align: center; color: gray;">
-      <span style="font-size: 16px;">
-        加入于 {{ new Date(loginUserStore.loginUser.createTime).toLocaleDateString() }}，
-        您已陪伴我们走过 <span style="color: orangered; font-weight: bold; font-size: 18px;">{{ joinDays }}</span> 天 🎉
-      </span>
-      <br/>
-      <small v-if="loginUserStore.loginUser.updateTime">上次更新时间：{{ new Date(loginUserStore.loginUser.updateTime).toLocaleString() }}</small>
+      <nav class="nav-links">
+        <button
+          v-for="item in visibleNavItems"
+          :key="item.path"
+          class="nav-item"
+          :class="{ active: isActive(item.path), disabled: item.disabled }"
+          @click="handleNavClick(item)"
+        >
+          <component :is="item.icon" />
+          <span>{{ item.label }}</span>
+        </button>
+      </nav>
+
+      <div class="header-actions">
+        <a-button class="ghost-action" shape="round" @click="showComingSoon('搜索')">
+          搜索
+        </a-button>
+        <a-button type="primary" shape="round" @click="router.push('/add_picture')">
+          上传资源
+        </a-button>
+
+        <a-dropdown v-if="loginUserStore.loginUser.id" trigger="click">
+          <button class="user-chip">
+            <a-avatar :src="loginUserStore.loginUser.userAvatar" />
+            <span>{{ loginUserStore.loginUser.userName ?? '未登录' }}</span>
+          </button>
+          <template #overlay>
+            <a-menu>
+              <a-menu-item @click="showUpdateModal">
+                <EditOutlined />
+                修改信息
+              </a-menu-item>
+              <a-menu-item @click="router.push('/my_space')">
+                <UserOutlined />
+                我的空间
+              </a-menu-item>
+              <a-menu-item @click="doLogout">
+                <LogoutOutlined />
+                退出登录
+              </a-menu-item>
+            </a-menu>
+          </template>
+        </a-dropdown>
+
+        <a-button v-else type="primary" shape="round" @click="router.push('/user/login')">
+          登录
+        </a-button>
+      </div>
     </div>
 
-    <a-form :model="updateUserForm" :label-col="{ span: 4 }" :wrapper-col="{ span: 20 }">
-      <a-form-item label="用户名">
-        <a-input v-model:value="updateUserForm.userName" placeholder="请输入用户名" />
-      </a-form-item>
-      <a-form-item label="头像">
-        <a-avatar :src="updateUserForm.userAvatar" :size="64" style="margin-bottom: 8px; display: block;" />
-        <!-- TODO: 暂时不更新头像，等文件上传功能完成后在此增加文件上传组件 -->
-        <a-input v-model:value="updateUserForm.userAvatar" disabled placeholder="暂时不支持更新头像" />
-      </a-form-item>
-      <a-form-item label="简介">
-        <a-textarea v-model:value="updateUserForm.userProfile" placeholder="请输入简介" />
-      </a-form-item>
+    <!-- 修改用户信息弹窗 -->
+    <a-modal
+      v-model:open="isUpdateModalVisible"
+      title="修改个人信息"
+      @ok="handleUpdateUserInfo"
+      @cancel="handleUpdateModalCancel"
+      ok-text="确认"
+      cancel-text="取消"
+    >
+      <div v-if="loginUserStore.loginUser.createTime" style="margin-bottom: 16px; text-align: center; color: gray;">
+        <span style="font-size: 16px;">
+          加入于 {{ new Date(loginUserStore.loginUser.createTime).toLocaleDateString() }}，
+          您已陪伴我们走过 <span style="color: orangered; font-weight: bold; font-size: 18px;">{{ joinDays }}</span> 天 🎉
+        </span>
+        <br/>
+        <small v-if="loginUserStore.loginUser.updateTime">上次更新时间：{{ new Date(loginUserStore.loginUser.updateTime).toLocaleString() }}</small>
+      </div>
 
-      <a-divider style="margin: 12px 0;">修改密码（不修改请留空）</a-divider>
+      <a-form :model="updateUserForm" :label-col="{ span: 4 }" :wrapper-col="{ span: 20 }">
+        <a-form-item label="用户名">
+          <a-input v-model:value="updateUserForm.userName" placeholder="请输入用户名" />
+        </a-form-item>
+        <a-form-item label="头像">
+          <a-avatar :src="updateUserForm.userAvatar" :size="64" style="margin-bottom: 8px; display: block;" />
+          <!-- TODO: 暂时不更新头像，等文件上传功能完成后在此增加文件上传组件 -->
+          <a-input v-model:value="updateUserForm.userAvatar" disabled placeholder="暂时不支持更新头像" />
+        </a-form-item>
+        <a-form-item label="简介">
+          <a-textarea v-model:value="updateUserForm.userProfile" placeholder="请输入简介" />
+        </a-form-item>
 
-      <a-form-item label="旧密码" :required="isPasswordEditing">
-        <a-input-password v-model:value="updateUserForm.oldPassword" placeholder="请输入旧密码" />
-      </a-form-item>
-      <a-form-item label="新密码" :required="isPasswordEditing">
-        <a-input-password v-model:value="updateUserForm.newPassword" placeholder="如果修改密码，请输入新密码" />
-      </a-form-item>
-      <a-form-item label="确认密码" :required="isPasswordEditing">
-        <a-input-password v-model:value="updateUserForm.checkPassword" placeholder="如果修改密码，请输入确认密码" />
-      </a-form-item>
-    </a-form>
-  </a-modal>
+        <a-divider style="margin: 12px 0;">修改密码（不修改请留空）</a-divider>
+
+        <a-form-item label="旧密码" :required="isPasswordEditing">
+          <a-input-password v-model:value="updateUserForm.oldPassword" placeholder="请输入旧密码" />
+        </a-form-item>
+        <a-form-item label="新密码" :required="isPasswordEditing">
+          <a-input-password v-model:value="updateUserForm.newPassword" placeholder="如果修改密码，请输入新密码" />
+        </a-form-item>
+        <a-form-item label="确认密码" :required="isPasswordEditing">
+          <a-input-password v-model:value="updateUserForm.checkPassword" placeholder="如果修改密码，请输入确认密码" />
+        </a-form-item>
+      </a-form>
+    </a-modal>
+  </div>
 </template>
 
 <script lang="ts" setup>
-import { computed, h, ref } from 'vue'
-import { HomeOutlined, LogoutOutlined, EditOutlined, UserOutlined } from '@ant-design/icons-vue'
+import { computed, ref } from 'vue'
+import {
+  AppstoreOutlined,
+  CloudUploadOutlined,
+  ControlOutlined,
+  EditOutlined,
+  HomeOutlined,
+  LogoutOutlined,
+  RobotOutlined,
+  UserOutlined,
+} from '@ant-design/icons-vue'
 import { message } from 'ant-design-vue'
-import type { MenuProps } from 'ant-design-vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useLoginUserStore } from '@/stores/useLoginUserStore'
 import { userLogout, updateByUser } from '@/api/userController'
 
-const originItems = [
+const router = useRouter()
+const route = useRoute()
+const loginUserStore = useLoginUserStore()
+
+const navItems = [
   {
-    key: '/',
-    icon: () => h(HomeOutlined),
+    path: '/',
+    icon: HomeOutlined,
     label: '主页',
-    title: '主页',
   },
   {
-    key: '/about',
-    label: '关于',
-    title: '关于',
+    path: '/search_picture',
+    icon: AppstoreOutlined,
+    label: '资源库',
+    disabled: true,
   },
   {
-    key: '/add_picture',
-    label: '创建图片',
-    title: '创建图片',
+    path: '/add_picture',
+    icon: CloudUploadOutlined,
+    label: '上传',
   },
   {
-    key: '/admin/userManage',
-    label: '用户管理',
-    title: '用户管理',
+    path: '/my_space',
+    icon: UserOutlined,
+    label: '我的空间',
+    needLogin: true,
   },
   {
-    key: '/admin/pictureManage',
-    label: '图片管理',
-    title: '图片管理',
+    path: '/ai-assistant',
+    icon: RobotOutlined,
+    label: 'AI助手',
+    disabled: true,
   },
   {
-    key: '/admin/spaceManage',
-    label: '空间管理',
-    title: '空间管理',
-  },
-  {
-    key: 'others',
-    label: h(
-      'a',
-      { href: 'https://github.com/ANnianExplorer', target: '_blank' },
-      'ANnianExplorer',
-    ),
-    title: 'ANnianExplorer',
+    path: '/admin/pictureManage',
+    icon: ControlOutlined,
+    label: '管理',
+    adminOnly: true,
   },
 ]
 
-const loginUserStore = useLoginUserStore()
+const visibleNavItems = computed(() => {
+  return navItems.filter((item) => {
+    if (item.adminOnly) {
+      return loginUserStore.loginUser.userRole === 'admin'
+    }
+    if (item.needLogin) {
+      return !!loginUserStore.loginUser.id
+    }
+    return true
+  })
+})
+
+const isActive = (path: string) => {
+  if (path === '/') {
+    return route.path === '/'
+  }
+  if (path === '/ai-assistant' || path === '/search_picture') {
+    return false
+  }
+  return route.path.startsWith(path)
+}
+
+const showComingSoon = (name: string) => {
+  message.info(`${name}功能待开发`)
+}
+
+const handleNavClick = (item: (typeof navItems)[number]) => {
+  if (item.disabled) {
+    showComingSoon(item.label)
+    return
+  }
+  router.push(item.path)
+}
+
 // 用户注销
 const doLogout = async () => {
   const res = await userLogout()
@@ -245,52 +295,165 @@ const handleUpdateUserInfo = async () => {
   }
 }
 
-// 路由跳转时间（菜单）
-const router = useRouter()
-const doMenuClick = ({ key }: { key: string }) => {
-  router.push({
-    path: key,
-  })
-}
-
-// 钩子函数：拿到路由信息，设置菜单高亮
-const current = ref<string[]>([])
-router.afterEach((to) => {
-  current.value = [to.path]
-})
-
-// 根据权限过滤菜单项
-const filterMenus = (menus = [] as MenuProps['items']) => {
-  return menus?.filter((menu) => {
-    // 管理员才能看到 /admin 开头的菜单
-    if (menu?.key?.toString().startsWith('/admin')) {
-      const loginUser = loginUserStore.loginUser
-      if (!loginUser || loginUser.userRole !== 'admin') {
-        return false
-      }
-    }
-    return true
-  })
-}
-
-// 展示在菜单的路由数组
-const items = computed(() => filterMenus(originItems))
-
 </script>
 
 <style scoped>
-.title-bar {
-  display: flex;
-  align-items: center;
+.global-header-root {
+  height: 100%;
 }
 
-.title {
-  color: orangered;
-  font-size: 18px;
-  margin-left: 16px;
+.global-header {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.brand {
+  min-width: 220px;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.brand-mark {
+  width: 46px;
+  height: 46px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.64);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
 }
 
 .logo {
-  height: 48px;
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.1;
+}
+
+.brand-text strong {
+  color: var(--az-text-primary);
+  font-size: 18px;
+  letter-spacing: -0.03em;
+}
+
+.brand-text small {
+  margin-top: 3px;
+  color: var(--az-text-tertiary);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.nav-links {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.nav-item {
+  height: 42px;
+  padding: 0 15px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-radius: var(--az-radius-pill);
+  color: var(--az-text-secondary);
+  background: transparent;
+  cursor: pointer;
+  transition: all var(--az-duration-base) var(--az-ease-soft);
+}
+
+.nav-item:hover,
+.nav-item.active {
+  color: var(--az-text-primary);
+  background: rgba(255, 255, 255, 0.62);
+  box-shadow: 0 10px 26px rgba(40, 60, 50, 0.1);
+  transform: translateY(-1px);
+}
+
+.nav-item.disabled {
+  opacity: 0.56;
+}
+
+.header-actions {
+  min-width: 330px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.ghost-action {
+  color: var(--az-text-secondary);
+  border-color: var(--az-border-subtle);
+  background: rgba(255, 255, 255, 0.38);
+}
+
+.user-chip {
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 150px;
+  padding: 0 12px 0 6px;
+  border: 1px solid var(--az-border-subtle);
+  border-radius: var(--az-radius-pill);
+  color: var(--az-text-primary);
+  background: rgba(255, 255, 255, 0.55);
+  cursor: pointer;
+}
+
+.user-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 1120px) {
+  .brand {
+    min-width: auto;
+  }
+
+  .brand-text small {
+    display: none;
+  }
+
+  .nav-item span {
+    display: none;
+  }
+
+  .header-actions {
+    min-width: auto;
+  }
+}
+
+@media (max-width: 720px) {
+  .global-header {
+    flex-wrap: wrap;
+  }
+
+  .nav-links {
+    order: 3;
+    width: 100%;
+    justify-content: flex-start;
+    overflow-x: auto;
+  }
+
+  .ghost-action {
+    display: none;
+  }
 }
 </style>

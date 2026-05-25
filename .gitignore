@@ -33,3 +33,5 @@ build/
 .vscode/
 ### c ###
 application-local.yml
+
+Z-plan
