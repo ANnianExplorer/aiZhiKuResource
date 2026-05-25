@@ -1,13 +1,18 @@
 <template>
   <a-config-provider :locale="appLocale">
     <div id="app">
-      <BasicLayout />
+      <router-view v-if="isStandaloneRoute" />
+      <AdminLayout v-else-if="isAdminRoute" />
+      <BasicLayout v-else />
     </div>
   </a-config-provider>
 </template>
 
 <script setup lang="ts">
-import BasicLayout from "@/layouts/BasicLayout.vue"
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
+import BasicLayout from '@/layouts/BasicLayout.vue'
+import AdminLayout from '@/layouts/AdminLayout.vue'
 
 import zhCN from 'ant-design-vue/es/locale/zh_CN'; // 引入 ant-design-vue 的中文语言包
 import dayjs from 'dayjs';
@@ -18,6 +23,9 @@ import 'dayjs/locale/zh-cn'; // 引入 dayjs 的中文语言包
 dayjs.locale('zh-cn');
 // 使用 Composition API 和 setup 函数定义响应式数据
 const appLocale = zhCN; // 设置当前应用的语言环境
+const route = useRoute()
+const isAdminRoute = computed(() => route.path.startsWith('/admin') && route.path !== '/admin/login')
+const isStandaloneRoute = computed(() => route.meta?.layout === 'standalone')
 
 // todo 已经改为在 access/index.ts 中处理，全局校验
 // import { useLoginUserStore } from '@/stores/useLoginUserStore'

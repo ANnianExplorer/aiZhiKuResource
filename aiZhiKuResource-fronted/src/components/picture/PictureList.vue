@@ -3,35 +3,35 @@
     <!-- 图片列表 -->
     <a-list
       :grid="{ gutter: 20, xs: 1, sm: 2, md: 2, lg: 3, xl: 4, xxl: 4 }"
-      :data-source="dataList"
+      :data-source="resourceList"
       :loading="loading"
     >
-      <template #renderItem="{ item: picture }">
+      <template #renderItem="{ item: resource }">
         <a-list-item style="padding: 0">
-          <article class="resource-card az-glass az-card-hover" @click="doClickPicture(picture)">
+          <article class="resource-card az-glass az-card-hover" @click="doClickPicture(resource.raw)">
             <div class="cover-wrap">
               <img
-                :alt="picture.name || '资源封面'"
-                :src="getImageUrl(picture)"
+                :alt="resource.title"
+                :src="resource.coverUrl"
                 loading="lazy"
               />
               <div class="cover-gradient"></div>
-              <div class="type-pill">图片</div>
-              <div class="meta-pill">{{ getMetaText(picture) }}</div>
+              <div class="type-pill">{{ resourceTypeMap[resource.type] }}</div>
+              <div class="meta-pill">{{ resource.metaText }}</div>
               <div class="cover-info">
-                <h3>{{ picture.name || '未命名资源' }}</h3>
-                <p>{{ picture.introduction || '暂无简介，后续可在详情页完善资源描述。' }}</p>
+                <h3>{{ resource.title }}</h3>
+                <p>{{ resource.description }}</p>
               </div>
             </div>
 
             <div class="card-body">
               <div class="author-line">
-                <a-avatar :size="28" :src="picture.user?.userAvatar" />
-                <span>{{ picture.user?.userName || '匿名用户' }}</span>
+                <a-avatar :size="28" :src="resource.authorAvatar" />
+                <span>{{ resource.authorName }}</span>
               </div>
               <div class="tag-line">
-                <span class="category-tag">{{ picture.category || '默认' }}</span>
-                <span v-for="tag in picture.tags?.slice(0, 3)" :key="tag" class="tag-item">
+                <span class="category-tag">{{ resource.category }}</span>
+                <span v-for="tag in resource.tags.slice(0, 3)" :key="tag" class="tag-item">
                   {{ tag }}
                 </span>
               </div>
@@ -39,17 +39,17 @@
 
             <div v-if="showOp" class="card-actions" @click.stop>
               <a-tooltip title="搜索" v-if="canSearch">
-                <button class="action-btn" @click="doSearch(picture, $event)">
+                <button class="action-btn" @click="doSearch(resource.raw, $event)">
                   <SearchOutlined />
                 </button>
               </a-tooltip>
               <a-tooltip title="分享">
-                <button class="action-btn" @click="doShare(picture, $event)">
+                <button class="action-btn" @click="doShare(resource.raw, $event)">
                   <ShareAltOutlined />
                 </button>
               </a-tooltip>
               <a-tooltip v-if="canEdit" title="编辑">
-                <button class="action-btn" @click="doEdit(picture, $event)">
+                <button class="action-btn" @click="doEdit(resource.raw, $event)">
                   <EditOutlined />
                 </button>
               </a-tooltip>
@@ -58,7 +58,7 @@
                 title="确定要删除该图片吗？"
                 ok-text="确定"
                 cancel-text="取消"
-                @confirm="doDelete(picture)"
+                @confirm="doDelete(resource.raw)"
               >
                 <a-tooltip title="删除">
                   <button class="action-btn danger" @click="$event.stopPropagation()">
@@ -85,9 +85,10 @@ import {
 } from '@ant-design/icons-vue'
 import { deletePicture } from '@/api/pictureController'
 import { message } from 'ant-design-vue'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import ShareModal from '@/components/ShareModal.vue'
-import defaultLogo from '@/assets/logo.png'
+import { pictureListToResourceCards } from '@/utils/resourceAdapter'
+import type { ResourceType } from '@/types/resource'
 
 interface Props {
   dataList?: API.PictureVO[]
@@ -113,18 +114,14 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const router = useRouter()
-const getImageUrl = (picture: API.PictureVO) => {
-  return picture.thumbnailUrl || picture.url || defaultLogo
-}
-
-const getMetaText = (picture: API.PictureVO) => {
-  if (picture.picFormat && picture.picWidth && picture.picHeight) {
-    return `${picture.picFormat.toUpperCase()} · ${picture.picWidth}x${picture.picHeight}`
-  }
-  if (picture.picFormat) {
-    return picture.picFormat.toUpperCase()
-  }
-  return '资源'
+const resourceList = computed(() => pictureListToResourceCards(props.dataList))
+const resourceTypeMap: Record<ResourceType, string> = {
+  picture: '图片',
+  document: '文档',
+  video: '视频',
+  template: '模板',
+  material: '素材',
+  ai: 'AI',
 }
 
 // 跳转至图片详情页

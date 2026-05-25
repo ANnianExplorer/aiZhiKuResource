@@ -159,7 +159,7 @@ const navItems = [
     disabled: true,
   },
   {
-    path: '/admin/pictureManage',
+    path: '/admin/dashboard',
     icon: ControlOutlined,
     label: '管理',
     adminOnly: true,

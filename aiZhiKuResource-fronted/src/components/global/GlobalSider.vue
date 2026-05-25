@@ -61,7 +61,7 @@ import { listMyTeamSpace } from '@/api/spaceUserController'
 const fixedMenuItems = [
   {
     key: '/',
-    label: '公共图库',
+    label: '公共资源',
     icon: PictureOutlined,
   },
   {

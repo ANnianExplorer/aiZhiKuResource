@@ -23,7 +23,8 @@ router.beforeEach(async (to, from, next) => {
   if (needAccess !== ACCESS_ENUM.NOT_LOGIN) {
     // 如果没登陆，跳转到登录页面
     if (!loginUser || !loginUser.userRole || loginUser.userRole === ACCESS_ENUM.NOT_LOGIN) {
-      next(`/user/login?redirect=${to.fullPath}`)
+      const loginPath = to.path.startsWith('/admin') ? '/admin/login' : '/user/login'
+      next(`${loginPath}?redirect=${to.fullPath}`)
       return
     }
     // 如果已经登陆了，但是权限不足，那么跳转到无权限页面

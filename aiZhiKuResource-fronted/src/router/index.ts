@@ -17,6 +17,8 @@ import MySpacePage from '@/pages/space/MySpacePage.vue'
 import SpaceDetailPage from '@/pages/space/SpaceDetailPage.vue'
 import SpaceAnalyzePage from '@/pages/analyze/SpaceAnalyzePage.vue'
 import SpaceUserManagePage from '@/pages/admin/SpaceUserManagePage.vue'
+import AdminLoginPage from '@/pages/admin/AdminLoginPage.vue'
+import AdminDashboardPage from '@/pages/admin/AdminDashboardPage.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -52,11 +54,33 @@ const router = createRouter({
       component: UserRegisterPage,
     },
     {
+      path: '/admin',
+      redirect: '/admin/dashboard',
+    },
+    {
+      path: '/admin/login',
+      name: '管理员登录',
+      component: AdminLoginPage,
+      meta: {
+        layout: 'standalone',
+      },
+    },
+    {
+      path: '/admin/dashboard',
+      name: '管理员控制台',
+      component: AdminDashboardPage,
+      meta: {
+        access: ACCESS_ENUM.ADMIN,
+        title: '管理员控制台',
+      },
+    },
+    {
       path: '/admin/userManage',
       name: '用户管理',
       component: UserManagePage,
       meta: {
         access: ACCESS_ENUM.ADMIN,
+        title: '用户管理',
       },
     },
     {
@@ -65,6 +89,7 @@ const router = createRouter({
       component: PictureManagePage,
       meta: {
         access: ACCESS_ENUM.ADMIN,
+        title: '图片管理',
       },
     },
     {
@@ -73,6 +98,25 @@ const router = createRouter({
       component: SpaceManagePage,
       meta: {
         access: ACCESS_ENUM.ADMIN,
+        title: '空间管理',
+      },
+    },
+    {
+      path: '/admin/spaceAnalyze',
+      name: '后台空间分析',
+      component: SpaceAnalyzePage,
+      meta: {
+        access: ACCESS_ENUM.ADMIN,
+        title: '空间分析',
+      },
+    },
+    {
+      path: '/admin/pictureBatch',
+      name: '后台批量创建图片',
+      component: AddPictureBatchPage,
+      meta: {
+        access: ACCESS_ENUM.ADMIN,
+        title: '批量创建图片',
       },
     },
     {
@@ -107,6 +151,16 @@ const router = createRouter({
       name: '空间成员管理',
       component: SpaceUserManagePage,
       props: true,
+    },
+    {
+      path: '/admin/spaceUserManage/:id',
+      name: '后台空间成员管理',
+      component: SpaceUserManagePage,
+      props: true,
+      meta: {
+        access: ACCESS_ENUM.ADMIN,
+        title: '空间成员管理',
+      },
     },
     {
       path: '/add_picture',

@@ -74,13 +74,6 @@
           <strong>{{ picture.picColor }}</strong>
         </div>
 
-        <div class="future-actions">
-          <button @click="showComingSoon('点赞')">点赞</button>
-          <button @click="showComingSoon('收藏')">收藏</button>
-          <button @click="showComingSoon('评论')">评论</button>
-          <button @click="showComingSoon('AI 解析')">AI 解析</button>
-        </div>
-
         <div class="owner-actions">
           <a-button v-if="canEditPicture" @click="doEdit">
             <template #icon><EditOutlined /></template>
@@ -102,12 +95,11 @@
       </aside>
     </section>
 
-    <section class="detail-placeholder az-glass">
-      <div>
-        <h2>评论与相关资源</h2>
-        <p>这里将接入评论区、相似资源推荐、作者更多资源和审核/互动记录。</p>
-      </div>
-      <a-button shape="round" @click="showComingSoon('评论功能')">查看规划入口</a-button>
+    <section class="detail-extension">
+      <InteractionBar />
+      <AiInsightPanel />
+      <CommentPanel />
+      <RelatedResourceSection />
     </section>
 
     <ShareModal ref="shareModalRef" title="分享资源" :link="shareLink || ''" />
@@ -129,6 +121,10 @@ import {
 } from '@ant-design/icons-vue'
 import ShareModal from '@/components/ShareModal.vue'
 import { SPACE_PERMISSION_ENUM } from '@/constants/space'
+import InteractionBar from '@/components/resource/InteractionBar.vue'
+import CommentPanel from '@/components/resource/CommentPanel.vue'
+import RelatedResourceSection from '@/components/resource/RelatedResourceSection.vue'
+import AiInsightPanel from '@/components/resource/AiInsightPanel.vue'
 
 const props = defineProps<{
   id: string | number
@@ -234,10 +230,6 @@ const doDownload = () => {
     return
   }
   downloadImage(picture.value.url)
-}
-
-const showComingSoon = (name: string) => {
-  message.info(`${name}将在后续阶段接入`)
 }
 
 // 返回
@@ -436,7 +428,6 @@ const goHome = () => {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.7);
 }
 
-.future-actions,
 .owner-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -444,44 +435,17 @@ const goHome = () => {
   margin-top: 20px;
 }
 
-.future-actions button {
-  min-height: 38px;
-  border: 1px solid var(--az-border-subtle);
-  border-radius: var(--az-radius-pill);
-  color: var(--az-text-secondary);
-  background: rgba(255, 255, 255, 0.46);
-  cursor: pointer;
-  transition: all var(--az-duration-base) var(--az-ease-soft);
-}
-
-.future-actions button:hover {
-  color: var(--az-text-primary);
-  background: rgba(255, 255, 255, 0.78);
-}
-
 .owner-actions {
   grid-template-columns: 1fr;
 }
 
-.detail-placeholder {
+.detail-extension {
   position: relative;
   z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
   gap: 16px;
   margin-top: 22px;
-  padding: 22px 24px;
-}
-
-.detail-placeholder h2 {
-  margin: 0;
-  color: var(--az-text-primary);
-}
-
-.detail-placeholder p {
-  margin: 6px 0 0;
-  color: var(--az-text-secondary);
 }
 
 @media (max-width: 1120px) {
@@ -493,17 +457,19 @@ const goHome = () => {
     position: relative;
     top: auto;
   }
+
+  .detail-extension {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 640px) {
-  .top-actions,
-  .detail-placeholder {
+  .top-actions {
     align-items: stretch;
     flex-direction: column;
   }
 
-  .action-group,
-  .future-actions {
+  .action-group {
     grid-template-columns: 1fr;
     display: grid;
   }
