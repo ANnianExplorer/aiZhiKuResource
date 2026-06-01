@@ -1,10 +1,10 @@
 package com.yzh.aizhikuresourcebackend.domain.entity;
 
 import com.baomidou.mybatisplus.annotation.*;
+import lombok.Data;
 
 import java.io.Serializable;
 import java.util.Date;
-import lombok.Data;
 
 /**
  * 用户
@@ -45,7 +45,7 @@ public class User implements Serializable {
     private String userProfile;
 
     /**
-     * 用户角色：user/admin
+     * 系统用户角色：user / admin / ban
      */
     private String userRole;
 
@@ -69,6 +69,27 @@ public class User implements Serializable {
      */
     @TableLogic
     private Integer isDelete;
+
+    /**
+     * 手机号
+     */
+    private String phone;
+
+    /**
+     * 邮箱
+     */
+    private String email;
+
+    /**
+     * 登录失败次数
+     */
+    private Integer loginFailCount;   // 连续登录失败次数
+
+    /**
+     * 锁定截止时间
+     */
+    private Date lockUntil;           // 账号锁定截止时间
+
 
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;

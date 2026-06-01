@@ -111,3 +111,32 @@ create table if not exists space_user
     INDEX idx_spaceId (spaceId),                    -- 提升按空间查询的性能
     INDEX idx_userId (userId)                       -- 提升按用户查询的性能
 ) comment '空间用户关联' collate = utf8mb4_unicode_ci;
+
+
+
+-- 新增手机号、邮箱字段
+ALTER TABLE `user` ADD COLUMN `phone` varchar(20) NULL COMMENT '手机号' AFTER `userPassword`;
+ALTER TABLE `user` ADD COLUMN `email` varchar(128) NULL COMMENT '邮箱' AFTER `phone`;
+
+-- 新增登录安全字段
+ALTER TABLE `user` ADD COLUMN `loginFailCount` int NOT NULL DEFAULT 0 COMMENT '连续登录失败次数' AFTER `email`;
+ALTER TABLE `user` ADD COLUMN `lockUntil` datetime NULL COMMENT '账号锁定截止时间（密码登录用）' AFTER `loginFailCount`;
+
+-- 唯一索引（数据库层兜底并发安全）
+ALTER TABLE `user` ADD UNIQUE KEY `uk_phone` (`phone`);
+ALTER TABLE `user` ADD UNIQUE KEY `uk_email` (`email`);
+
+CREATE TABLE `user_oauth` (
+                              `id`          bigint AUTO_INCREMENT PRIMARY KEY,
+                              `userId`      bigint NOT NULL COMMENT '用户ID',
+                              `oauthType`   varchar(20) NOT NULL COMMENT '登录类型: wechat_mp / github 等',
+                              `openId`      varchar(128) NOT NULL COMMENT '第三方开放ID',
+                              `unionId`     varchar(128) NULL COMMENT '跨应用联合ID',
+                              `accessToken` varchar(512) NULL COMMENT '第三方访问令牌',
+                              `expireTime`  datetime NULL COMMENT '令牌过期时间',
+                              `createTime`  datetime DEFAULT CURRENT_TIMESTAMP,
+                              `updateTime`  datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                              `isDelete`    tinyint DEFAULT 0 NOT NULL COMMENT '是否删除',
+                              UNIQUE KEY `uk_oauth` (`oauthType`, `openId`),
+                              INDEX `idx_userId` (`userId`)
+) COMMENT '第三方登录关联表（支持一个用户绑定多个平台）';

@@ -91,3 +91,9 @@ knife4j:
     enable: false
     username: test
     password: 123456
+
+# JWT 配置（生产环境 secret 必须从环境变量读取，不可硬编码）
+jwt:
+  secret: ${JWT_SECRET:please-set-a-real-secret-key-in-production-env}
+  access-token-expire-minutes: 15
+  refresh-token-expire-days: 7

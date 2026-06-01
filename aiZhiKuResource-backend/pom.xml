@@ -173,6 +173,53 @@
             <version>3.4.2</version>
         </dependency>
 
+        <!-- JWT (JJWT 0.12.x API，不兼容 0.11.x，注意版本) -->
+        <dependency>
+            <groupId>io.jsonwebtoken</groupId>
+            <artifactId>jjwt-api</artifactId>
+            <version>0.12.5</version>
+        </dependency>
+        <dependency>
+            <groupId>io.jsonwebtoken</groupId>
+            <artifactId>jjwt-impl</artifactId>
+            <version>0.12.5</version>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.jsonwebtoken</groupId>
+            <artifactId>jjwt-jackson</artifactId>
+            <version>0.12.5</version>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- BCrypt 密码加密（Spring Security Crypto，不引入整个 Security 框架） -->
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-crypto</artifactId>
+            <!-- 版本号跟随 spring-boot-starter-parent 管理，无需指定 -->
+        </dependency>
+
+        <!-- 邮件发送（EmailService 实现依赖） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
+        </dependency>
+
+        <!-- 阿里云短信服务 SDK（SmsService 实现依赖） -->
+        <!-- 官方文档：https://next.api.aliyun.com/api-tools/sdk/Dysmsapi -->
+        <dependency>
+            <groupId>com.aliyun</groupId>
+            <artifactId>dysmsapi20170525</artifactId>
+            <version>3.1.0</version>
+        </dependency>
+
+        <!-- XML 解析（微信公众号事件回调，解析微信返回的 XML 报文） -->
+        <dependency>
+            <groupId>org.dom4j</groupId>
+            <artifactId>dom4j</artifactId>
+            <version>2.1.4</version>
+        </dependency>
+
     </dependencies>
 
     <build>
@@ -204,6 +251,7 @@
                                 <path>
                                     <groupId>org.projectlombok</groupId>
                                     <artifactId>lombok</artifactId>
+                                    <version>1.18.22</version>
                                 </path>
                             </annotationProcessorPaths>
                         </configuration>
@@ -219,6 +267,7 @@
                                 <path>
                                     <groupId>org.projectlombok</groupId>
                                     <artifactId>lombok</artifactId>
+                                    <version>1.18.22</version>
                                 </path>
                             </annotationProcessorPaths>
                         </configuration>
