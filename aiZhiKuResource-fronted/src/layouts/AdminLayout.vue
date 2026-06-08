@@ -1,3 +1,4 @@
+
 <template>
   <div id="adminLayout">
     <aside class="admin-sider az-glass">
@@ -137,13 +138,16 @@ const handleMenuClick = (item: { path: string; label: string; disabled?: boolean
 
 const doLogout = async () => {
   const res = await userLogout()
+  // 无论后端返回成功还是失败，都清除前端登录态
+  localStorage.removeItem('accessToken')
+  document.cookie = 'refreshToken=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;'
+  loginUserStore.setLoginUser({ userName: '未登录' })
   if (res.data.code === 0) {
-    loginUserStore.setLoginUser({ userName: '未登录' })
     message.success('已退出管理员平台')
-    await router.push('/admin/login')
   } else {
     message.error('退出失败，' + res.data.message)
   }
+  await router.push('/admin/login')
 }
 
 watch(

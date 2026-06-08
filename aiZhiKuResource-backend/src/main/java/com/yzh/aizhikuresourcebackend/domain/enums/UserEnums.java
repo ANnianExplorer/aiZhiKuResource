@@ -1,7 +1,6 @@
 package com.yzh.aizhikuresourcebackend.domain.enums;
 
 import cn.hutool.core.util.ObjUtil;
-import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import lombok.Getter;
 
 /**
@@ -14,7 +13,8 @@ import lombok.Getter;
 public enum UserEnums {
 
     USER("用户", "user"),
-    ADMIN("管理员", "admin");
+    ADMIN("管理员", "admin"),
+    BAN("封禁", "ban");           // ← 新增，封禁用户无法登录
 
     private final String text;
     private final String value;

@@ -90,6 +90,11 @@ public class User implements Serializable {
      */
     private Date lockUntil;           // 账号锁定截止时间
 
+    /**
+     * Token版本号
+     */
+    private Integer tokenVersion;     // ← 【新增】Token版本号
+
 
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;

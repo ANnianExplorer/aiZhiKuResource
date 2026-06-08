@@ -5,6 +5,12 @@ declare namespace API {
     message?: string
   }
 
+  type BaseResponseCaptchaVO = {
+    code?: number
+    data?: CaptchaVO
+    message?: string
+  }
+
   type BaseResponseCreateOutPaintingTaskResponse = {
     code?: number
     data?: CreateOutPaintingTaskResponse
@@ -80,6 +86,12 @@ declare namespace API {
   type BaseResponseListSpaceUserVO = {
     code?: number
     data?: SpaceUserVO[]
+    message?: string
+  }
+
+  type BaseResponseLoginResult = {
+    code?: number
+    data?: LoginResult
     message?: string
   }
 
@@ -185,6 +197,11 @@ declare namespace API {
     message?: string
   }
 
+  type CaptchaVO = {
+    captchaKey?: string
+    base64Image?: string
+  }
+
   type CreateOutPaintingTaskResponse = {
     output?: Output
     code?: string
@@ -241,6 +258,13 @@ declare namespace API {
   type ImageSearchResult = {
     thumbUrl?: string
     fromUrl?: string
+  }
+
+  type LoginResult = {
+    accessToken?: string
+    refreshToken?: string
+    user?: UserLoginVO
+    status?: string
   }
 
   type OrderItem = {
@@ -333,8 +357,18 @@ declare namespace API {
     bestQuality?: boolean
     limitImageSize?: boolean
     addWatermark?: boolean
+    xscale?: number
+    yscale?: number
     xScale?: number
     yScale?: number
+  }
+
+  type PasswordLoginRequest = {
+    userAccount?: string
+    userPassword?: string
+    captchaKey?: string
+    captchaCode?: string
+    loginType?: string
   }
 
   type Picture = {
@@ -672,6 +706,11 @@ declare namespace API {
     createTime?: string
     updateTime?: string
     isDelete?: number
+    phone?: string
+    email?: string
+    loginFailCount?: number
+    lockUntil?: string
+    tokenVersion?: number
   }
 
   type UserAddRequest = {
@@ -680,11 +719,6 @@ declare namespace API {
     userAvatar?: string
     userProfile?: string
     userRole?: string
-  }
-
-  type UserLoginRequest = {
-    userAccount?: string
-    userPassword?: string
   }
 
   type UserLoginVO = {
@@ -729,9 +763,11 @@ declare namespace API {
   }
 
   type UserRegisterRequest = {
-    userAccount?: string
-    userPassword?: string
-    checkPassword?: string
+    userAccount: string
+    userPassword: string
+    checkPassword: string
+    captchaKey: string
+    captchaCode: string
   }
 
   type UserUpdateRequest = {

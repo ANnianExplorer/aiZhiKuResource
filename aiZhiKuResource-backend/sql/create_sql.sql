@@ -121,10 +121,15 @@ ALTER TABLE `user` ADD COLUMN `email` varchar(128) NULL COMMENT '邮箱' AFTER `
 -- 新增登录安全字段
 ALTER TABLE `user` ADD COLUMN `loginFailCount` int NOT NULL DEFAULT 0 COMMENT '连续登录失败次数' AFTER `email`;
 ALTER TABLE `user` ADD COLUMN `lockUntil` datetime NULL COMMENT '账号锁定截止时间（密码登录用）' AFTER `loginFailCount`;
+-- user 表新增 tokenVersion 字段（在 lockUntil 之后）
+ALTER TABLE `user` ADD COLUMN `tokenVersion` int NOT NULL DEFAULT 0
+    COMMENT 'Token版本号，修改密码/登出所有设备时自增' AFTER `lockUntil`;
 
 -- 唯一索引（数据库层兜底并发安全）
 ALTER TABLE `user` ADD UNIQUE KEY `uk_phone` (`phone`);
 ALTER TABLE `user` ADD UNIQUE KEY `uk_email` (`email`);
+
+
 
 CREATE TABLE `user_oauth` (
                               `id`          bigint AUTO_INCREMENT PRIMARY KEY,

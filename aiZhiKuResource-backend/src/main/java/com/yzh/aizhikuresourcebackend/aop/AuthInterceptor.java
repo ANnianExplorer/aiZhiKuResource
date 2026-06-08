@@ -1,24 +1,25 @@
 package com.yzh.aizhikuresourcebackend.aop;
 
 import com.yzh.aizhikuresourcebackend.annotation.AuthCheck;
-import com.yzh.aizhikuresourcebackend.domain.entity.User;
+import com.yzh.aizhikuresourcebackend.config.auth.UserContext;
+import com.yzh.aizhikuresourcebackend.config.auth.UserContextDTO;
 import com.yzh.aizhikuresourcebackend.domain.enums.UserEnums;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.service.UserService;
 import jakarta.annotation.Resource;
-import jakarta.servlet.http.HttpServletRequest;
-import org.apache.tomcat.util.http.fileupload.RequestContext;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
 import org.springframework.stereotype.Component;
-import org.springframework.web.context.request.RequestAttributes;
-import org.springframework.web.context.request.RequestContextHolder;
-import org.springframework.web.context.request.ServletRequestAttributes;
 
 /**
  * 权限切面
+ *
+ * @since 2026/6/7
+ * 原 `AuthInterceptor.doInterceptor()` 调用 `userService.getCurrentUser(request)`，
+ * 该方法从 `request.getSession().getAttribute(USER_LOGIN_STATE)` 读取用户。
+ * 改为 JWT 后 Session 为空，所有带 `@AuthCheck` 的接口会直接报 `NOT_LOGIN_ERROR`，整个权限体系失效。
  *
  * @author yzh
  * @since 2026/4/12
@@ -47,9 +48,17 @@ public class AuthInterceptor {
         // 拿到注解中的角色信息
         String mustRole = authCheck.mustRole();
         // 1. 获取当前登录用户
-        RequestAttributes requestAttributes = RequestContextHolder.currentRequestAttributes();
-        HttpServletRequest request = ((ServletRequestAttributes) requestAttributes).getRequest();
-        User currentUser = userService.getCurrentUser(request);// 已经判断了用户是否登录
+//        RequestAttributes requestAttributes = RequestContextHolder.currentRequestAttributes();
+//        HttpServletRequest request = ((ServletRequestAttributes) requestAttributes).getRequest();
+//        User currentUser = userService.getCurrentUser(request);// 已经判断了用户是否登录
+
+        // === 适应 jwt 登录方案，改为从统一的 UserContext 中获取当前用户  ===
+        // 从 UserContext 获取角色（JwtInterceptor 已验证登录态并设置好）
+        UserContextDTO currentUser = UserContext.getOrNull();
+        if (currentUser == null) {
+            // JwtInterceptor 没有放行此请求（公开接口未走拦截器），则说明未登录
+            throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR);
+        }
 
         UserEnums mustRoleEnum = UserEnums.getByValue(mustRole);
         // 2. 权限校验

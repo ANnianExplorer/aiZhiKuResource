@@ -6,6 +6,8 @@ import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.yzh.aizhikuresourcebackend.config.auth.UserContext;
+import com.yzh.aizhikuresourcebackend.config.auth.UserContextDTO;
 import com.yzh.aizhikuresourcebackend.constant.UserConstant;
 import com.yzh.aizhikuresourcebackend.domain.dto.user.UserQueryRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.user.UserRegisterRequest;
@@ -22,6 +24,7 @@ import com.yzh.aizhikuresourcebackend.mapper.UserMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
+import org.springframework.security.crypto.bcrypt.BCrypt;
 import org.springframework.stereotype.Service;
 import org.springframework.util.DigestUtils;
 
@@ -64,7 +67,9 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         // 3. 密码处理
         // 可以加盐，也可以使用更安全的加密算法，这里为了简单起见，直接使用MD5加密
         // 抽象出来，因为其他的模块可能会用到，比如登录，修改密码，更新用户信息等等
-        String encryptPassword = getEncryptPassword(userRegisterRequest.getUserPassword());
+        //    旧代码：String encryptPassword = getEncryptPassword(userRegisterRequest.getUserPassword());
+        //    新代码：
+        String encryptPassword = BCrypt.hashpw(userRegisterRequest.getUserPassword(), BCrypt.gensalt());
 
         // 4. 插入数据库
         User newUser = new User();
@@ -94,6 +99,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
      * @return 登录用户
      */
     @Override
+    @Deprecated // 该方法已废弃，统一登录入口请使用 LoginService.login(String loginType, LoginRequest request)
     public UserLoginVO userLogin(String userAccount, String userPassword, HttpServletRequest request) {
         // 1. 校验参数
         ThrowUtils.throwIf(StrUtil.hasBlank(userAccount, userPassword), ErrorCode.PARAMS_ERROR, "账号或密码不能为空");
@@ -122,12 +128,25 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
      */
     @Override
     public User getCurrentUser(HttpServletRequest request) {
+
+        // ---------------------
+        User currentUser;
+        // 适应 jwt 登录方案，改为从统一的 UserContext 中获取当前用户
+        UserContextDTO ctx = UserContext.getOrNull();
+        if (ctx != null) {
+            currentUser = this.getById(ctx.getUserId());
+            ThrowUtils.throwIf(ObjUtil.isNull(currentUser), ErrorCode.OPERATION_ERROR, "该用户不存在！");
+            return currentUser;
+        }
+        // ---------------------
+        // session 方案兜底
+
         // 1. 先判断是否登录，也就是说session中是否有用户信息
         Object userObj = request.getSession().getAttribute(UserConstant.USER_LOGIN_STATE);
         User user = (User) userObj;
         ThrowUtils.throwIf(ObjUtil.isNull(user) || user.getId() == null, ErrorCode.NOT_LOGIN_ERROR, "用户未登录，请登录后重试");
         // 2. 获取用户信息
-        User currentUser = this.getById(user.getId());
+        currentUser = this.getById(user.getId());
         ThrowUtils.throwIf(ObjUtil.isNull(currentUser), ErrorCode.OPERATION_ERROR, "该用户不存在！");
 
         return currentUser;
@@ -139,6 +158,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
      * @return 退出登录结果
      */
     @Override
+    @Deprecated // 该方法已废弃，统一登出入口请使用 LoginService.logout(Long userId)
     public Boolean userLogout(HttpServletRequest request) {
         // 1. 判断是否登录
         Object userObj = request.getSession().getAttribute(UserConstant.USER_LOGIN_STATE);
@@ -211,6 +231,20 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         // 可以加盐，也可以使用更安全的加密算法，这里为了简单起见，直接使用MD5加密
         String slat = "yzh"; // 盐值，应该放在配置文件中，不能硬编码在代码中
         return DigestUtils.md5DigestAsHex((slat + password).getBytes());
+    }
+
+    /**
+     * tokenVersion 原子自增（改密码 / 退出所有设备 / 封禁时调用）
+     *
+     * 使用 Mapper 原子 UPDATE 而非 getById + set + updateById，
+     * 避免并发场景下的竞态条件（两线程同时读到旧版本号各自 +1 只生效一次）。
+     */
+    @Override
+    public void incrementTokenVersion(Long userId) {
+        int rows = baseMapper.incrementTokenVersion(userId);
+        if (rows == 0) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "用户不存在，tokenVersion 更新失败");
+        }
     }
 
     /**

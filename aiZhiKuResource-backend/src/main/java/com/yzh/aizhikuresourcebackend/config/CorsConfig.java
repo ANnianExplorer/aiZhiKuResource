@@ -4,6 +4,12 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
+/**
+ * 跨域配置
+ *
+ * @author yzh
+ * @since 2026/4/12
+ */
 @Configuration
 public class CorsConfig implements WebMvcConfigurer {
 

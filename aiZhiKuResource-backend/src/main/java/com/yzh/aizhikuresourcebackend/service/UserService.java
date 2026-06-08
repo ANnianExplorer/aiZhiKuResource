@@ -32,6 +32,7 @@ public interface UserService extends IService<User> {
      * @param userPassword 用户密码
      * @return 登录用户
      */
+    @Deprecated
     UserLoginVO userLogin(String userAccount, String userPassword, HttpServletRequest  request);
 
     /**
@@ -48,6 +49,7 @@ public interface UserService extends IService<User> {
      * @param request 请求
      * @return 是否注销成功
      */
+    @Deprecated
     Boolean userLogout(HttpServletRequest request);
 
 
@@ -84,6 +86,13 @@ public interface UserService extends IService<User> {
      * 获取加密后的密码
      */
     String getEncryptPassword(String password);
+
+
+    /**
+     * tokenVersion 自增
+     * @param userId 用户id
+     */
+    void incrementTokenVersion(Long userId);
 
     QueryWrapper<User> getQueryWrapper(UserQueryRequest userQueryRequest);
 }

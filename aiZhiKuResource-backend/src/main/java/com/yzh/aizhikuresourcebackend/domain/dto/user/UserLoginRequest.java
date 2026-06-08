@@ -11,6 +11,7 @@ import java.io.Serializable;
  * @since 2026/4/12
  **/
 @Data
+@Deprecated(since = "2026/6/8", forRemoval = true) // 废弃，请使用 LoginRequest 及其子类
 public class UserLoginRequest implements Serializable {
 
     private static final long serialVersionUID = 1L;

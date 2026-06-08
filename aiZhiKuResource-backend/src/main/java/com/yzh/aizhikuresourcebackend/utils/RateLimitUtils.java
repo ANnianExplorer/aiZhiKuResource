@@ -43,7 +43,7 @@ public class RateLimitUtils {
      * @param window 时间窗口（秒）
      * @return true = 允许，false = 超限
      */
-    public boolean isAllowed(String key, int limit, int window) {
+    public boolean checkAllowed(String key, int limit, int window) {
         Long result = stringRedisTemplate.execute(
                 new DefaultRedisScript<>(RATE_LIMIT_SCRIPT, Long.class),
                 Collections.singletonList(key),
@@ -66,11 +66,11 @@ public class RateLimitUtils {
         String ipKey = "rate:" + scene + ":ip:" + ip;
         String accountKey = "rate:" + scene + ":account:" + account;
 
-        if (!isAllowed(ipKey, ipLimit, window)) {
+        if (checkAllowed(ipKey, ipLimit, window)) {
             throw new BusinessException(ErrorCode.OPERATION_ERROR,
                     "操作过于频繁，请稍后再试（IP 限制）");
         }
-        if (!isAllowed(accountKey, accountLimit, window)) {
+        if (checkAllowed(accountKey, accountLimit, window)) {
             throw new BusinessException(ErrorCode.OPERATION_ERROR,
                     "操作过于频繁，请稍后再试");
         }

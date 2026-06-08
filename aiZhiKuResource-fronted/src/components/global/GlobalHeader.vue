@@ -204,15 +204,16 @@ const handleNavClick = (item: (typeof navItems)[number]) => {
 const doLogout = async () => {
   const res = await userLogout()
   console.log(res)
+  // 无论后端返回成功还是失败，都清除前端登录态（后端 RT 已被吊销，本地残留无意义）
+  localStorage.removeItem('accessToken')
+  document.cookie = 'refreshToken=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;'
+  loginUserStore.setLoginUser({ userName: '未登录' })
   if (res.data.code === 0) {
-    loginUserStore.setLoginUser({
-      userName: '未登录',
-    })
     message.success('退出登录成功')
-    await router.push('/user/login')
   } else {
     message.error('退出登录失败，' + res.data.message)
   }
+  await router.push('/')
 }
 
 // 修改用户信息弹窗相关逻辑

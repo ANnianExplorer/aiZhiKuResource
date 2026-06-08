@@ -180,6 +180,9 @@ const router = createRouter({
       name: '图片详情',
       component: PictureDetailPage,
       props: true,
+      meta: {
+        access: ACCESS_ENUM.USER,
+      },
     },
     {
       path: '/search_picture',
