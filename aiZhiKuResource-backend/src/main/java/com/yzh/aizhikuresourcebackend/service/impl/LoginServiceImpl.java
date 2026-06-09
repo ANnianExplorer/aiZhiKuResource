@@ -3,6 +3,7 @@ package com.yzh.aizhikuresourcebackend.service.impl;
 import com.yzh.aizhikuresourcebackend.constant.UserConstant;
 import com.yzh.aizhikuresourcebackend.domain.dto.login.LoginRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
+import com.yzh.aizhikuresourcebackend.domain.enums.UserEnums;
 import com.yzh.aizhikuresourcebackend.domain.vo.login.LoginResult;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
@@ -130,7 +131,7 @@ public class LoginServiceImpl implements LoginService {
         if (user == null || user.getIsDelete() == 1) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "用户不存在");
         }
-        if ("ban".equals(user.getUserRole())) {
+        if (UserEnums.BAN.getValue().equals(user.getUserRole())) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "账号已封禁");
         }
 

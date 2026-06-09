@@ -72,12 +72,6 @@ myAxios.interceptors.response.use(
       return Promise.reject(new Error('会话已过期，请重新登录'))
     }
 
-    // 获取当前用户接口（路由守卫初始化阶段调用）：
-    // 直接透传 40100 响应，由 fetchLoginUser 自行处理（不更新 store），守卫判断权限后决定是否跳转
-    if (originalConfig.url?.includes('user/get/currentUser')) {
-      return response
-    }
-
     // ── 防御检查：localStorage 中没有 AT ─────────────────────────────────────
     // 若用户主动退出（或从未登录），localStorage 中不存在 AT。
     // 此时收到任何 40100 均属于"未登录访问受保护接口"，不应触发刷新/跳转逻辑，
@@ -152,8 +146,9 @@ myAxios.interceptors.response.use(
  */
 function handleLogout(currentPath: string) {
   localStorage.removeItem('accessToken')
-  // 清除 HttpOnly Cookie（RefreshToken），防止刷新接口被调用
-  document.cookie = 'refreshToken=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;'
+  localStorage.removeItem('needResetPassword')
+  // HttpOnly Cookie 无法通过 JS 直接清除，安全依赖后端 Redis jti 删除（logout 接口中已处理）
+  // RT Cookie 会在 7 天后自然过期，或用户下次登录时被覆盖
   const store = useLoginUserStore()
   // 重置为未登录态（与 store 初始值 { userName: '未登录' } 保持一致）
   store.setLoginUser({ userName: '未登录' })

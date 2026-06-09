@@ -129,6 +129,11 @@ ALTER TABLE `user` ADD COLUMN `tokenVersion` int NOT NULL DEFAULT 0
 ALTER TABLE `user` ADD UNIQUE KEY `uk_phone` (`phone`);
 ALTER TABLE `user` ADD UNIQUE KEY `uk_email` (`email`);
 
+-- 给 user 表新增 needResetPassword 字段
+ALTER TABLE user
+    ADD COLUMN needResetPassword INT DEFAULT 0
+        COMMENT '是否需要重置密码：0=不需要（已主动设置密码），1=需要（使用默认密码注册）' AFTER `tokenVersion`;
+
 
 
 CREATE TABLE `user_oauth` (

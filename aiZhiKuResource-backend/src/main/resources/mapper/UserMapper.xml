@@ -17,6 +17,7 @@
             <result property="loginFailCount" column="loginFailCount" jdbcType="INTEGER"/>
             <result property="lockUntil" column="lockUntil" jdbcType="TIMESTAMP"/>
             <result property="tokenVersion" column="tokenVersion" jdbcType="INTEGER"/>
+            <result property="needResetPassword" column="needResetPassword" jdbcType="INTEGER"/>
             <result property="editTime" column="editTime" jdbcType="TIMESTAMP"/>
             <result property="createTime" column="createTime" jdbcType="TIMESTAMP"/>
             <result property="updateTime" column="updateTime" jdbcType="TIMESTAMP"/>
@@ -28,7 +29,7 @@
         phone,email,
         userName,userAvatar,userProfile,
         userRole,loginFailCount,lockUntil,
-        tokenVersion,editTime,createTime,
+        tokenVersion,needResetPassword,editTime,createTime,
         updateTime,isDelete
     </sql>
 </mapper>

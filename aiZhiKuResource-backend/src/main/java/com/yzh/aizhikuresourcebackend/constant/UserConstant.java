@@ -23,4 +23,13 @@ public interface UserConstant {
     String ADMIN_ROLE = "admin";
     
     // endregion
+
+    /**
+     * 手机号/邮箱自动注册时的默认密码
+     *
+     * 说明：此为初始密码，用户首次登录后会通过 needResetPassword=1 标记引导修改。
+     * 若有更高安全要求（如生产环境禁止明文常量），可改为从 application.yml 读取并注入环境变量：
+     *   @Value("${app.default-password}") private String defaultPassword;
+     */
+    String DEFAULT_REGISTER_PASSWORD = "aiZhiKu@2026";
 }

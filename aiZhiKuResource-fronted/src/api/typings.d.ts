@@ -222,6 +222,13 @@ declare namespace API {
     filePath: string
   }
 
+  type EmailLoginRequest = {
+    deviceId?: string
+    email?: string
+    verifyCode?: string
+    loginType?: string
+  }
+
   type GetOutPaintingTaskResponse = {
     requestId?: string
     output?: Output
@@ -357,17 +364,25 @@ declare namespace API {
     bestQuality?: boolean
     limitImageSize?: boolean
     addWatermark?: boolean
-    xscale?: number
     yscale?: number
+    xscale?: number
     xScale?: number
     yScale?: number
   }
 
   type PasswordLoginRequest = {
+    deviceId?: string
     userAccount?: string
     userPassword?: string
     captchaKey?: string
     captchaCode?: string
+    loginType?: string
+  }
+
+  type PhoneLoginRequest = {
+    deviceId?: string
+    phone?: string
+    verifyCode?: string
     loginType?: string
   }
 
@@ -505,6 +520,11 @@ declare namespace API {
 
   type SearchPictureByPictureRequest = {
     pictureId?: number
+  }
+
+  type sendVerifyCodeParams = {
+    type: string
+    target: string
   }
 
   type So360ImageSearchResult = {
@@ -731,6 +751,11 @@ declare namespace API {
     editTime?: string
     createTime?: string
     updateTime?: string
+    needResetPassword?: number
+  }
+
+  type userLogoutParams = {
+    deviceId?: string
   }
 
   type UserOnlyUpdateRequest = {

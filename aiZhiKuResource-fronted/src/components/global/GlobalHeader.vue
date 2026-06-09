@@ -33,12 +33,29 @@
         </a-button>
 
         <a-dropdown v-if="loginUserStore.loginUser.id" trigger="click">
-          <button class="user-chip">
+          <a-tooltip
+            v-if="needResetPassword"
+            title="⚠️ 请尽快修改默认密码！"
+            placement="bottom"
+            color="#ff4d4f"
+          >
+            <button class="user-chip password-reset-btn">
+              <a-avatar :src="loginUserStore.loginUser.userAvatar" />
+              <span>{{ loginUserStore.loginUser.userName ?? '未登录' }}</span>
+              <ExclamationCircleFilled class="password-reset-icon" />
+            </button>
+          </a-tooltip>
+          <button v-else class="user-chip">
             <a-avatar :src="loginUserStore.loginUser.userAvatar" />
             <span>{{ loginUserStore.loginUser.userName ?? '未登录' }}</span>
           </button>
           <template #overlay>
             <a-menu>
+              <!-- 重置密码提示横幅 -->
+              <a-menu-item v-if="needResetPassword" disabled class="password-reset-banner">
+                <WarningOutlined style="color: #faad14" />
+                <span>请尽快修改密码以保障账号安全</span>
+              </a-menu-item>
               <a-menu-item @click="showUpdateModal">
                 <EditOutlined />
                 修改信息
@@ -70,13 +87,20 @@
       ok-text="确认"
       cancel-text="取消"
     >
-      <div v-if="loginUserStore.loginUser.createTime" style="margin-bottom: 16px; text-align: center; color: gray;">
-        <span style="font-size: 16px;">
+      <div
+        v-if="loginUserStore.loginUser.createTime"
+        style="margin-bottom: 16px; text-align: center; color: gray"
+      >
+        <span style="font-size: 16px">
           加入于 {{ new Date(loginUserStore.loginUser.createTime).toLocaleDateString() }}，
-          您已陪伴我们走过 <span style="color: orangered; font-weight: bold; font-size: 18px;">{{ joinDays }}</span> 天 🎉
+          您已陪伴我们走过
+          <span style="color: orangered; font-weight: bold; font-size: 18px">{{ joinDays }}</span>
+          天 🎉
         </span>
-        <br/>
-        <small v-if="loginUserStore.loginUser.updateTime">上次更新时间：{{ new Date(loginUserStore.loginUser.updateTime).toLocaleString() }}</small>
+        <br />
+        <small v-if="loginUserStore.loginUser.updateTime"
+          >上次更新时间：{{ new Date(loginUserStore.loginUser.updateTime).toLocaleString() }}</small
+        >
       </div>
 
       <a-form :model="updateUserForm" :label-col="{ span: 4 }" :wrapper-col="{ span: 20 }">
@@ -84,24 +108,55 @@
           <a-input v-model:value="updateUserForm.userName" placeholder="请输入用户名" />
         </a-form-item>
         <a-form-item label="头像">
-          <a-avatar :src="updateUserForm.userAvatar" :size="64" style="margin-bottom: 8px; display: block;" />
+          <a-avatar
+            :src="updateUserForm.userAvatar"
+            :size="64"
+            style="margin-bottom: 8px; display: block"
+          />
           <!-- TODO: 暂时不更新头像，等文件上传功能完成后在此增加文件上传组件 -->
-          <a-input v-model:value="updateUserForm.userAvatar" disabled placeholder="暂时不支持更新头像" />
+          <a-input
+            v-model:value="updateUserForm.userAvatar"
+            disabled
+            placeholder="暂时不支持更新头像"
+          />
         </a-form-item>
         <a-form-item label="简介">
           <a-textarea v-model:value="updateUserForm.userProfile" placeholder="请输入简介" />
         </a-form-item>
 
-        <a-divider style="margin: 12px 0;">修改密码（不修改请留空）</a-divider>
+        <a-divider style="margin: 12px 0">
+          <span v-if="needResetPassword" style="color: #ff4d4f; font-weight: bold"
+            >⚠️ 请修改默认密码</span
+          >
+          <span v-else>修改密码（不修改请留空）</span>
+        </a-divider>
+
+        <a-alert v-if="needResetPassword" type="warning" show-icon style="margin-bottom: 16px">
+          <template #message>
+            <span>检测到您正在使用默认密码登录，为保障账号安全，请立即修改密码！</span>
+          </template>
+          <template #description>
+            <span style="color: #666">旧密码已自动填充为默认密码</span>
+          </template>
+        </a-alert>
 
         <a-form-item label="旧密码" :required="isPasswordEditing">
-          <a-input-password v-model:value="updateUserForm.oldPassword" placeholder="请输入旧密码" />
+          <a-input-password
+            v-model:value="updateUserForm.oldPassword"
+            :placeholder="needResetPassword ? '已自动填充默认密码' : '请输入旧密码'"
+          />
         </a-form-item>
         <a-form-item label="新密码" :required="isPasswordEditing">
-          <a-input-password v-model:value="updateUserForm.newPassword" placeholder="如果修改密码，请输入新密码" />
+          <a-input-password
+            v-model:value="updateUserForm.newPassword"
+            placeholder="请输入新密码（建议8位以上，包含字母和数字）"
+          />
         </a-form-item>
         <a-form-item label="确认密码" :required="isPasswordEditing">
-          <a-input-password v-model:value="updateUserForm.checkPassword" placeholder="如果修改密码，请输入确认密码" />
+          <a-input-password
+            v-model:value="updateUserForm.checkPassword"
+            placeholder="请再次输入新密码"
+          />
         </a-form-item>
       </a-form>
     </a-modal>
@@ -115,10 +170,12 @@ import {
   CloudUploadOutlined,
   ControlOutlined,
   EditOutlined,
+  ExclamationCircleFilled,
   HomeOutlined,
   LogoutOutlined,
   RobotOutlined,
   UserOutlined,
+  WarningOutlined,
 } from '@ant-design/icons-vue'
 import { message } from 'ant-design-vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -128,6 +185,14 @@ import { userLogout, updateByUser } from '@/api/userController'
 const router = useRouter()
 const route = useRoute()
 const loginUserStore = useLoginUserStore()
+
+// 检查是否需要重置密码
+const needResetPassword = computed(() => {
+  return (
+    localStorage.getItem('needResetPassword') === '1' ||
+    loginUserStore.loginUser.needResetPassword === 1
+  )
+})
 
 const navItems = [
   {
@@ -206,6 +271,7 @@ const doLogout = async () => {
   console.log(res)
   // 无论后端返回成功还是失败，都清除前端登录态（后端 RT 已被吊销，本地残留无意义）
   localStorage.removeItem('accessToken')
+  localStorage.removeItem('needResetPassword')
   document.cookie = 'refreshToken=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;'
   loginUserStore.setLoginUser({ userName: '未登录' })
   if (res.data.code === 0) {
@@ -220,9 +286,17 @@ const doLogout = async () => {
 const isUpdateModalVisible = ref(false)
 const updateUserForm = ref<any>({})
 
+const DEFAULT_PASSWORD = 'aiZhiKu@2026'
+
 const showUpdateModal = () => {
   // 回显当前登录用户信息
   updateUserForm.value = { ...loginUserStore.loginUser }
+
+  // 如果需要重置密码，自动填充默认密码到旧密码字段
+  if (needResetPassword.value) {
+    updateUserForm.value.oldPassword = DEFAULT_PASSWORD
+  }
+
   isUpdateModalVisible.value = true
 }
 
@@ -231,28 +305,33 @@ const handleUpdateModalCancel = () => {
 }
 
 const joinDays = computed(() => {
-  const createTime = loginUserStore.loginUser.createTime;
-  if (!createTime) return 0;
-  const start = new Date(createTime).getTime();
-  const now = new Date().getTime();
-  return Math.floor((now - start) / (1000 * 60 * 60 * 24));
-});
+  const createTime = loginUserStore.loginUser.createTime
+  if (!createTime) return 0
+  const start = new Date(createTime).getTime()
+  const now = new Date().getTime()
+  return Math.floor((now - start) / (1000 * 60 * 60 * 24))
+})
 
 const isPasswordEditing = computed(() => {
-  return !!(updateUserForm.value.oldPassword || updateUserForm.value.newPassword || updateUserForm.value.checkPassword);
-});
+  return !!(
+    updateUserForm.value.oldPassword ||
+    updateUserForm.value.newPassword ||
+    updateUserForm.value.checkPassword
+  )
+})
 
 const handleUpdateUserInfo = async () => {
-  const { id, userName, userAvatar, userProfile, oldPassword, newPassword, checkPassword } = updateUserForm.value;
+  const { id, userName, userAvatar, userProfile, oldPassword, newPassword, checkPassword } =
+    updateUserForm.value
 
   if (isPasswordEditing.value) {
     if (!oldPassword || !newPassword || !checkPassword) {
-      message.error('修改密码时，旧密码、新密码和确认密码均不能为空');
-      return;
+      message.error('修改密码时，旧密码、新密码和确认密码均不能为空')
+      return
     }
     if (newPassword !== checkPassword) {
-      message.error('两次输入的新密码不一致');
-      return;
+      message.error('两次输入的新密码不一致')
+      return
     }
   }
 
@@ -263,7 +342,7 @@ const handleUpdateUserInfo = async () => {
       userAvatar,
       userProfile,
     },
-  };
+  }
 
   if (isPasswordEditing.value) {
     updateBody.editRequest = {
@@ -271,7 +350,7 @@ const handleUpdateUserInfo = async () => {
       oldPassword,
       newPassword,
       checkPassword,
-    };
+    }
   }
 
   const res = await updateByUser(updateBody)
@@ -281,12 +360,14 @@ const handleUpdateUserInfo = async () => {
 
     // 如果修改了密码，则退出登录并重定向到登录页
     if (isPasswordEditing.value) {
-      await userLogout();
+      // 清除重置密码提示
+      localStorage.removeItem('needResetPassword')
+      await userLogout()
       loginUserStore.setLoginUser({
         userName: '未登录',
-      });
-      message.info('密码已修改，请重新登录');
-      await router.push('/user/login');
+      })
+      message.info('密码已修改，请重新登录')
+      await router.push('/user/login')
     } else {
       // 刷新全局状态中的当前登录用户信息
       loginUserStore.fetchLoginUser()
@@ -295,7 +376,6 @@ const handleUpdateUserInfo = async () => {
     message.error('修改失败，' + res.data.message)
   }
 }
-
 </script>
 
 <style scoped>
@@ -421,6 +501,70 @@ const handleUpdateUserInfo = async () => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 重置密码提示 - 发光按钮 */
+.password-reset-btn {
+  border: 2px solid #ff4d4f !important;
+  animation: glow-border 2s ease-in-out infinite;
+  position: relative;
+}
+
+.password-reset-btn:hover {
+  border-color: #ff7875 !important;
+}
+
+@keyframes glow-border {
+  0%,
+  100% {
+    box-shadow:
+      0 0 5px rgba(255, 77, 79, 0.3),
+      0 0 10px rgba(255, 77, 79, 0.1);
+  }
+  50% {
+    box-shadow:
+      0 0 10px rgba(255, 77, 79, 0.6),
+      0 0 20px rgba(255, 77, 79, 0.3),
+      0 0 30px rgba(255, 77, 79, 0.1);
+  }
+}
+
+/* 重置密码感叹号图标 */
+.password-reset-icon {
+  color: #ff4d4f;
+  font-size: 16px;
+  animation: icon-pulse 1.5s ease-in-out infinite;
+  filter: drop-shadow(0 0 4px rgba(255, 77, 79, 0.6));
+}
+
+@keyframes icon-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.2);
+    opacity: 0.8;
+  }
+}
+
+/* 重置密码提示横幅 */
+.password-reset-banner {
+  background: linear-gradient(135deg, #fff1f0, #fffbe6) !important;
+  cursor: default !important;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 2px solid #ff4d4f;
+  border-left: 3px solid #ff4d4f;
+}
+
+.password-reset-banner span {
+  color: #cf1322;
+  font-size: 13px;
+  font-weight: 500;
 }
 
 @media (max-width: 1120px) {

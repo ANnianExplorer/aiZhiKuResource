@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.yzh.aizhikuresourcebackend.domain.dto.login.LoginRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.login.PasswordLoginRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
+import com.yzh.aizhikuresourcebackend.domain.enums.UserEnums;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.service.CaptchaService;
@@ -138,7 +139,7 @@ public class PasswordLoginStrategy implements LoginStrategy {
      * @param user  用户
      */
     private void checkBanStatus(User user) {
-        if ("ban".equals(user.getUserRole())) {
+        if (UserEnums.BAN.getValue().equals(user.getUserRole())) {
             throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "账号已被封禁，请联系管理员");
         }
     }

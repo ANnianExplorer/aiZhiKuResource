@@ -66,13 +66,13 @@ public class RateLimitUtils {
         String ipKey = "rate:" + scene + ":ip:" + ip;
         String accountKey = "rate:" + scene + ":account:" + account;
 
-        if (checkAllowed(ipKey, ipLimit, window)) {
+        if (!checkAllowed(ipKey, ipLimit, window)) {
             throw new BusinessException(ErrorCode.OPERATION_ERROR,
-                    "操作过于频繁，请稍后再试（IP 限制）");
+                    "考虑到（ip）操作过于频繁，请等待 1小时 再试");
         }
-        if (checkAllowed(accountKey, accountLimit, window)) {
+        if (!checkAllowed(accountKey, accountLimit, window)) {
             throw new BusinessException(ErrorCode.OPERATION_ERROR,
-                    "操作过于频繁，请稍后再试");
+                    "账号操作过于频繁，请等待 1小时 再试");
         }
     }
 

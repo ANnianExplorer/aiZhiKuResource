@@ -57,5 +57,10 @@ public class UserLoginVO {
      */
     private Date updateTime;
 
+    /**
+     * 是否需要重置密码：0=不需要，1=需要（手机号/邮箱首次自动注册时设为1）
+     */
+    private Integer needResetPassword;
+
     private static final long serialVersionUID = 1L;
 }

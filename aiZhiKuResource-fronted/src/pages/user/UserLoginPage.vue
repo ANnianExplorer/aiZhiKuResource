@@ -184,11 +184,20 @@ const emailCountdown = ref(0)  // 邮箱验证码发送倒计时（秒）
  * 所有登录方式成功后调用：
  * 1. accessToken 存入 localStorage，request.ts 请求拦截器会自动注入 Authorization 头
  * 2. 用户信息存入 Pinia store，页面头部立即显示用户名
- * 3. 跳转回 access/index.ts 路由守卫保存的 redirect 地址（无则去首页）
+ * 3. 检查是否需要重置密码（手机号/邮箱首次自动注册的用户）
+ * 4. 跳转回 access/index.ts 路由守卫保存的 redirect 地址（无则去首页）
  */
 const handleLoginSuccess = (accessToken: string, user: any) => {
   localStorage.setItem('accessToken', accessToken)
   loginUserStore.setLoginUser(user)
+
+  // 检查是否需要重置密码
+  if (user.needResetPassword === 1) {
+    message.warning('您的账号使用默认密码登录，请尽快修改密码以保障账号安全')
+    // 标记需要显示重置密码提示（存储到 localStorage，供导航栏读取）
+    localStorage.setItem('needResetPassword', '1')
+  }
+
   message.success('登录成功')
   const redirect = route.query.redirect as string
   router.push(redirect || '/')

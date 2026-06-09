@@ -2,6 +2,7 @@ package com.yzh.aizhikuresourcebackend.config.auth;
 
 import com.yzh.aizhikuresourcebackend.constant.UserConstant;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
+import com.yzh.aizhikuresourcebackend.domain.enums.UserEnums;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.StpKit;
@@ -88,7 +89,7 @@ public class JwtInterceptor implements HandlerInterceptor {
         // isLogin(userId) 返回 false 时：session 已过期或从未创建
         if (!StpKit.SPACE.isLogin(userId)) {
             User user = userService.getById(userId); // Caffeine 缓存命中，几乎无 IO
-            if (user != null && !"ban".equals(user.getUserRole())) {
+            if (user != null && !UserEnums.BAN.getValue().equals(user.getUserRole())) {
                 StpKit.SPACE.login(userId);
                 StpKit.SPACE.getSession().set(UserConstant.USER_LOGIN_STATE, user);
                 log.debug("SPACE Session 自动恢复: userId={}", userId);

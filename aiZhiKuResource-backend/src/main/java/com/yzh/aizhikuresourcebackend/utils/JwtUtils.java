@@ -48,10 +48,10 @@ public class JwtUtils {
     @Value("${jwt.secret}")
     private String secret;
 
-    @Value("${jwt.access-token-expire-minutes:15}")
+    @Value("${jwt.access-token-expire-minutes}")
     private long accessTokenExpireMinutes;
 
-    @Value("${jwt.refresh-token-expire-days:7}")
+    @Value("${jwt.refresh-token-expire-days}")
     private long refreshTokenExpireDays;
 
     @Resource

@@ -27,11 +27,22 @@ public class CookieUtils {
      * @param response HttpServletResponse
      * @param refreshToken RefreshToken
      * @param expireDays 过期时间（天）
+     * @param isSecure 是否仅在 HTTPS 连接中发送（生产环境为 true，开发环境为 false）
      */
-    public static void setRefreshTokenCookie(HttpServletResponse response, String refreshToken, long expireDays) {
+    public static void setRefreshTokenCookie(HttpServletResponse response, String refreshToken, long expireDays, boolean isSecure) {
         Cookie cookie = new Cookie(REFRESH_TOKEN_COOKIE, refreshToken);
         cookie.setHttpOnly(true); // 禁止 JS 访问，防止 XSS 攻击
-        cookie.setSecure(true); // 仅在 HTTPS 连接中发送，防止中间人攻击
+//        cookie.setSecure(true); // 仅在 HTTPS 连接中发送，防止中间人攻击
+        /**
+         *   - Secure=true 意味着 Cookie 只会在 HTTPS 连接中发送
+         *   - 你在开发环境使用的是 HTTP（localhost:9527）
+         *   - 所以 RT Cookie 不会被发送到后端
+         *   - 刷新 Token 时，后端无法获取 RT，返回刷新失败
+         * application.yml 中的 secure 属性用于控制是否启用 Secure 标志，生产环境建议启用，开发环境可以禁用以方便调试。
+         * UserController中 setRefreshTokenCookie 的地方都改为传递 cookieSecure
+         *   参数。
+         */
+        cookie.setSecure(isSecure); // 改为 动态配置，增加了 isSecure 参数
         cookie.setPath(REFRESH_PATH); // 仅在刷新接口发送，减少暴露面
         cookie.setMaxAge((int) (expireDays * 24 * 3600)); // 设置过期时间
         response.addCookie(cookie);

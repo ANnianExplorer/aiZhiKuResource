@@ -24,6 +24,11 @@ public class WebMvcConfig implements WebMvcConfigurer {
         registry.addInterceptor(jwtInterceptor)
                 .addPathPatterns("/**") // 拦截所有请求（context-path=/api 已在 server 层剥离，此处用 servlet 相对路径）
                 .excludePathPatterns( // 排除以下不被拦截的接口（servlet 相对路径，不含 /api 前缀）
+                        // Knife4j / OpenAPI 文档（开发环境使用，前端 openapi 生成工具需要访问）
+                        "/v3/api-docs/**",
+                        "/doc.html",
+                        "/swagger-resources/**",
+                        "/webjars/**",
                         // 用户认证相关：无需登录
                         "/user/login",
                         "/user/login/**",

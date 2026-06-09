@@ -3,7 +3,9 @@ package com.yzh.aizhikuresourcebackend.controller;
 import com.yzh.aizhikuresourcebackend.common.BaseResponse;
 import com.yzh.aizhikuresourcebackend.common.ResultUtils;
 import com.yzh.aizhikuresourcebackend.config.auth.UserContext;
+import com.yzh.aizhikuresourcebackend.domain.dto.login.EmailLoginRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.login.PasswordLoginRequest;
+import com.yzh.aizhikuresourcebackend.domain.dto.login.PhoneLoginRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.user.UserRegisterRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.user.userUpdate.UserOnlyUpdateRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.user.userUpdate.UserPasswordEditRequest;
@@ -18,11 +20,14 @@ import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.service.CaptchaService;
 import com.yzh.aizhikuresourcebackend.service.LoginService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
+import com.yzh.aizhikuresourcebackend.service.VerifyCodeService;
 import com.yzh.aizhikuresourcebackend.utils.CookieUtils;
+import com.yzh.aizhikuresourcebackend.utils.IpUtils;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.BeanUtils;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.bcrypt.BCrypt;
 import org.springframework.util.DigestUtils;
 import org.springframework.util.StringUtils;
@@ -30,8 +35,11 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 /**
- * @author 杨振华
+ * @author yzh
  * @since 2026/4/11
+ *
+ * // modify 2026/6/8 by yzh: 1) 增加验证码相关接口；2) 登录接口改造为 LoginService.login()，统一处理登录逻辑；3) 获取当前用户改为 UserContext.getUserId()，解耦认证实现；4) 更新用户信息改造，增加密码修改和安全校验。
+ * // modify 2026/6/9 by yzh:2 ) 1) 增加手机/邮件登录接口；2）ip 处理改为 IpUtils.getClientIp()，统一处理；3）发送邮箱和邮件登录接口
  **/
 @RestController
 @RequestMapping("/user")
@@ -48,6 +56,17 @@ public class UserController {
     @Resource
     private CaptchaService captchaService;
 
+    @Resource
+    private VerifyCodeService verifyCodeService;
+
+    /**
+     * Cookie Secure 配置：开发环境为 false，生产环境为 true
+     * 通过 application.yml 中的 cookie.secure 配置
+     */
+    @Value("${cookie.secure:false}")
+    private boolean cookieSecure;
+
+
     // ======================== 验证码 ========================
 
     /**
@@ -58,6 +77,21 @@ public class UserController {
         return ResultUtils.success(captchaService.generateCaptcha());
     }
 
+    /**
+     * 发送短信/邮箱验证码
+     * @param type  验证码类型，"phone" 或 "email"
+     * @param target 手机号或邮箱地址
+     * @param request 用于获取客户端 IP 进行限流
+     */
+    @PostMapping("/send-verify-code")
+    public BaseResponse<Boolean> sendVerifyCode(@RequestParam String type,
+                                                @RequestParam String target,
+                                                HttpServletRequest request) {
+        // 获取客户端 IP
+        String ip = IpUtils.getClientIp(request);
+        verifyCodeService.send(type, target, ip);
+        return ResultUtils.success(true);
+    }
     /**
      * 用户注册接口
      *
@@ -87,7 +121,7 @@ public class UserController {
     public BaseResponse<LoginResult> userLogin(@RequestBody @Validated PasswordLoginRequest req,
                                                HttpServletResponse response) {
         LoginResult result = loginService.login("password", req);
-        CookieUtils.setRefreshTokenCookie(response, result.getRefreshToken(), 7);
+        CookieUtils.setRefreshTokenCookie(response, result.getRefreshToken(), 7, cookieSecure);
         result.setRefreshToken(null); // RefreshToken 已写入 Cookie，响应体不暴露
         return ResultUtils.success(result);
     }
@@ -101,6 +135,29 @@ public class UserController {
 //         UserLoginVO user = userService.userLogin(userAccount, userPassword, request);
 //         return ResultUtils.success(user);
 //     }
+
+    /**
+     * 手机验证码登录
+     */
+    @PostMapping("/login/phone")
+    public BaseResponse<LoginResult> phoneLogin(@RequestBody @Validated PhoneLoginRequest req,
+                                               HttpServletResponse response) {
+        LoginResult result = loginService.login("phone", req);
+        CookieUtils.setRefreshTokenCookie(response, result.getRefreshToken(), 7, cookieSecure);
+        result.setRefreshToken(null); // 不在响应体中返回 RefreshToken
+        return ResultUtils.success(result);
+    }
+    /**
+     * 邮箱验证码登录
+     */
+    @PostMapping("/login/email")
+    public BaseResponse<LoginResult> emailLogin(@RequestBody @Validated EmailLoginRequest req,
+                                                HttpServletResponse response) {
+        LoginResult result = loginService.login("email", req);
+        CookieUtils.setRefreshTokenCookie(response, result.getRefreshToken(), 7, cookieSecure);
+        result.setRefreshToken(null);
+        return ResultUtils.success(result);
+    }
 
      /**
      * 获取当前登录用户
@@ -157,7 +214,7 @@ public class UserController {
         }
         LoginResult result = loginService.refreshToken(refreshToken);
         // 新 RefreshToken 写入 Cookie，旧 Cookie 自动覆盖
-        CookieUtils.setRefreshTokenCookie(response, result.getRefreshToken(), 7);
+        CookieUtils.setRefreshTokenCookie(response, result.getRefreshToken(), 7, cookieSecure);
         result.setRefreshToken(null);
         return ResultUtils.success(result);
     }
@@ -192,7 +249,7 @@ public class UserController {
 //             ThrowUtils.throwIf(!user.getUserPassword().equals(userService.getEncryptPassword(editRequest.getOldPassword())),
 //                     ErrorCode.PARAMS_ERROR, "旧密码错误");
              // 静默升级密码，如果是 旧 MD5 格式，升级为 BCrypt格式
-             ThrowUtils.throwIf(verifyPassword(editRequest.getOldPassword(), user.getUserPassword()) == false,
+             ThrowUtils.throwIf(!verifyPassword(editRequest.getOldPassword(), user.getUserPassword()) == false,
                      ErrorCode.PARAMS_ERROR, "旧密码错误");
              ThrowUtils.throwIf(!editRequest.getNewPassword().equals(editRequest.getCheckPassword()),
                      ErrorCode.PARAMS_ERROR, "新密码与确认密码不相同");
@@ -203,14 +260,19 @@ public class UserController {
              passwordChanged = true;
          }
 
-         boolean update = userService.updateById(user);
-         ThrowUtils.throwIf(!update, ErrorCode.OPERATION_ERROR, "更新失败");
-
          // ⚠️ 修改密码后必须立即使所有 Token 失效：tokenVersion++ + 吊销所有 RT + 清 Sa-Token 会话
          // 否则攻击者持有的旧 AccessToken 在 15 分钟内仍可使用
          if (passwordChanged) {
+
+             // 用于 手机号或邮箱登录 的强制重置密码标记，用户主动修改密码后取消强制重置标记
+             user.setNeedResetPassword(0); // 用户主动改过密码，取消强制重置标记
+
              loginService.revokeAllAfterPasswordChange(user.getId());
          }
+
+         boolean update = userService.updateById(user);
+         ThrowUtils.throwIf(!update, ErrorCode.OPERATION_ERROR, "更新失败");
+
 
          return ResultUtils.success(user);
      }
