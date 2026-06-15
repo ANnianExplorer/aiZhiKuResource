@@ -81,7 +81,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
         newUser.setUserPassword(encryptPassword);
         newUser.setUserRole(UserEnums.USER.getValue());
         newUser.setUserName("用户" + userRegisterRequest.getUserAccount());
-        newUser.setUserAvatar("https://gd-hbimg.huaban.com/e3ab67337a862db06e50623994beff0c9bc7541d24c4-K4MjFf_fw658");
+        newUser.setUserAvatar(UserConstant.DEFAULT_USER_AVATAR);
         newUser.setUserProfile("这个人很懒，什么都没有留下~");
         boolean save = this.save(newUser);
         ThrowUtils.throwIf(!save, ErrorCode.SYSTEM_ERROR, "用户注册失败");

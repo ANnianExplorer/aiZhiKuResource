@@ -1,21 +1,19 @@
 package com.yzh.aizhikuresourcebackend.manager.login;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.yzh.aizhikuresourcebackend.constant.UserConstant;
 import com.yzh.aizhikuresourcebackend.domain.dto.login.LoginRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.login.PhoneLoginRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
+import com.yzh.aizhikuresourcebackend.domain.entity.UserOauth;
+import com.yzh.aizhikuresourcebackend.domain.enums.LoginOauthType;
 import com.yzh.aizhikuresourcebackend.domain.enums.UserEnums;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
+import com.yzh.aizhikuresourcebackend.service.UserOauthService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
 import com.yzh.aizhikuresourcebackend.service.VerifyCodeService;
 import jakarta.annotation.Resource;
-import org.springframework.dao.DuplicateKeyException;
-import org.springframework.security.crypto.bcrypt.BCrypt;
 import org.springframework.stereotype.Component;
-
-import java.util.UUID;
 
 /**
  * 手机号登录策略
@@ -32,6 +30,9 @@ public class PhoneLoginStrategy implements LoginStrategy {
     @Resource
     private VerifyCodeService verifyCodeService;
 
+    @Resource
+    private UserOauthService userOauthService;  // ✅ 新增
+
     /**
      * 手机号登录
      *
@@ -45,27 +46,47 @@ public class PhoneLoginStrategy implements LoginStrategy {
         String phone = phoneLoginRequest.getPhone();
         String verifyCode = phoneLoginRequest.getVerifyCode();
 
-        // 2. 校验验证码
-        verifyCodeService.verify("phone", phone, verifyCode); // 验证码这一块就保证了安全性前提，因为非被人手机号是无法获取验证码的，所以后续的注册登录流程也就无法被恶意触发了
+        // 凭证是否存在，返回特殊码让前端决策
+        boolean confirmRegister = phoneLoginRequest.isConfirmRegister(); // 默认为 false
 
-        // 3. 数据库层面的校验
-        LambdaQueryWrapper<User> queryWrapper = new LambdaQueryWrapper<>();
-        queryWrapper.eq(User::getPhone, phone);
-        User user = userService.getOne(queryWrapper);
+        // 2. 查询凭证
+        UserOauth credential = userOauthService.findByTypeAndIdentifier(LoginOauthType.PHONE.getValue(), phone);
 
-        // 如果 用户不存在 ，直接注册登录
-        // 但是要 （synchronized + 唯一索引双重防并发），防止同一个手机号在同一时间注册
-        if (user == null) {
-            user = autoRegisterByPhone(phone);
+        // 3. 凭证存在，校验验证码，获取用户信息
+        User user = null;
+        if (credential != null) {
+            verifyCodeService.verify(LoginOauthType.PHONE.getValue(), phone, verifyCode);
+            user = userService.getById(credential.getUserId());
+            checkStatus(user);
+            return user;
         }
 
+        // 4. 凭证不存在，且 confirmRegister=false，校验验证码后返回特殊码让前端决策是否注册
+        if (!confirmRegister) {
+            // 凭证不存在，提示用户去绑定凭证，返回错误码让前端决策
+            // 第一次请求：只查询，不校验验证码，返回 40301
+            throw new BusinessException(ErrorCode.CREDENTIAL_NOT_FOUND, "凭证未注册");
+        }
+
+        // 5. 凭证不存在，且 confirmRegister=true，注册新用户
+        // 第二次请求：校验验证码 + 注册
+        // 用户主动选择注册新账号
+        verifyCodeService.verify(LoginOauthType.PHONE.getValue(), phone, verifyCode);
+        user = autoRegisterByPhone(phone);
         // 4. 用户登录前还有查看是否 封禁 或 删除
+        checkStatus(user);
+        return user;
+    }
+
+    /**
+     * 检测用户状态
+     *
+     * @param user 用户
+     */
+    private static void checkStatus(User user) {
         if (UserEnums.BAN.getValue().equals(user.getUserRole()) || Integer.valueOf(1).equals(user.getIsDelete())) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "账号已被封禁，请联系管理员");
         }
-
-        // 5. 返回用户信息
-        return user;
     }
 
     /**
@@ -74,32 +95,40 @@ public class PhoneLoginStrategy implements LoginStrategy {
      */
     private User autoRegisterByPhone(String phone) {
         synchronized (("phone:" + phone).intern()) {
-            // 双重检查，拿到到锁后，再次检查
-            LambdaQueryWrapper<User> wrapper = new LambdaQueryWrapper<User>();
-            wrapper.eq(User::getPhone, phone);
-            User existUser = userService.getOne(wrapper);
-            if (existUser != null) return existUser;
-
-            // user 不存在，需要注册
-            User newUser = new User();
-            newUser.setUserAccount("phoneU" + UUID.randomUUID().toString().replace("-", "").substring(0, 12));
-            newUser.setPhone(phone);
-            newUser.setUserName("用户" + phone.substring(phone.length() - 4));
-            newUser.setUserRole("user");
-            newUser.setUserPassword(BCrypt.hashpw(UserConstant.DEFAULT_REGISTER_PASSWORD, BCrypt.gensalt()));
-            newUser.setNeedResetPassword(1);
-            newUser.setIsDelete(0);  // ✅ 显式设置未删除状态
-            try {
-                userService.save(newUser);
-            } catch (DuplicateKeyException e) {
-                // 唯一索引冲突（极端并发），重新查询返回
-                // 这样做的返回的是 用户信息，而不是 null，避免了重复注册的风险
-                return userService.getOne(new LambdaQueryWrapper<User>().eq(User::getPhone, phone));
-            } catch (Exception e) {
-                throw new BusinessException(ErrorCode.SYSTEM_ERROR, "手机自动注册失败");
+            // 快速双重检查（避免不必要的事务开销）
+            UserOauth existing = userOauthService.findByTypeAndIdentifier(LoginOauthType.PHONE.getValue(), phone);
+            if (existing != null) {
+                return userService.getById(existing.getUserId());
             }
-            return newUser;
+            // 不存在，委托给 userOauthService 的public方法，确保事务正确提交
+            return userOauthService.registerByCredential(LoginOauthType.PHONE.getValue(), phone, UserConstant.DEFAULT_REGISTER_PASSWORD);
         }
+//            // 双重检查，拿到到锁后，再次检查
+//            LambdaQueryWrapper<User> wrapper = new LambdaQueryWrapper<User>();
+//            wrapper.eq(User::getPhone, phone);
+//            User existUser = userService.getOne(wrapper);
+//            if (existUser != null) return existUser;
+//
+//            // user 不存在，需要注册
+//            User newUser = new User();
+//            newUser.setUserAccount("phoneU" + UUID.randomUUID().toString().replace("-", "").substring(0, 12));
+//            newUser.setPhone(phone);
+//            newUser.setUserName("用户" + phone.substring(phone.length() - 4));
+//            newUser.setUserRole("user");
+//            newUser.setUserPassword(BCrypt.hashpw(UserConstant.DEFAULT_REGISTER_PASSWORD, BCrypt.gensalt()));
+//            newUser.setNeedResetPassword(1);
+//            newUser.setIsDelete(0);  // ✅ 显式设置未删除状态
+//            try {
+//                userService.save(newUser);
+//            } catch (DuplicateKeyException e) {
+//                // 唯一索引冲突（极端并发），重新查询返回
+//                // 这样做的返回的是 用户信息，而不是 null，避免了重复注册的风险
+//                return userService.getOne(new LambdaQueryWrapper<User>().eq(User::getPhone, phone));
+//            } catch (Exception e) {
+//                throw new BusinessException(ErrorCode.SYSTEM_ERROR, "手机自动注册失败");
+//            }
+//            return newUser;
+//        }
     }
     /**
      *  ---

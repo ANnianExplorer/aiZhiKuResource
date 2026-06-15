@@ -3,6 +3,7 @@
 // API 更新时间：
 // API 唯一标识：
 import * as userController from './userController'
+import * as userBindController from './userBindController'
 import * as fileController from './fileController'
 import * as spaceUserController from './spaceUserController'
 import * as spaceController from './spaceController'
@@ -11,6 +12,7 @@ import * as pictureController from './pictureController'
 import * as adminUserController from './adminUserController'
 export default {
   userController,
+  userBindController,
   fileController,
   spaceUserController,
   spaceController,

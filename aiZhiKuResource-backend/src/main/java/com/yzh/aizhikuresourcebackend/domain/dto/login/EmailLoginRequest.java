@@ -25,6 +25,13 @@ public class EmailLoginRequest extends LoginRequest implements Serializable {
      */
     private String verifyCode;
 
+    /**
+     * 是否确认注册新账号（凭证不存在时的选择）
+     * true  = 用户主动选择注册新账号
+     * false = 仅查询，凭证不存在时返回 40301 让前端决策
+     */
+    private boolean confirmRegister = false;
+
     @Override
     public String getLoginType() { return "email"; }
 

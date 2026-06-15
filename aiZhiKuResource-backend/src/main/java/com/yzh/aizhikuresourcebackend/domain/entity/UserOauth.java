@@ -14,7 +14,7 @@ import java.util.Date;
 @Data
 public class UserOauth implements Serializable {
     /**
-     * 
+     * id
      */
     @TableId(type = IdType.ASSIGN_ID)
     private Long id;
@@ -50,12 +50,12 @@ public class UserOauth implements Serializable {
     private Date expireTime;
 
     /**
-     * 
+     * 创建时间
      */
     private Date createTime;
 
     /**
-     * 
+     * 更新时间
      */
     private Date updateTime;
 

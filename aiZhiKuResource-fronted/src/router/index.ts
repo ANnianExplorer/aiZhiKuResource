@@ -1,6 +1,8 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import UserLoginPage from '@/pages/user/UserLoginPage.vue'
 import UserRegisterPage from '@/pages/user/UserRegisterPage.vue'
+import BindPhonePage from '@/pages/user/BindPhonePage.vue'
+import BindEmailPage from '@/pages/user/BindEmailPage.vue'
 import UserManagePage from '@/pages/admin/UserManagePage.vue'
 import PictureManagePage from '@/pages/admin/PictureManagePage.vue'
 import HomePage from '@/pages/HomePage.vue'
@@ -47,11 +49,36 @@ const router = createRouter({
       path: '/user/login',
       name: '用户登录',
       component: UserLoginPage,
+      meta: {
+        // standalone：App.vue 中直接渲染，不套 BasicLayout（无顶栏/侧栏）
+        layout: 'standalone',
+      },
     },
     {
       path: '/user/register',
       name: '用户注册',
       component: UserRegisterPage,
+      meta: {
+        layout: 'standalone',
+      },
+    },
+    {
+      path: '/user/bindphone',
+      name: '绑定手机号',
+      component: BindPhonePage,
+      meta: {
+        layout: 'standalone',
+        access: ACCESS_ENUM.USER,
+      },
+    },
+    {
+      path: '/user/bindemail',
+      name: '绑定邮箱',
+      component: BindEmailPage,
+      meta: {
+        layout: 'standalone',
+        access: ACCESS_ENUM.USER,
+      },
     },
     {
       path: '/admin',

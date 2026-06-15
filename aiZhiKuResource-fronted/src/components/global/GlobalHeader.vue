@@ -78,7 +78,7 @@
       </div>
     </div>
 
-    <!-- 修改用户信息弹窗 -->
+    <!-- 修改用户信息弹窗（左右布局：左侧信息+凭证，右侧表单） -->
     <a-modal
       v-model:open="isUpdateModalVisible"
       title="修改个人信息"
@@ -86,85 +86,188 @@
       @cancel="handleUpdateModalCancel"
       ok-text="确认"
       cancel-text="取消"
+      width="780px"
+      :body-style="{ padding: 0 }"
     >
-      <div
-        v-if="loginUserStore.loginUser.createTime"
-        style="margin-bottom: 16px; text-align: center; color: gray"
-      >
-        <span style="font-size: 16px">
-          加入于 {{ new Date(loginUserStore.loginUser.createTime).toLocaleDateString() }}，
-          您已陪伴我们走过
-          <span style="color: orangered; font-weight: bold; font-size: 18px">{{ joinDays }}</span>
-          天 🎉
-        </span>
-        <br />
-        <small v-if="loginUserStore.loginUser.updateTime"
-          >上次更新时间：{{ new Date(loginUserStore.loginUser.updateTime).toLocaleString() }}</small
-        >
+      <div class="profile-modal">
+        <!-- 左侧：用户信息 + 凭证列表 -->
+        <div class="profile-left">
+          <!-- 用户头像和基本信息 -->
+          <div class="profile-user-info">
+            <a-avatar :src="loginUserStore.loginUser.userAvatar" :size="80" />
+            <h3 class="profile-username">{{ loginUserStore.loginUser.userName }}</h3>
+            <p class="profile-account">@{{ loginUserStore.loginUser.userAccount }}</p>
+            <div v-if="loginUserStore.loginUser.createTime" class="profile-join-info">
+              <span>加入于 {{ new Date(loginUserStore.loginUser.createTime).toLocaleDateString() }}</span>
+              <br>
+              <span class="profile-join-days">已经在这里生活过 {{ joinDays }} 天 🎉</span>
+            </div>
+          </div>
+
+          <!-- 绑定账号列表 -->
+          <div class="profile-credentials">
+            <h4 class="credentials-title">绑定账号</h4>
+            <div class="credential-list">
+              <!-- 手机号 -->
+              <div class="credential-item">
+                <div class="credential-icon phone-icon">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="5" y="2" width="14" height="20" rx="3"/>
+                    <circle cx="12" cy="18" r="1" fill="currentColor" stroke="none"/>
+                  </svg>
+                </div>
+                <div class="credential-info">
+                  <span class="credential-label">手机号</span>
+                  <span class="credential-value" :class="{ bound: hasCredential('phone') }">
+                    {{ getCredentialDisplay('phone') }}
+                  </span>
+                </div>
+                <button
+                  v-if="hasCredential('phone')"
+                  class="credential-unbind-btn"
+                  @click="handleUnbind('phone')"
+                >
+                  解绑
+                </button>
+                <button v-else class="credential-bind-btn" @click="router.push('/user/bindphone')">
+                  绑定
+                </button>
+              </div>
+
+              <!-- 邮箱 -->
+              <div class="credential-item">
+                <div class="credential-icon email-icon">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="2" y="4" width="20" height="16" rx="2"/>
+                    <polyline points="2,4 12,13 22,4"/>
+                  </svg>
+                </div>
+                <div class="credential-info">
+                  <span class="credential-label">邮箱</span>
+                  <span class="credential-value" :class="{ bound: hasCredential('email') }">
+                    {{ getCredentialDisplay('email') }}
+                  </span>
+                </div>
+                <button
+                  v-if="hasCredential('email')"
+                  class="credential-unbind-btn"
+                  @click="handleUnbind('email')"
+                >
+                  解绑
+                </button>
+                <button v-else class="credential-bind-btn" @click="router.push('/user/bindemail')">
+                  绑定
+                </button>
+              </div>
+
+              <!-- 微信 -->
+              <div class="credential-item">
+                <div class="credential-icon wechat-icon">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/>
+                    <path d="M15.5 7.5c3.2 0 5.5 2.1 5.5 4.8 0 1.4-.6 2.6-1.6 3.5l1.6 3-3.3-1.2a6 6 0 0 1-2.2.4c-3.2 0-5.5-2.1-5.5-4.8"/>
+                  </svg>
+                </div>
+                <div class="credential-info">
+                  <span class="credential-label">微信</span>
+                  <span class="credential-value" :class="{ bound: hasCredential('wechat_mp') }">
+                    {{ getCredentialDisplay('wechat_mp') }}
+                  </span>
+                </div>
+                <button v-if="hasCredential('wechat_mp')" class="credential-unbind-btn" @click="handleUnbind('wechat_mp')">
+                  解绑
+                </button>
+                <button v-else class="credential-bind-btn" @click="showComingSoon('绑定微信')">
+                  绑定
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右侧：修改表单 -->
+        <div class="profile-right">
+          <a-form :model="updateUserForm" layout="vertical">
+            <a-form-item label="账号名">
+              <a-input v-model:value="updateUserForm.userAccount" placeholder="请输入账号名" size="large" />
+            </a-form-item>
+            <a-form-item label="用户名">
+              <a-input v-model:value="updateUserForm.userName" placeholder="请输入用户名" size="large" />
+            </a-form-item>
+            <a-form-item label="头像">
+              <div class="avatar-edit-row">
+                <a-upload
+                  name="avatar"
+                  list-type="picture-card"
+                  class="avatar-uploader"
+                  :show-upload-list="false"
+                  :before-upload="beforeAvatarUpload"
+                  :custom-request="handleAvatarUpload"
+                >
+                  <a-avatar
+                    v-if="updateUserForm.userAvatar"
+                    :src="updateUserForm.userAvatar"
+                    :size="80"
+                  />
+                  <div v-else class="avatar-placeholder">
+                    <PlusOutlined />
+                    <div>上传头像</div>
+                  </div>
+                </a-upload>
+                <div class="avatar-actions">
+                  <span class="avatar-hint">点击头像上传</span>
+                  <span class="avatar-hint">支持 JPG、PNG 格式</span>
+                </div>
+              </div>
+            </a-form-item>
+            <a-form-item label="简介">
+              <a-textarea v-model:value="updateUserForm.userProfile" placeholder="请输入简介" :rows="3" />
+            </a-form-item>
+
+            <a-divider style="margin: 16px 0">
+              <span v-if="needResetPassword" style="color: #ff4d4f; font-weight: bold">⚠️ 请修改默认密码</span>
+              <span v-else>修改密码（不修改请留空）</span>
+            </a-divider>
+
+            <a-alert v-if="needResetPassword" type="warning" show-icon style="margin-bottom: 16px">
+              <template #message>
+                <span>检测到您正在使用默认密码，请立即修改！</span>
+              </template>
+              <template #description>
+                <span style="color: #666">旧密码已自动填充为默认密码</span>
+              </template>
+            </a-alert>
+
+            <a-form-item label="旧密码" :required="isPasswordEditing">
+              <a-input-password
+                v-model:value="updateUserForm.oldPassword"
+                :placeholder="needResetPassword ? '已自动填充默认密码' : '请输入旧密码'"
+                size="large"
+              />
+            </a-form-item>
+            <a-form-item label="新密码" :required="isPasswordEditing">
+              <a-input-password
+                v-model:value="updateUserForm.newPassword"
+                placeholder="请输入新密码（建议8位以上）"
+                size="large"
+              />
+            </a-form-item>
+            <a-form-item label="确认密码" :required="isPasswordEditing">
+              <a-input-password
+                v-model:value="updateUserForm.checkPassword"
+                placeholder="请再次输入新密码"
+                size="large"
+              />
+            </a-form-item>
+          </a-form>
+        </div>
       </div>
-
-      <a-form :model="updateUserForm" :label-col="{ span: 4 }" :wrapper-col="{ span: 20 }">
-        <a-form-item label="用户名">
-          <a-input v-model:value="updateUserForm.userName" placeholder="请输入用户名" />
-        </a-form-item>
-        <a-form-item label="头像">
-          <a-avatar
-            :src="updateUserForm.userAvatar"
-            :size="64"
-            style="margin-bottom: 8px; display: block"
-          />
-          <!-- TODO: 暂时不更新头像，等文件上传功能完成后在此增加文件上传组件 -->
-          <a-input
-            v-model:value="updateUserForm.userAvatar"
-            disabled
-            placeholder="暂时不支持更新头像"
-          />
-        </a-form-item>
-        <a-form-item label="简介">
-          <a-textarea v-model:value="updateUserForm.userProfile" placeholder="请输入简介" />
-        </a-form-item>
-
-        <a-divider style="margin: 12px 0">
-          <span v-if="needResetPassword" style="color: #ff4d4f; font-weight: bold"
-            >⚠️ 请修改默认密码</span
-          >
-          <span v-else>修改密码（不修改请留空）</span>
-        </a-divider>
-
-        <a-alert v-if="needResetPassword" type="warning" show-icon style="margin-bottom: 16px">
-          <template #message>
-            <span>检测到您正在使用默认密码登录，为保障账号安全，请立即修改密码！</span>
-          </template>
-          <template #description>
-            <span style="color: #666">旧密码已自动填充为默认密码</span>
-          </template>
-        </a-alert>
-
-        <a-form-item label="旧密码" :required="isPasswordEditing">
-          <a-input-password
-            v-model:value="updateUserForm.oldPassword"
-            :placeholder="needResetPassword ? '已自动填充默认密码' : '请输入旧密码'"
-          />
-        </a-form-item>
-        <a-form-item label="新密码" :required="isPasswordEditing">
-          <a-input-password
-            v-model:value="updateUserForm.newPassword"
-            placeholder="请输入新密码（建议8位以上，包含字母和数字）"
-          />
-        </a-form-item>
-        <a-form-item label="确认密码" :required="isPasswordEditing">
-          <a-input-password
-            v-model:value="updateUserForm.checkPassword"
-            placeholder="请再次输入新密码"
-          />
-        </a-form-item>
-      </a-form>
     </a-modal>
   </div>
 </template>
 
 <script lang="ts" setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch, onMounted } from 'vue'
 import {
   AppstoreOutlined,
   CloudUploadOutlined,
@@ -173,18 +276,36 @@ import {
   ExclamationCircleFilled,
   HomeOutlined,
   LogoutOutlined,
+  PlusOutlined,
   RobotOutlined,
   UserOutlined,
   WarningOutlined,
 } from '@ant-design/icons-vue'
-import { message } from 'ant-design-vue'
+import { message, Modal } from 'ant-design-vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useLoginUserStore } from '@/stores/useLoginUserStore'
 import { userLogout, updateByUser } from '@/api/userController'
+import { listCredentials, unbind } from '@/api/userBindController'
 
 const router = useRouter()
 const route = useRoute()
 const loginUserStore = useLoginUserStore()
+
+// 监听路由参数 openSettings，自动打开设置弹窗（从绑定页面返回时触发）
+onMounted(() => {
+  if (route.query.openSettings === 'true' && loginUserStore.loginUser.id) {
+    showUpdateModal()
+    // 清除 query 参数，避免刷新页面时再次打开
+    router.replace({ query: {} })
+  }
+})
+
+watch(() => route.query.openSettings, (val) => {
+  if (val === 'true' && loginUserStore.loginUser.id) {
+    showUpdateModal()
+    router.replace({ query: {} })
+  }
+})
 
 // 检查是否需要重置密码
 const needResetPassword = computed(() => {
@@ -257,6 +378,30 @@ const showComingSoon = (name: string) => {
   message.info(`${name}功能待开发`)
 }
 
+/** 头像上传前校验 */
+const beforeAvatarUpload = (file: File) => {
+  const isJpgOrPng = file.type === 'image/jpeg' || file.type === 'image/png'
+  if (!isJpgOrPng) {
+    message.error('只能上传 JPG/PNG 格式的图片')
+  }
+  const isLt2M = file.size / 1024 / 1024 < 2
+  if (!isLt2M) {
+    message.error('图片大小不能超过 2MB')
+  }
+  return isJpgOrPng && isLt2M
+}
+
+/** 自定义头像上传（暂时转为 base64 预览，后续对接 COS 上传） */
+const handleAvatarUpload = (options: any) => {
+  const file = options.file as File
+  const reader = new FileReader()
+  reader.readAsDataURL(file)
+  reader.onload = () => {
+    updateUserForm.value.userAvatar = reader.result as string
+    message.success('头像已更新，点击确认保存')
+  }
+}
+
 const handleNavClick = (item: (typeof navItems)[number]) => {
   if (item.disabled) {
     showComingSoon(item.label)
@@ -285,10 +430,12 @@ const doLogout = async () => {
 // 修改用户信息弹窗相关逻辑
 const isUpdateModalVisible = ref(false)
 const updateUserForm = ref<any>({})
+const credentials = ref<API.UserOauthVO[]>([])
 
 const DEFAULT_PASSWORD = 'aiZhiKu@2026'
 
-const showUpdateModal = () => {
+/** 打开弹窗并加载凭证列表 */
+const showUpdateModal = async () => {
   // 回显当前登录用户信息
   updateUserForm.value = { ...loginUserStore.loginUser }
 
@@ -298,6 +445,76 @@ const showUpdateModal = () => {
   }
 
   isUpdateModalVisible.value = true
+
+  // 加载凭证列表
+  try {
+    const res = await listCredentials()
+    if (res.data.code === 0) {
+      credentials.value = res.data.data || []
+    }
+  } catch {
+    // 静默失败
+  }
+}
+
+/** 判断是否绑定了指定类型的凭证 */
+const hasCredential = (type: string) => {
+  return credentials.value.some(c => c.oauthType === type)
+}
+
+/** 获取凭证显示文本 */
+const getCredentialDisplay = (type: string) => {
+  const cred = credentials.value.find(c => c.oauthType === type)
+  if (!cred) return '未绑定'
+
+  const value = cred.openId || ''
+  if (type === 'phone') {
+    // 手机号脱敏：138****8888
+    return value.length >= 7 ? value.substring(0, 3) + '****' + value.substring(value.length - 4) : value
+  }
+  if (type === 'email') {
+    // 邮箱脱敏：q****@qq.com
+    const atIndex = value.indexOf('@')
+    if (atIndex > 0) {
+      const prefix = value.substring(0, atIndex)
+      const suffix = value.substring(atIndex)
+      return prefix.length > 1 ? prefix[0] + '****' + suffix : value
+    }
+    return value
+  }
+  if (type === 'wechat_mp') {
+    return '已绑定'
+  }
+  return value
+}
+
+/** 解绑凭证 */
+const handleUnbind = (type: string) => {
+  const typeName = type === 'phone' ? '手机号' : type === 'email' ? '邮箱' : '微信'
+  Modal.confirm({
+    title: `解绑${typeName}`,
+    content: `确定要解绑${typeName}吗？解绑后将无法使用${typeName}登录。`,
+    okText: '确认解绑',
+    okType: 'danger',
+    cancelText: '取消',
+    onOk: async () => {
+      try {
+        const res = await unbind({ type })
+        if (res.data.code === 0) {
+          message.success(`${typeName}已解绑`)
+          // 刷新凭证列表
+          const listRes = await listCredentials()
+          if (listRes.data.code === 0) {
+            credentials.value = listRes.data.data || []
+          }
+        } else {
+          message.error(res.data.message || '解绑失败')
+        }
+      } catch {
+        message.error('解绑失败，请稍后重试')
+      }
+    },
+  })
 }
 
 const handleUpdateModalCancel = () => {
@@ -599,6 +816,267 @@ const handleUpdateUserInfo = async () => {
 
   .ghost-action {
     display: none;
+  }
+}
+
+/* ══════════════════════════════════════════════════════
+   修改个人信息弹窗（左右布局）
+═══════════════════════════════════════════════════════ */
+.profile-modal {
+  display: flex;
+  min-height: 480px;
+}
+
+/* ── 左侧面板 ─────────────────────────────────────── */
+.profile-left {
+  flex: 0 0 280px;
+  background: linear-gradient(
+    160deg,
+    rgba(127, 155, 138, 0.12) 0%,
+    rgba(181, 166, 203, 0.1) 60%,
+    rgba(138, 168, 200, 0.08) 100%
+  );
+  border-right: 1px solid rgba(0, 0, 0, 0.06);
+  display: flex;
+  flex-direction: column;
+  padding: 24px 20px;
+}
+
+.profile-user-info {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-bottom: 20px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  margin-bottom: 20px;
+}
+
+.profile-username {
+  margin: 12px 0 4px;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--az-text-primary);
+}
+
+.profile-account {
+  margin: 0;
+  font-size: 13px;
+  color: var(--az-text-tertiary);
+}
+
+.profile-join-info {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--az-text-tertiary);
+  text-align: center;
+}
+
+.profile-join-days {
+  color: orangered;
+  font-weight: 700;
+  font-size: 14px;
+}
+
+/* ── 凭证列表 ─────────────────────────────────────── */
+.profile-credentials {
+  flex: 1;
+}
+
+.credentials-title {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--az-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.credential-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.credential-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.6);
+  border: 1px solid rgba(0, 0, 0, 0.04);
+  transition: all 0.2s ease;
+}
+
+.credential-item:hover {
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+.credential-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.phone-icon {
+  background: rgba(127, 155, 138, 0.15);
+  color: #5f7f6d;
+}
+
+.email-icon {
+  background: rgba(138, 168, 200, 0.15);
+  color: #5f86a8;
+}
+
+.wechat-icon {
+  background: rgba(7, 193, 96, 0.15);
+  color: #07c160;
+}
+
+.credential-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.credential-label {
+  font-size: 11px;
+  color: var(--az-text-tertiary);
+}
+
+.credential-value {
+  font-size: 13px;
+  color: var(--az-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.credential-value.bound {
+  color: var(--az-text-primary);
+  font-weight: 500;
+}
+
+.credential-unbind-btn {
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 77, 79, 0.3);
+  background: rgba(255, 77, 79, 0.06);
+  color: #ff4d4f;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  flex-shrink: 0;
+}
+
+.credential-unbind-btn:hover {
+  background: rgba(255, 77, 79, 0.12);
+  border-color: rgba(255, 77, 79, 0.5);
+}
+
+.credential-bind-btn {
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(127, 155, 138, 0.3);
+  background: rgba(127, 155, 138, 0.06);
+  color: var(--az-accent-strong);
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  flex-shrink: 0;
+}
+
+.credential-bind-btn:hover {
+  background: rgba(127, 155, 138, 0.12);
+  border-color: rgba(127, 155, 138, 0.5);
+}
+
+/* ── 右侧面板 ─────────────────────────────────────── */
+.profile-right {
+  flex: 1;
+  padding: 24px 28px;
+  overflow-y: auto;
+}
+
+/* 头像编辑行 */
+.avatar-edit-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+/* 上传组件样式覆盖 */
+.avatar-uploader :deep(.ant-upload) {
+  width: 88px;
+  height: 88px;
+  border-radius: 16px;
+  border: 2px dashed rgba(0, 0, 0, 0.12);
+  background: rgba(255, 255, 255, 0.6);
+  cursor: pointer;
+  transition: all 0.2s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  overflow: hidden;
+}
+
+.avatar-uploader :deep(.ant-upload:hover) {
+  border-color: var(--az-accent);
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.avatar-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  color: var(--az-text-tertiary);
+  font-size: 12px;
+}
+
+.avatar-placeholder svg {
+  font-size: 20px;
+}
+
+.avatar-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.avatar-hint {
+  font-size: 12px;
+  color: var(--az-text-tertiary);
+}
+
+/* ── 响应式 ─────────────────────────────────────────── */
+@media (max-width: 640px) {
+  .profile-modal {
+    flex-direction: column;
+  }
+
+  .profile-left {
+    flex: 0 0 auto;
+    border-right: none;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  }
+
+  .credential-list {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .credential-item {
+    flex: 1;
+    min-width: 140px;
   }
 }
 </style>

@@ -48,7 +48,7 @@ public class AdminUserController {
         BeanUtils.copyProperties(userAddRequest, user);
         String encryptPassword = userService.getEncryptPassword("123456");
         user.setUserPassword(encryptPassword);
-        user.setUserAvatar("https://gd-hbimg.huaban.com/e3ab67337a862db06e50623994beff0c9bc7541d24c4-K4MjFf_fw658");
+        user.setUserAvatar(UserConstant.DEFAULT_USER_AVATAR);
         user.setUserProfile("这个人很懒，什么都没有留下~");
         boolean save = userService.save(user);
         ThrowUtils.throwIf(!save, ErrorCode.SYSTEM_ERROR, "添加用户失败");

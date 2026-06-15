@@ -249,7 +249,7 @@ public class UserController {
 //             ThrowUtils.throwIf(!user.getUserPassword().equals(userService.getEncryptPassword(editRequest.getOldPassword())),
 //                     ErrorCode.PARAMS_ERROR, "旧密码错误");
              // 静默升级密码，如果是 旧 MD5 格式，升级为 BCrypt格式
-             ThrowUtils.throwIf(!verifyPassword(editRequest.getOldPassword(), user.getUserPassword()) == false,
+             ThrowUtils.throwIf(!verifyPassword(BCrypt.hashpw(editRequest.getOldPassword(), BCrypt.gensalt()), user.getUserPassword()) == false,
                      ErrorCode.PARAMS_ERROR, "旧密码错误");
              ThrowUtils.throwIf(!editRequest.getNewPassword().equals(editRequest.getCheckPassword()),
                      ErrorCode.PARAMS_ERROR, "新密码与确认密码不相同");

@@ -32,4 +32,6 @@ public interface UserConstant {
      *   @Value("${app.default-password}") private String defaultPassword;
      */
     String DEFAULT_REGISTER_PASSWORD = "aiZhiKu@2026";
+
+    String DEFAULT_USER_AVATAR = "https://ts2.tc.mm.bing.net/th/id/OIP-C.fiLyKek4xXYekA1L88itwQHaEj?rs=1&pid=ImgDetMain&o=7&rm=3";
 }

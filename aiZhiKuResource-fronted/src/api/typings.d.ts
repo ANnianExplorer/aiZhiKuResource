@@ -89,6 +89,12 @@ declare namespace API {
     message?: string
   }
 
+  type BaseResponseListUserOauthVO = {
+    code?: number
+    data?: UserOauthVO[]
+    message?: string
+  }
+
   type BaseResponseLoginResult = {
     code?: number
     data?: LoginResult
@@ -222,10 +228,16 @@ declare namespace API {
     filePath: string
   }
 
+  type EmailBindRequest = {
+    email?: string
+    verifyCode?: string
+  }
+
   type EmailLoginRequest = {
     deviceId?: string
     email?: string
     verifyCode?: string
+    confirmRegister?: boolean
     loginType?: string
   }
 
@@ -364,8 +376,8 @@ declare namespace API {
     bestQuality?: boolean
     limitImageSize?: boolean
     addWatermark?: boolean
-    yscale?: number
     xscale?: number
+    yscale?: number
     xScale?: number
     yScale?: number
   }
@@ -379,10 +391,16 @@ declare namespace API {
     loginType?: string
   }
 
+  type PhoneBindRequest = {
+    phone?: string
+    verifyCode?: string
+  }
+
   type PhoneLoginRequest = {
     deviceId?: string
     phone?: string
     verifyCode?: string
+    confirmRegister?: boolean
     loginType?: string
   }
 
@@ -710,6 +728,10 @@ declare namespace API {
     permissionList?: string[]
   }
 
+  type unbindParams = {
+    type: string
+  }
+
   type uploadPictureParams = {
     pictureUploadRequest: PictureUploadRequest
   }
@@ -731,6 +753,7 @@ declare namespace API {
     loginFailCount?: number
     lockUntil?: string
     tokenVersion?: number
+    needResetPassword?: number
   }
 
   type UserAddRequest = {
@@ -756,6 +779,16 @@ declare namespace API {
 
   type userLogoutParams = {
     deviceId?: string
+  }
+
+  type UserOauthVO = {
+    id?: number
+    userId?: number
+    oauthType?: string
+    openId?: string
+    unionId?: string
+    createTime?: string
+    updateTime?: string
   }
 
   type UserOnlyUpdateRequest = {
