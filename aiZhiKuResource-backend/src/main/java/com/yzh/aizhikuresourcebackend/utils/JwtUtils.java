@@ -168,7 +168,7 @@ public class JwtUtils {
     public Claims parseAccessToken(String token) {
         Claims claims = parseToken(token);
         if (!"access".equals(claims.get("type"))) {
-            throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR, "Token 类型错误");
+            throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR, "类型错误");
         }
 
         // ← tokenVersion 校验（带 Caffeine 缓存，避免每次请求查 DB）
@@ -181,7 +181,7 @@ public class JwtUtils {
             return (u != null && u.getTokenVersion() != null) ? u.getTokenVersion() : 0;
         });
         if (currentVersion != jwtVersion) {
-            throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR, "Token 已失效，请重新登录");
+            throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR, "登录失效，请重新登录");
         }
 
         return claims;
@@ -199,17 +199,20 @@ public class JwtUtils {
     public Long consumeRefreshToken(String token) {
         Claims claims;
         try {
+            // 1. 解析 JWT，验证签名和过期（不做业务校验）
             claims = parseToken(token);
         } catch (ExpiredJwtException e) {
-            throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR, "RefreshToken 已过期，请重新登录");
+            throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR, "登录失效，请重新登录");
         } catch (Exception e) {
-            throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR, "RefreshToken 无效");
+            throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR, "登录失效");
         }
 
+        // 2. 验证类型，确保是 RefreshToken
         if (!"refresh".equals(claims.get("type"))) {
-            throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR, "Token 类型错误");
+            throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR, "类型错误");
         }
 
+        // 3. 提取 userId/jti/deviceId，构建 Redis Hash Key 和 Field
         Long userId = Long.parseLong(claims.getSubject());
         String jti = claims.getId();
         String deviceId = claims.get("deviceId", String.class);
@@ -218,18 +221,23 @@ public class JwtUtils {
         String redisKey = buildRefreshHashKey(userId);
         String field = deviceId + ":" + jti;
 
+        // 4. Lua 原子操作：存在则删除返回 1，不存在返回 0
         Long result = stringRedisTemplate.execute(
-                new DefaultRedisScript<>(CONSUME_JTI_SCRIPT, Long.class),
-                Collections.singletonList(redisKey),
-                field
+                new DefaultRedisScript<>(CONSUME_JTI_SCRIPT, Long.class), // 脚本路径，返回值类型是 Long
+                Collections.singletonList(redisKey),// .singletonList(redisKey) 将 redisKey 包装成 List 传递给 Lua 脚本
+                field // field 作为 ARGV[1] 传递给 Lua 脚本
         );
 
+        // 5. 根据结果判断是否重放攻击
+        // 当 result = 0 时，说明该 RefreshToken 已被消费，返回 0，表示redis中不存在该 RefreshToken，说明是可能是重放攻击
         if (!Long.valueOf(1L).equals(result)) {
             log.warn("检测到 RefreshToken 重放攻击，吊销用户所有 Token: userId={}", userId);
+            // 吊销用户所有 RefreshToken（强制退出所有设备），同时主动清除 tokenVersion 本地缓存，确保安全生效
             revokeAllRefreshTokens(userId);
             throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR, "检测到异常登录，已强制退出所有设备，请重新登录");
         }
 
+        // 6. 成功消费，返回 userId 供后续生成新 Token 使用
         return userId;
     }
 
@@ -298,10 +306,16 @@ public class JwtUtils {
                 .getPayload();
     }
 
+    /**
+     * 获取签名密钥
+     */
     private SecretKey getSignKey() {
         return Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
     }
 
+    /**
+     * 构建 RefreshToken Hash Key
+     */
     private String buildRefreshHashKey(Long userId) {
         return REFRESH_HASH_PREFIX + userId;
     }

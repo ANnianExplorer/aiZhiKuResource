@@ -9,9 +9,11 @@ import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
+import java.util.Collections;
 import java.util.UUID;
 
 /**
@@ -31,6 +33,20 @@ public class CaptchaService {
     private static final Duration CAPTCHA_EXPIRE = Duration.ofMinutes(3); // 验证码过期时间为3分钟
 
     private static final String CAPTCHA_KEY_PREFIX = "captcha:"; // Redis Key 前缀
+
+    // Lua 脚本对象，预编译提高性能
+    private final DefaultRedisScript<String> consumeScript =
+            new DefaultRedisScript<>(CONSUME_SCRIPT, String.class);
+
+    /**
+     * Lua 原子脚本：GET + DEL 原子化，防止并发重放
+     * 返回验证码值（不存在返回 nil），Java 侧用 String 接收
+     */
+    private static final String CONSUME_SCRIPT =
+            "local val = redis.call('GET', KEYS[1]) " +
+                    "if not val then return nil end " +
+                    "redis.call('DEL', KEYS[1]) " +
+                    "return val";
 
     /**
      * 生成验证码
@@ -67,12 +83,20 @@ public class CaptchaService {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "验证码不能为空");
         }
         // 2. 取出验证码
-        String cached = stringRedisTemplate.opsForValue().get(CAPTCHA_KEY_PREFIX + captchaKey);
+        // 增加 Lua 脚本，保证并发安全，防止验证码被重复使用（重放攻击）
+        String cached = stringRedisTemplate.execute(
+                consumeScript,  // 复用，不用每次 new
+                Collections.singletonList(CAPTCHA_KEY_PREFIX + captchaKey)
+        );
+        //不管用户输入的对不对，都是先删 Redis 里的验证码，再去对比是否正确。
+        //为什么这是高级写法？ 如果你写成了“如果验证成功了才去删除”，那黑客就可以通过截获这个验证码，用自动脚本死盯着这一个未过期的验证码疯狂重试破解或者撞库利用。“撕掉重来” 的思路彻底杜绝了验证码被重放的可能。
+        //此外，它加上了 equalsIgnoreCase 和 trim() 防御了大小写和用户不小心键入空格带来的糟糕体验。
+        // String cached = stringRedisTemplate.opsForValue().get(CAPTCHA_KEY_PREFIX + captchaKey);
         if (StrUtil.isBlank(cached)) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "验证码已过期");
         }
         // 3. 校验完成删除验证码，保证一次性校验
-        stringRedisTemplate.delete(CAPTCHA_KEY_PREFIX + captchaKey);
+        // stringRedisTemplate.delete(CAPTCHA_KEY_PREFIX + captchaKey);
         // 4. 校验验证码
         if (!cached.equalsIgnoreCase(captchaCode.trim())) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "验证码错误");

@@ -121,7 +121,7 @@ public class UserController {
     @PostMapping("/login")
     public BaseResponse<LoginResult> userLogin(@RequestBody @Validated PasswordLoginRequest req,
                                                HttpServletResponse response) {
-        LoginResult result = loginService.login("password", req);
+        LoginResult result = loginService.login(req.getLoginType(), req);
         CookieUtils.setRefreshTokenCookie(response, result.getRefreshToken(), 7, cookieSecure);
         result.setRefreshToken(null); // RefreshToken 已写入 Cookie，响应体不暴露
         return ResultUtils.success(result);
@@ -143,7 +143,7 @@ public class UserController {
     @PostMapping("/login/phone")
     public BaseResponse<LoginResult> phoneLogin(@RequestBody @Validated PhoneLoginRequest req,
                                                HttpServletResponse response) {
-        LoginResult result = loginService.login("phone", req);
+        LoginResult result = loginService.login(req.getLoginType(), req);
         CookieUtils.setRefreshTokenCookie(response, result.getRefreshToken(), 7, cookieSecure);
         result.setRefreshToken(null); // 不在响应体中返回 RefreshToken
         return ResultUtils.success(result);
@@ -154,7 +154,7 @@ public class UserController {
     @PostMapping("/login/email")
     public BaseResponse<LoginResult> emailLogin(@RequestBody @Validated EmailLoginRequest req,
                                                 HttpServletResponse response) {
-        LoginResult result = loginService.login("email", req);
+        LoginResult result = loginService.login(req.getLoginType(), req);
         CookieUtils.setRefreshTokenCookie(response, result.getRefreshToken(), 7, cookieSecure);
         result.setRefreshToken(null);
         return ResultUtils.success(result);
@@ -211,7 +211,7 @@ public class UserController {
                                                   HttpServletResponse response) {
         String refreshToken = CookieUtils.getRefreshToken(request);
         if (!StringUtils.hasText(refreshToken)) {
-            throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR, "未携带 RefreshToken");
+            throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR);
         }
         LoginResult result = loginService.refreshToken(refreshToken);
         // 新 RefreshToken 写入 Cookie，旧 Cookie 自动覆盖
