@@ -29,7 +29,12 @@
             { pattern: /^1[3-9]\d{9}$/, message: '手机号格式不正确' },
           ]"
         >
-          <a-input v-model:value="form.phone" placeholder="请输入手机号" size="large">
+          <a-input
+            v-model:value="form.phone"
+            placeholder="请输入手机号"
+            size="large"
+            @blur="checkPhoneExists"
+          >
             <template #prefix>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" opacity="0.5">
                 <rect x="5" y="2" width="14" height="20" rx="3"/>
@@ -37,12 +42,13 @@
               </svg>
             </template>
           </a-input>
+          <div v-if="phoneExistsError" class="exists-error">{{ phoneExistsError }}</div>
         </a-form-item>
 
         <a-form-item name="verifyCode" :rules="[{ required: true, message: '请输入验证码' }]">
           <div class="code-row">
             <a-input v-model:value="form.verifyCode" placeholder="短信验证码" size="large" style="flex: 1" />
-            <a-button size="large" :disabled="countdown > 0" class="send-code-btn" @click="sendCode">
+            <a-button size="large" :disabled="countdown > 0 || !!phoneExistsError" class="send-code-btn" @click="sendCode">
               {{ countdown > 0 ? `${countdown}s` : '获取验证码' }}
             </a-button>
           </div>
@@ -63,17 +69,40 @@ import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import myAxios from '@/request'
-import { bindPhone } from '@/api/userBindController'
+import { bindPhone, checkCredentialExists } from '@/api/userBindController'
+import { CREDENTIAL_TYPE_ENUM } from '@/constants/credential'
 
 const router = useRouter()
 const loading = ref(false)
 const countdown = ref(0)
 const cardEntered = ref(false)
+const phoneExistsError = ref('')
 const form = ref({ phone: '', verifyCode: '' })
 
 onMounted(() => {
   requestAnimationFrame(() => { cardEntered.value = true })
 })
+
+/** 检查手机号是否已被其他用户绑定 */
+const checkPhoneExists = async () => {
+  if (!form.value.phone || form.value.phone.length < 11) {
+    phoneExistsError.value = ''
+    return
+  }
+  try {
+    const res = await checkCredentialExists({
+      type: CREDENTIAL_TYPE_ENUM.PHONE,
+      identifier: form.value.phone,
+    })
+    if (res.data.code === 0 && res.data.data === true) {
+      phoneExistsError.value = '该手机号已被其他账号绑定'
+    } else {
+      phoneExistsError.value = ''
+    }
+  } catch {
+    phoneExistsError.value = ''
+  }
+}
 
 /** 发送验证码 */
 const sendCode = async () => {
@@ -83,7 +112,7 @@ const sendCode = async () => {
   }
   try {
     const res = await myAxios.post('/user/send-verify-code', null, {
-      params: { type: 'phone', target: form.value.phone },
+      params: { type: CREDENTIAL_TYPE_ENUM.PHONE, target: form.value.phone },
     })
     if (res.data.code === 0) {
       message.success('验证码已发送')
@@ -252,5 +281,11 @@ const goBack = () => {
   border-radius: 12px !important;
   border-color: rgba(0, 0, 0, 0.1) !important;
   background: rgba(255, 255, 255, 0.85) !important;
+}
+
+.exists-error {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #ff4d4f;
 }
 </style>

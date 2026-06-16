@@ -248,6 +248,19 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
     }
 
     /**
+     * 检查账号是否存在
+     * @param userId 用户id
+     * @param userAccount 用户账号
+     * @return 是否存在
+     */
+    @Override
+    public boolean checkAccountExist(Long userId, String userAccount) {
+        return this.count(new LambdaQueryWrapper<User>()
+                .eq(User::getUserAccount, userAccount)
+                .ne(ObjUtil.isNotNull(userId), User::getId, userId)) > 0;
+    }
+
+    /**
      * 根据用户查询请求构建查询条件
      * @param userQueryRequest 用户查询请求
      * @return 查询条件

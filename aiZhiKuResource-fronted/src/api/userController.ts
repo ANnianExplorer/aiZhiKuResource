@@ -114,7 +114,7 @@ export async function updateByUser(
   body: API.UserUpdateWrapperRequest,
   options?: { [key: string]: any }
 ) {
-  return request<API.BaseResponseUser>('/user/update', {
+  return request<API.BaseResponseUserVO>('/user/update', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

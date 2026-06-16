@@ -14,6 +14,7 @@ import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.vo.captcha.CaptchaVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.login.LoginResult;
 import com.yzh.aizhikuresourcebackend.domain.vo.user.UserLoginVO;
+import com.yzh.aizhikuresourcebackend.domain.vo.user.UserVO;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
@@ -228,7 +229,7 @@ public class UserController {
       *       新实现只要 JWT 有效即可正常访问，与整体认证架构保持一致。
       */
      @PostMapping("/update")
-     public BaseResponse<User> updateByUser(@RequestBody UserUpdateWrapperRequest wRequest) {
+     public BaseResponse<UserVO> updateByUser(@RequestBody UserUpdateWrapperRequest wRequest) {
          UserPasswordEditRequest editRequest = wRequest.getEditRequest();
          UserOnlyUpdateRequest updateRequest = wRequest.getUpdateRequest();
          ThrowUtils.throwIf(updateRequest == null, ErrorCode.PARAMS_ERROR);
@@ -240,6 +241,13 @@ public class UserController {
 
          // 2. 只能编辑自己的信息
          ThrowUtils.throwIf(!userId.equals(updateRequest.getId()), ErrorCode.OPERATION_ERROR, "只能编辑自己的信息");
+
+         // 判断账号是否存在，如果存在且不是当前用户，则不允许修改
+         if (StringUtils.hasText(updateRequest.getUserAccount())) {
+             boolean accountExist = userService.checkAccountExist(userId, updateRequest.getUserAccount());
+             ThrowUtils.throwIf(accountExist, ErrorCode.OPERATION_ERROR, "账号已存在，请更换修改内容");
+         }
+
          BeanUtils.copyProperties(updateRequest, user);
          // 3. 修改密码
          boolean passwordChanged = false;
@@ -274,7 +282,7 @@ public class UserController {
          ThrowUtils.throwIf(!update, ErrorCode.OPERATION_ERROR, "更新失败");
 
 
-         return ResultUtils.success(user);
+         return ResultUtils.success(userService.getUserVO(user));
      }
 
 

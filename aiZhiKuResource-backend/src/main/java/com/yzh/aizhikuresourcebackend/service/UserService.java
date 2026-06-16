@@ -94,5 +94,13 @@ public interface UserService extends IService<User> {
      */
     void incrementTokenVersion(Long userId);
 
+    /**
+     * 检查账号是否存在
+     * @param userId 用户id
+     * @param userAccount 账号
+     * @return 是否存在
+     */
+    boolean checkAccountExist(Long userId, String userAccount);
+
     QueryWrapper<User> getQueryWrapper(UserQueryRequest userQueryRequest);
 }

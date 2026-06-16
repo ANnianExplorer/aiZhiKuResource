@@ -36,7 +36,7 @@ defineProps<{
 .chars-outer {
   width: 100%;
   /* 与 scale 后的视觉高度保持一致，避免多余留白 */
-  height: 248px;
+  height: 368px;
   overflow: hidden;
   position: relative;
   display: flex;
@@ -50,7 +50,7 @@ defineProps<{
   bottom: 0;
   left: 50%;
   width: 550px;
-  height: 400px;
+  height: 500px;
   /* 先居中再缩放，transform-origin 底部中心保证角色"站"在底部 */
   transform: translateX(-50%) scaleX(0.62) scaleY(0.62);
   transform-origin: bottom center;

@@ -208,6 +208,11 @@ declare namespace API {
     base64Image?: string
   }
 
+  type checkCredentialExistsParams = {
+    type: string
+    identifier: string
+  }
+
   type CreateOutPaintingTaskResponse = {
     output?: Output
     code?: string
@@ -793,6 +798,7 @@ declare namespace API {
 
   type UserOnlyUpdateRequest = {
     id?: number
+    userAccount?: string
     userName?: string
     userAvatar?: string
     userProfile?: string

@@ -35,6 +35,7 @@
             placeholder="请输入邮箱"
             size="large"
             @search="onEmailSearch"
+            @blur="checkEmailExists"
           >
             <template #prefix>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" opacity="0.5">
@@ -43,12 +44,13 @@
               </svg>
             </template>
           </a-auto-complete>
+          <div v-if="emailExistsError" class="exists-error">{{ emailExistsError }}</div>
         </a-form-item>
 
         <a-form-item name="verifyCode" :rules="[{ required: true, message: '请输入验证码' }]">
           <div class="code-row">
             <a-input v-model:value="form.verifyCode" placeholder="邮箱验证码" size="large" style="flex: 1" />
-            <a-button size="large" :disabled="countdown > 0" class="send-code-btn" @click="sendCode">
+            <a-button size="large" :disabled="countdown > 0 || !!emailExistsError" class="send-code-btn" @click="sendCode">
               {{ countdown > 0 ? `${countdown}s` : '获取验证码' }}
             </a-button>
           </div>
@@ -69,13 +71,36 @@ import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import myAxios from '@/request'
-import { bindEmail } from '@/api/userBindController'
+import { bindEmail, checkCredentialExists } from '@/api/userBindController'
+import { CREDENTIAL_TYPE_ENUM } from '@/constants/credential'
 
 const router = useRouter()
 const loading = ref(false)
 const countdown = ref(0)
 const cardEntered = ref(false)
+const emailExistsError = ref('')
 const form = ref({ email: '', verifyCode: '' })
+
+/** 检查邮箱是否已被其他用户绑定 */
+const checkEmailExists = async () => {
+  if (!form.value.email || !form.value.email.includes('@')) {
+    emailExistsError.value = ''
+    return
+  }
+  try {
+    const res = await checkCredentialExists({
+      type: CREDENTIAL_TYPE_ENUM.EMAIL,
+      identifier: form.value.email,
+    })
+    if (res.data.code === 0 && res.data.data === true) {
+      emailExistsError.value = '该邮箱已被其他账号绑定'
+    } else {
+      emailExistsError.value = ''
+    }
+  } catch {
+    emailExistsError.value = ''
+  }
+}
 
 // 邮箱自动补全
 const EMAIL_SUFFIXES = ['qq.com', '163.com', '126.com', 'gmail.com', 'outlook.com', 'hotmail.com', 'yahoo.com', 'sina.com', 'sohu.com', 'foxmail.com']
@@ -105,7 +130,7 @@ const sendCode = async () => {
   }
   try {
     const res = await myAxios.post('/user/send-verify-code', null, {
-      params: { type: 'email', target: form.value.email },
+      params: { type: CREDENTIAL_TYPE_ENUM.EMAIL, target: form.value.email },
     })
     if (res.data.code === 0) {
       message.success('验证码已发送')
@@ -274,5 +299,11 @@ const goBack = () => {
   border-radius: 12px !important;
   border-color: rgba(0, 0, 0, 0.1) !important;
   background: rgba(255, 255, 255, 0.85) !important;
+}
+
+.exists-error {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #ff4d4f;
 }
 </style>

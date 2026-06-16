@@ -12,6 +12,13 @@ import lombok.Data;
 
 @Data
 public class UserUpdateWrapperRequest {
+    /**
+     * 用户基本信息更新
+     */
     private UserOnlyUpdateRequest updateRequest;
+
+    /**
+     * 用户密码更新
+     */
     private UserPasswordEditRequest editRequest;
 }

@@ -347,6 +347,7 @@ import { useLoginUserStore } from '@/stores/useLoginUserStore'
 import myAxios from '@/request'
 import WechatLoginPanel from '@/components/login/WechatLoginPanel.vue'
 import LoginCharacters from '@/components/login/LoginCharacters.vue'
+import { CREDENTIAL_TYPE_ENUM, CREDENTIAL_TYPE_MAP, type CredentialType } from '@/constants/credential'
 
 const router = useRouter()
 const route = useRoute()
@@ -563,7 +564,7 @@ const handlePhoneLogin = async () => {
       const { accessToken, user } = res.data.data
       handleLoginSuccess(accessToken, user)
     } else if (res.data.code === 40301) {
-      showCredentialChoice('phone', phoneForm.value.phone)
+      showCredentialChoice(CREDENTIAL_TYPE_ENUM.PHONE, phoneForm.value.phone)
     } else {
       message.error(res.data.message || '登录失败')
     }
@@ -584,7 +585,7 @@ const handleEmailLogin = async () => {
       const { accessToken, user } = res.data.data
       handleLoginSuccess(accessToken, user)
     } else if (res.data.code === 40301) {
-      showCredentialChoice('email', emailForm.value.email)
+      showCredentialChoice(CREDENTIAL_TYPE_ENUM.EMAIL, emailForm.value.email)
     } else {
       message.error(res.data.message || '登录失败')
     }
@@ -595,11 +596,11 @@ const handleEmailLogin = async () => {
 
 // ── 凭证选择弹窗（首次使用手机号/邮箱时） ───────────────────────────────
 /**
- * @param type   凭证类型：'phone' | 'email'
+ * @param type   凭证类型：CREDENTIAL_TYPE_ENUM.PHONE | CREDENTIAL_TYPE_ENUM.EMAIL
  * @param value  凭证值（手机号或邮箱地址）
  */
-const showCredentialChoice = (type: 'phone' | 'email', value: string) => {
-  const typeName = type === 'phone' ? '手机号' : '邮箱'
+const showCredentialChoice = (type: CredentialType, value: string) => {
+  const typeName = CREDENTIAL_TYPE_MAP[type] || '凭证'
   Modal.confirm({
     title: `${typeName} ${value} 尚未注册`,
     content: '请选择操作方式：',
@@ -648,7 +649,7 @@ const sendSms = async () => {
   }
   try {
     const res = await myAxios.post('/user/send-verify-code', null, {
-      params: { type: 'phone', target: phoneForm.value.phone },
+      params: { type: CREDENTIAL_TYPE_ENUM.PHONE, target: phoneForm.value.phone },
     })
     if (res.data.code === 0) {
       message.success('验证码已发送，请注意查收')
@@ -669,7 +670,7 @@ const sendEmail = async () => {
   }
   try {
     const res = await myAxios.post('/user/send-verify-code', null, {
-      params: { type: 'email', target: emailForm.value.email },
+      params: { type: CREDENTIAL_TYPE_ENUM.EMAIL, target: emailForm.value.email },
     })
     if (res.data.code === 0) {
       message.success('验证码已发送，请注意查收')

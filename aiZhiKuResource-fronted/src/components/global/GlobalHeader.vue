@@ -118,14 +118,14 @@
                 </div>
                 <div class="credential-info">
                   <span class="credential-label">手机号</span>
-                  <span class="credential-value" :class="{ bound: hasCredential('phone') }">
-                    {{ getCredentialDisplay('phone') }}
+                  <span class="credential-value" :class="{ bound: hasCredential(CREDENTIAL_TYPE_ENUM.PHONE) }">
+                    {{ getCredentialDisplay(CREDENTIAL_TYPE_ENUM.PHONE) }}
                   </span>
                 </div>
                 <button
-                  v-if="hasCredential('phone')"
+                  v-if="hasCredential(CREDENTIAL_TYPE_ENUM.PHONE)"
                   class="credential-unbind-btn"
-                  @click="handleUnbind('phone')"
+                  @click="handleUnbind(CREDENTIAL_TYPE_ENUM.PHONE)"
                 >
                   解绑
                 </button>
@@ -144,14 +144,14 @@
                 </div>
                 <div class="credential-info">
                   <span class="credential-label">邮箱</span>
-                  <span class="credential-value" :class="{ bound: hasCredential('email') }">
-                    {{ getCredentialDisplay('email') }}
+                  <span class="credential-value" :class="{ bound: hasCredential(CREDENTIAL_TYPE_ENUM.EMAIL) }">
+                    {{ getCredentialDisplay(CREDENTIAL_TYPE_ENUM.EMAIL) }}
                   </span>
                 </div>
                 <button
-                  v-if="hasCredential('email')"
+                  v-if="hasCredential(CREDENTIAL_TYPE_ENUM.EMAIL)"
                   class="credential-unbind-btn"
-                  @click="handleUnbind('email')"
+                  @click="handleUnbind(CREDENTIAL_TYPE_ENUM.EMAIL)"
                 >
                   解绑
                 </button>
@@ -170,11 +170,11 @@
                 </div>
                 <div class="credential-info">
                   <span class="credential-label">微信</span>
-                  <span class="credential-value" :class="{ bound: hasCredential('wechat_mp') }">
-                    {{ getCredentialDisplay('wechat_mp') }}
+                  <span class="credential-value" :class="{ bound: hasCredential(CREDENTIAL_TYPE_ENUM.WECHAT_MP) }">
+                    {{ getCredentialDisplay(CREDENTIAL_TYPE_ENUM.WECHAT_MP) }}
                   </span>
                 </div>
-                <button v-if="hasCredential('wechat_mp')" class="credential-unbind-btn" @click="handleUnbind('wechat_mp')">
+                <button v-if="hasCredential(CREDENTIAL_TYPE_ENUM.WECHAT_MP)" class="credential-unbind-btn" @click="handleUnbind(CREDENTIAL_TYPE_ENUM.WECHAT_MP)">
                   解绑
                 </button>
                 <button v-else class="credential-bind-btn" @click="showComingSoon('绑定微信')">
@@ -286,6 +286,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useLoginUserStore } from '@/stores/useLoginUserStore'
 import { userLogout, updateByUser } from '@/api/userController'
 import { listCredentials, unbind } from '@/api/userBindController'
+import { CREDENTIAL_TYPE_ENUM, CREDENTIAL_TYPE_MAP, type CredentialType } from '@/constants/credential'
 
 const router = useRouter()
 const route = useRoute()
@@ -463,16 +464,16 @@ const hasCredential = (type: string) => {
 }
 
 /** 获取凭证显示文本 */
-const getCredentialDisplay = (type: string) => {
+const getCredentialDisplay = (type: CredentialType) => {
   const cred = credentials.value.find(c => c.oauthType === type)
   if (!cred) return '未绑定'
 
   const value = cred.openId || ''
-  if (type === 'phone') {
+  if (type === CREDENTIAL_TYPE_ENUM.PHONE) {
     // 手机号脱敏：138****8888
     return value.length >= 7 ? value.substring(0, 3) + '****' + value.substring(value.length - 4) : value
   }
-  if (type === 'email') {
+  if (type === CREDENTIAL_TYPE_ENUM.EMAIL) {
     // 邮箱脱敏：q****@qq.com
     const atIndex = value.indexOf('@')
     if (atIndex > 0) {
@@ -482,15 +483,15 @@ const getCredentialDisplay = (type: string) => {
     }
     return value
   }
-  if (type === 'wechat_mp') {
+  if (type === CREDENTIAL_TYPE_ENUM.WECHAT_MP) {
     return '已绑定'
   }
   return value
 }
 
 /** 解绑凭证 */
-const handleUnbind = (type: string) => {
-  const typeName = type === 'phone' ? '手机号' : type === 'email' ? '邮箱' : '微信'
+const handleUnbind = (type: CredentialType) => {
+  const typeName = CREDENTIAL_TYPE_MAP[type] || '凭证'
   Modal.confirm({
     title: `解绑${typeName}`,
     content: `确定要解绑${typeName}吗？解绑后将无法使用${typeName}登录。`,
@@ -538,7 +539,7 @@ const isPasswordEditing = computed(() => {
 })
 
 const handleUpdateUserInfo = async () => {
-  const { id, userName, userAvatar, userProfile, oldPassword, newPassword, checkPassword } =
+  const { id, userAccount, userName, userAvatar, userProfile, oldPassword, newPassword, checkPassword } =
     updateUserForm.value
 
   if (isPasswordEditing.value) {
@@ -555,6 +556,7 @@ const handleUpdateUserInfo = async () => {
   const updateBody: any = {
     updateRequest: {
       id,
+      userAccount,
       userName,
       userAvatar,
       userProfile,

@@ -81,4 +81,24 @@ public class UserBindController {
         userOauthService.unbindCredential(UserContext.getUserId(), type);
         return ResultUtils.success(true);
     }
+
+    /**
+     * 检查凭证是否已被其他用户使用
+     *
+     * @param  type       凭证类型（如：phone、email等）
+     * @param  identifier 凭证值（如：手机号、邮箱等）
+     * @return true=已被其他用户占用，false=可使用
+     */
+    @GetMapping("/check")
+    public BaseResponse<Boolean> checkCredentialExists(@RequestParam String type, @RequestParam String identifier) {
+        // 参数校验
+        ThrowUtils.throwIf(type == null || type.isEmpty(), ErrorCode.PARAMS_ERROR, "凭证类型不能为空");
+        ThrowUtils.throwIf(identifier == null || identifier.isEmpty(), ErrorCode.PARAMS_ERROR, "凭证值不能为空");
+
+        // 查询凭证是否存在且属于其他用户
+        var credential = userOauthService.findByTypeAndIdentifier(type, identifier);
+        boolean exists = credential != null && !credential.getUserId().equals(UserContext.getUserId());
+
+        return ResultUtils.success(exists);
+    }
 }
