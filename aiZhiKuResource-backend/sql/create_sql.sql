@@ -146,7 +146,7 @@ CREATE TABLE `user_oauth` (
                               `expireTime`  datetime NULL COMMENT '令牌过期时间',
                               `createTime`  datetime DEFAULT CURRENT_TIMESTAMP,
                               `updateTime`  datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-                              `isDelete`    tinyint DEFAULT 0 NOT NULL COMMENT '是否删除',
+#                               `isDelete`    tinyint DEFAULT 0 NOT NULL COMMENT '是否删除', # 因为解绑和重复绑定逻辑中，有逻辑删除字段会出错
                               UNIQUE KEY `uk_oauth` (`oauthType`, `openId`),
                               INDEX `idx_userId` (`userId`)
 ) COMMENT '第三方登录关联表（支持一个用户绑定多个平台）';

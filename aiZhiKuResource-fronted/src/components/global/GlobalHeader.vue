@@ -177,7 +177,7 @@
                 <button v-if="hasCredential(CREDENTIAL_TYPE_ENUM.WECHAT_MP)" class="credential-unbind-btn" @click="handleUnbind(CREDENTIAL_TYPE_ENUM.WECHAT_MP)">
                   解绑
                 </button>
-                <button v-else class="credential-bind-btn" @click="showComingSoon('绑定微信')">
+                <button v-else class="credential-bind-btn" @click="router.push('/user/bindwechat')">
                   绑定
                 </button>
               </div>

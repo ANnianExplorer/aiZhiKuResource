@@ -13,13 +13,11 @@
             <result property="expireTime" column="expireTime" jdbcType="TIMESTAMP"/>
             <result property="createTime" column="createTime" jdbcType="TIMESTAMP"/>
             <result property="updateTime" column="updateTime" jdbcType="TIMESTAMP"/>
-            <result property="isDelete" column="isDelete" jdbcType="TINYINT"/>
     </resultMap>
 
     <sql id="Base_Column_List">
         id,userId,oauthType,
         openId,unionId,accessToken,
-        expireTime,createTime,updateTime,
-        isDelete
+        expireTime,createTime,updateTime
     </sql>
 </mapper>

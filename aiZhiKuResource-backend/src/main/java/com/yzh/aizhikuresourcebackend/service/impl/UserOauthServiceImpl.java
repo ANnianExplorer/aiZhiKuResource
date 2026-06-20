@@ -45,9 +45,9 @@ public class UserOauthServiceImpl extends ServiceImpl<UserOauthMapper, UserOauth
         ThrowUtils.throwIf(LoginOauthType.getByValue(oauthType) == null, ErrorCode.PARAMS_ERROR, "登录凭证类型错误");
         return this.getOne(new LambdaQueryWrapper<UserOauth>()
                 .eq(UserOauth::getOauthType, oauthType)
-                .eq(UserOauth::getOpenId, identifier));
+                .eq(UserOauth::getOpenId, identifier)
+        );
     }
-
     // ── 原子注册（供 PhoneLoginStrategy / EmailLoginStrategy 调用）─────────
 
     /**
@@ -157,18 +157,18 @@ public class UserOauthServiceImpl extends ServiceImpl<UserOauthMapper, UserOauth
             this.save(credential);
             log.info("凭证绑定成功: userId={}, type={}", userId, oauthType);
         } catch (DuplicateKeyException e) {
-            // 唯一约束冲突：判断是幂等（自己已绑定）还是冲突（其他账号）
+            // 唯一约束冲突：先查活跃记录
             UserOauth existing = findByTypeAndIdentifier(oauthType, identifier);
-            if (existing == null) {
-                // 插入失败但查不到，极端情况（逻辑删除竞争），重试提示
-                throw new BusinessException(ErrorCode.SYSTEM_ERROR, "绑定操作异常，请稍后重试");
+            if (existing != null) {
+                if (!existing.getUserId().equals(userId)) {
+                    throw new BusinessException(ErrorCode.PARAMS_ERROR,
+                            "该" + typeName + "已被其他账号绑定，无法重复绑定");
+                }
+                log.info("凭证已绑定（幂等）: userId={}, type={}", userId, oauthType);
+                return;
             }
-            if (!existing.getUserId().equals(userId)) {
-                throw new BusinessException(ErrorCode.PARAMS_ERROR,
-                        "该" + typeName + "已被其他账号绑定，无法重复绑定");
-            }
-            // 当前用户已绑定，幂等返回
-            log.info("凭证已绑定（幂等）: userId={}, type={}", userId, oauthType);
+            // 极端情况：插入失败且查不到任何记录
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "绑定操作异常，请稍后重试");
         }
 
     }

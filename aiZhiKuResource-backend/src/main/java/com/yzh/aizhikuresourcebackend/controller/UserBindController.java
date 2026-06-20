@@ -10,10 +10,12 @@ import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.service.UserOauthService;
 import com.yzh.aizhikuresourcebackend.service.VerifyCodeService;
+import com.yzh.aizhikuresourcebackend.service.WechatMpService;
 import jakarta.annotation.Resource;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/user/bind")
@@ -24,6 +26,28 @@ public class UserBindController {
 
     @Resource
     private VerifyCodeService verifyCodeService;
+
+    @Resource
+    private WechatMpService wechatMpService;
+
+    /**
+     * 获取绑定微信二维码（需要登录）
+     * 返回 sceneId + qrcodeUrl，前端用 sceneId 轮询绑定状态
+     */
+    @GetMapping("/wechat/qrcode")
+    public BaseResponse<Map<String, String>> getBindWechatQrcode() {
+        return ResultUtils.success(wechatMpService.createBindQrCode(UserContext.getUserId()));
+    }
+
+    /**
+     * 轮询绑定微信状态
+     * 返回 status: waiting / done / expired
+     * done 时可能 success=true（绑定成功）或 success=false（微信已被其他账号绑定）
+     */
+    @GetMapping("/wechat/status")
+    public BaseResponse<Map<String, Object>> checkBindWechatStatus(@RequestParam String sceneId) {
+        return ResultUtils.success(wechatMpService.checkBindStatus(sceneId));
+    }
 
     /**
      * 绑定手机号

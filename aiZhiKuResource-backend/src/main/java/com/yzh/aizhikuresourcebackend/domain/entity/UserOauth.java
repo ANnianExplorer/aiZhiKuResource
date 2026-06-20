@@ -62,8 +62,8 @@ public class UserOauth implements Serializable {
     /**
      * 是否删除
      */
-    @TableLogic
-    private Integer isDelete;
+//    @TableLogic
+//    private Integer isDelete;
 
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;

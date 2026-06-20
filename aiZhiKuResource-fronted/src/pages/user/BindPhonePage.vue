@@ -71,10 +71,11 @@ import { message } from 'ant-design-vue'
 import myAxios from '@/request'
 import { bindPhone, checkCredentialExists } from '@/api/userBindController'
 import { CREDENTIAL_TYPE_ENUM } from '@/constants/credential'
+import { useCountdown } from '@/utils/useCountdown'
 
 const router = useRouter()
 const loading = ref(false)
-const countdown = ref(0)
+const { countdown, start: startCountdown } = useCountdown()
 const cardEntered = ref(false)
 const phoneExistsError = ref('')
 const form = ref({ phone: '', verifyCode: '' })
@@ -123,15 +124,6 @@ const sendCode = async () => {
   } catch {
     message.error('网络异常')
   }
-}
-
-/** 倒计时 */
-const startCountdown = () => {
-  countdown.value = 60
-  const timer = setInterval(() => {
-    countdown.value--
-    if (countdown.value <= 0) clearInterval(timer)
-  }, 1000)
 }
 
 /** 提交绑定 */

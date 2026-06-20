@@ -220,6 +220,10 @@ declare namespace API {
     base64Image?: string
   }
 
+  type checkBindWechatStatusParams = {
+    sceneId: string
+  }
+
   type checkCredentialExistsParams = {
     type: string
     identifier: string
@@ -397,8 +401,6 @@ declare namespace API {
     bestQuality?: boolean
     limitImageSize?: boolean
     addWatermark?: boolean
-    yscale?: number
-    xscale?: number
     xScale?: number
     yScale?: number
   }

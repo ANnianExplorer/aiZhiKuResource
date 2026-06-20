@@ -3,6 +3,7 @@ import UserLoginPage from '@/pages/user/UserLoginPage.vue'
 import UserRegisterPage from '@/pages/user/UserRegisterPage.vue'
 import BindPhonePage from '@/pages/user/BindPhonePage.vue'
 import BindEmailPage from '@/pages/user/BindEmailPage.vue'
+import BindWechatPage from '@/pages/user/BindWechatPage.vue'
 import UserManagePage from '@/pages/admin/UserManagePage.vue'
 import PictureManagePage from '@/pages/admin/PictureManagePage.vue'
 import HomePage from '@/pages/HomePage.vue'
@@ -75,6 +76,15 @@ const router = createRouter({
       path: '/user/bindemail',
       name: '绑定邮箱',
       component: BindEmailPage,
+      meta: {
+        layout: 'standalone',
+        access: ACCESS_ENUM.USER,
+      },
+    },
+    {
+      path: '/user/bindwechat',
+      name: '绑定微信',
+      component: BindWechatPage,
       meta: {
         layout: 'standalone',
         access: ACCESS_ENUM.USER,

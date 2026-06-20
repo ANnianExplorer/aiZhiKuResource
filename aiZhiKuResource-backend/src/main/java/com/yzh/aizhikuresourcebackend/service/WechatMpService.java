@@ -44,6 +44,25 @@ public interface WechatMpService {
     User findOrCreateUser(String openId);
 
     /**
+     * 创建绑定微信二维码
+     * <p>
+     *     与登录二维码的区别：sceneId 带 "bind:" 前缀，回调时走绑定逻辑而非登录逻辑
+     * </p>
+     *
+     * @param userId 当前登录用户ID
+     * @return 二维码信息（sceneId + qrcodeUrl）
+     */
+    Map<String, String> createBindQrCode(Long userId);
+
+    /**
+     * 检查绑定微信状态（轮询）
+     *
+     * @param sceneId 绑定场景ID
+     * @return 绑定状态信息
+     */
+    Map<String, Object> checkBindStatus(String sceneId);
+
+    /**
      * 获取微信access_token
      *
      * @return access_token

@@ -10,8 +10,8 @@
           <a-spin tip="加载中..." />
         </div>
       </div>
-      <p class="tip">使用微信扫码，关注公众号即可登录</p>
-      <p class="expire-tip">二维码 1 分钟内有效</p>
+      <p class="tip">{{ tipText }}</p>
+      <p class="expire-tip" :class="{ urgent: countdown <= 10 }">二维码 {{ countdown }} 秒后过期</p>
     </div>
 
     <!-- 扫码成功，等待跳转 -->
@@ -36,8 +36,30 @@ import { ref, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { useLoginUserStore } from '@/stores/useLoginUserStore'
-import myAxios from '@/request'
+import { getLoginQrcode, checkLoginStatus } from '@/api/wechatController'
 import { WECHAT_LOGIN_STATUS, type WechatLoginStatusType } from '@/constants/wechat'
+import { useCountdown } from '@/utils/useCountdown'
+
+const props = withDefaults(defineProps<{
+  /** 获取二维码的 API 函数 */
+  initApi?: () => Promise<any>
+  /** 轮询状态的 API 函数，参数为 sceneId */
+  pollApi?: (params: { sceneId: string }) => Promise<any>
+  /** 提示文字 */
+  tipText?: string
+  /** 为 true 时，done 后不自动存储 token 和跳转（由父组件处理） */
+  noAutoNavigate?: boolean
+}>(), {
+  initApi: getLoginQrcode,
+  pollApi: checkLoginStatus,
+  tipText: '使用微信扫码，关注公众号即可登录',
+  noAutoNavigate: false,
+})
+
+const emit = defineEmits<{
+  (e: 'done', data: any): void
+  (e: 'error', message: string): void
+}>()
 
 const router = useRouter()
 const route = useRoute()   // 用于读取 ?redirect= 参数，扫码成功后跳回原页面
@@ -48,14 +70,21 @@ const sceneId = ref('')                                   // 场景值，轮询�
 const status = ref<WechatLoginStatusType>(WECHAT_LOGIN_STATUS.WAITING)
 let pollTimer: ReturnType<typeof setInterval> | null = null
 
+// 倒计时：归零时自动标记过期
+const { countdown, start: startCountdown, stop: stopCountdown } = useCountdown({
+  onFinish: () => {
+    stopPoll()
+    status.value = WECHAT_LOGIN_STATUS.EXPIRED
+  },
+})
+
 /**
  * 初始化：获取二维码并开始轮询
- * 接口：GET /wechat/qrcode → { qrcodeUrl, sceneId }
  */
 const init = async () => {
   status.value = WECHAT_LOGIN_STATUS.WAITING
   qrcodeUrl.value = ''
-  const res = await myAxios.get('/wechat/qrcode')
+  const res = await props.initApi()
   if (res.data.code === 0) {
     qrcodeUrl.value = res.data.data.qrcodeUrl
     sceneId.value = res.data.data.sceneId
@@ -65,30 +94,42 @@ const init = async () => {
 
 /**
  * 每 2 秒轮询一次扫码状态
- * 接口：GET /wechat/login-status?sceneId=xxx
- * 后端返回 status: 'done'（扫码完成）| 'expired'（二维码过期）| 'waiting'（等待中）
  */
 const startPoll = () => {
   stopPoll()  // 防止重复启动多个定时器
+  startCountdown()  // 启动 60s 倒计时
+
   pollTimer = setInterval(async () => {
-    const res = await myAxios.get('/wechat/login-status', {
-      params: { sceneId: sceneId.value },
-    })
+    const res = await props.pollApi({ sceneId: sceneId.value })
     if (res.data.code !== 0) return
 
-    const { status: s, accessToken, user } = res.data.data
+    const data = res.data.data
+    const { status: s } = data
+
     if (s === WECHAT_LOGIN_STATUS.DONE) {
-      // 扫码成功：先显示成功提示，延迟跳转
       stopPoll()
+
+      // 绑定模式：检查是否绑定失败（success === false）
+      if (data.success === false) {
+        status.value = WECHAT_LOGIN_STATUS.EXPIRED
+        emit('error', data.errorMsg || '绑定失败')
+        return
+      }
+
+      // 成功：显示扫码成功提示
       status.value = WECHAT_LOGIN_STATUS.SCANNED
-      localStorage.setItem('accessToken', accessToken)
-      loginUserStore.setLoginUser(user)
-      // 延迟 1.5 秒跳转，让用户看到成功提示
-      setTimeout(() => {
-        message.success('登录成功')
-        const redirect = route.query.redirect as string
-        router.push(redirect || '/')
-      }, 1500)
+      emit('done', data)
+
+      // 登录模式（默认）：自动存储 token 并跳转
+      if (!props.noAutoNavigate && data.accessToken) {
+        localStorage.setItem('accessToken', data.accessToken)
+        loginUserStore.setLoginUser(data.user)
+        setTimeout(() => {
+          message.success('登录成功')
+          const redirect = route.query.redirect as string
+          router.push(redirect || '/')
+        }, 1500)
+      }
     } else if (s === WECHAT_LOGIN_STATUS.EXPIRED) {
       // 二维码过期：停止轮询，显示过期提示和重新获取按钮
       stopPoll()
@@ -98,12 +139,13 @@ const startPoll = () => {
   }, 2000)
 }
 
-/** 停止轮询（组件销毁或二维码过期时调用） */
+/** 停止轮询和倒计时（组件销毁或二维码过期时调用） */
 const stopPoll = () => {
   if (pollTimer) {
     clearInterval(pollTimer)
     pollTimer = null
   }
+  stopCountdown()
 }
 
 // 组件挂载时自动初始化
@@ -142,6 +184,12 @@ onUnmounted(stopPoll)
 .expire-tip {
   color: #999;
   font-size: 12px;
+  transition: color 0.3s;
+}
+
+.expire-tip.urgent {
+  color: #ff4d4f;
+  font-weight: 500;
 }
 
 .expired {

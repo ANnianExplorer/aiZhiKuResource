@@ -348,6 +348,7 @@ import myAxios from '@/request'
 import WechatLoginPanel from '@/components/login/WechatLoginPanel.vue'
 import LoginCharacters from '@/components/login/LoginCharacters.vue'
 import { CREDENTIAL_TYPE_ENUM, CREDENTIAL_TYPE_MAP, type CredentialType } from '@/constants/credential'
+import { useCountdown } from '@/utils/useCountdown'
 
 const router = useRouter()
 const route = useRoute()
@@ -436,8 +437,8 @@ const fetchCaptcha = async () => {
 const passwordForm = ref({ userAccount: '', userPassword: '', captchaCode: '' })
 const phoneForm = ref({ phone: '', verifyCode: '' })
 const emailForm = ref({ email: '', verifyCode: '' })
-const phoneCountdown = ref(0)
-const emailCountdown = ref(0)
+const { countdown: phoneCountdown, start: startPhoneCountdown } = useCountdown()
+const { countdown: emailCountdown, start: startEmailCountdown } = useCountdown()
 
 // ── 邮箱自动补全 ──────────────────────────────────────────────────────────
 /** 常用邮箱后缀列表 */
@@ -631,16 +632,6 @@ const showCredentialChoice = (type: CredentialType, value: string) => {
   })
 }
 
-// ── 验证码倒计时工具 ──────────────────────────────────────────────────────
-/** 启动 60s 倒计时，防止重复发送 */
-const startCountdown = (counter: typeof phoneCountdown) => {
-  counter.value = 60
-  const timer = setInterval(() => {
-    counter.value--
-    if (counter.value <= 0) clearInterval(timer)
-  }, 1000)
-}
-
 // ── 发送短信验证码 ────────────────────────────────────────────────────────
 const sendSms = async () => {
   if (!phoneForm.value.phone) {
@@ -653,7 +644,7 @@ const sendSms = async () => {
     })
     if (res.data.code === 0) {
       message.success('验证码已发送，请注意查收')
-      startCountdown(phoneCountdown)
+      startPhoneCountdown()
     } else {
       message.error(res.data.message || '发送失败，请稍后重试')
     }
@@ -674,7 +665,7 @@ const sendEmail = async () => {
     })
     if (res.data.code === 0) {
       message.success('验证码已发送，请注意查收')
-      startCountdown(emailCountdown)
+      startEmailCountdown()
     } else {
       message.error(res.data.message || '发送失败，请稍后重试')
     }

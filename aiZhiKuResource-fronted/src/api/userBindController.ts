@@ -63,3 +63,26 @@ export async function unbind(
     ...(options || {}),
   })
 }
+
+/** 此处后端没有提供注释 GET /user/bind/wechat/qrcode */
+export async function getBindWechatQrcode(options?: { [key: string]: any }) {
+  return request<API.BaseResponseMapStringString>('/user/bind/wechat/qrcode', {
+    method: 'GET',
+    ...(options || {}),
+  })
+}
+
+/** 此处后端没有提供注释 GET /user/bind/wechat/status */
+export async function checkBindWechatStatus(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.checkBindWechatStatusParams,
+  options?: { [key: string]: any }
+) {
+  return request<API.BaseResponseMapStringObject>('/user/bind/wechat/status', {
+    method: 'GET',
+    params: {
+      ...params,
+    },
+    ...(options || {}),
+  })
+}

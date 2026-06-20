@@ -103,8 +103,9 @@ public class WechatController {
                 // 4. 处理扫码事件，关联登录会话
                 wechatMpService.onScan(sceneId, fromUserName);
 
-                // 5. 响应用户
-                return buildTextResponse(fromUserName, "欢迎关注！登录成功");
+                // 5. 响应用户（根据场景区分提示）
+                String replyMsg = sceneId.startsWith("bind:") ? "绑定成功！" : "欢迎关注！登录成功";
+                return buildTextResponse(fromUserName, replyMsg);
             }
             return "success";
         } catch (Exception e) {
