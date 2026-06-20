@@ -180,4 +180,46 @@ public class VerifyCodeServiceImpl implements VerifyCodeService {
         }
     }
 
+    /**
+     * 预取验证码 只校验验证码正确性，不消耗（不从 Redis 删除）
+     *
+     * @param type   phone / email
+     * @param target 手机号 / 邮箱
+     * @param code   验证码
+     */
+    @Override
+    public void peek(String type, String target, String code) {
+        String codeKey  = CODE_KEY_PREFIX + type + ":" + target;
+        String errorKey = ERROR_KEY_PREFIX + type + ":" + target;
+
+        // 1. 错误次数检查（防暴力枚举，与 verify 保持一致）
+        String errorCount = stringRedisTemplate.opsForValue().get(errorKey);
+        if (errorCount != null && Integer.parseInt(errorCount) >= MAX_ERROR_COUNT) {
+            stringRedisTemplate.delete(codeKey);
+            stringRedisTemplate.delete(errorKey);
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "错误次数过多，请重新获取验证码");
+        }
+
+        // 2. 验证码存在性检查
+        String cached = stringRedisTemplate.opsForValue().get(codeKey);
+        if (cached == null) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "验证码不存在或已过期，请重新获取");
+        }
+
+        // 3. 正确性校验（错误时照样计数，防止靠 peek 暴力破解）
+        if (!cached.equals(code)) {
+            Long newCount = stringRedisTemplate.opsForValue().increment(errorKey);
+            stringRedisTemplate.expire(errorKey, CODE_EXPIRE);
+            long remain = MAX_ERROR_COUNT - (newCount == null ? 1L : newCount);
+            if (remain <= 0) {
+                stringRedisTemplate.delete(codeKey);
+                stringRedisTemplate.delete(errorKey);
+                throw new BusinessException(ErrorCode.OPERATION_ERROR, "错误次数过多，请重新获取验证码");
+            }
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "验证码错误，剩余次数：" + remain);
+        }
+
+        // 4. 验证码正确 —— 不删除！留给第二次 verify() 消耗
+        // 注意：这里不重置错误计数，避免攻击者通过"先 peek 成功、再暴力 verify"绕过限制
+    }
 }

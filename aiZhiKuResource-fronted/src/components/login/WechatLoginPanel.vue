@@ -28,6 +28,13 @@
       <a-button @click="init">重新获取</a-button>
     </div>
 
+    <!-- 业务错误（如：微信已被其他账号绑定、获取二维码失败等） -->
+    <div v-else-if="status === WECHAT_LOGIN_STATUS.ERROR" class="error-state">
+      <div class="error-icon">❌</div>
+      <p class="error-msg">{{ errorMessage }}</p>
+      <a-button @click="init">重新获取</a-button>
+    </div>
+
   </div>
 </template>
 
@@ -68,6 +75,7 @@ const loginUserStore = useLoginUserStore()
 const qrcodeUrl = ref('')                                 // 后端生成的带参二维码图片 URL
 const sceneId = ref('')                                   // 场景值，轮询时用于查询扫码结果
 const status = ref<WechatLoginStatusType>(WECHAT_LOGIN_STATUS.WAITING)
+const errorMessage = ref('')                              // 业务错误信息（ERROR 状态时展示）
 let pollTimer: ReturnType<typeof setInterval> | null = null
 
 // 倒计时：归零时自动标记过期
@@ -84,11 +92,20 @@ const { countdown, start: startCountdown, stop: stopCountdown } = useCountdown({
 const init = async () => {
   status.value = WECHAT_LOGIN_STATUS.WAITING
   qrcodeUrl.value = ''
-  const res = await props.initApi()
-  if (res.data.code === 0) {
-    qrcodeUrl.value = res.data.data.qrcodeUrl
-    sceneId.value = res.data.data.sceneId
-    startPoll()
+  errorMessage.value = ''
+  try {
+    const res = await props.initApi()
+    if (res.data.code === 0) {
+      qrcodeUrl.value = res.data.data.qrcodeUrl
+      sceneId.value = res.data.data.sceneId
+      startPoll()
+    } else {
+      errorMessage.value = '获取二维码失败，请稍后重试'
+      status.value = WECHAT_LOGIN_STATUS.ERROR
+    }
+  } catch {
+    errorMessage.value = '网络异常，请稍后重试'
+    status.value = WECHAT_LOGIN_STATUS.ERROR
   }
 }
 
@@ -111,8 +128,9 @@ const startPoll = () => {
 
       // 绑定模式：检查是否绑定失败（success === false）
       if (data.success === false) {
-        status.value = WECHAT_LOGIN_STATUS.EXPIRED
-        emit('error', data.errorMsg || '绑定失败')
+        errorMessage.value = data.errorMsg || '绑定失败'
+        status.value = WECHAT_LOGIN_STATUS.ERROR
+        emit('error', errorMessage.value)
         return
       }
 
@@ -215,6 +233,21 @@ onUnmounted(stopPoll)
 
 .scanned-subtitle {
   color: #666;
+  margin: 0 0 16px;
+  font-size: 14px;
+}
+
+.error-state {
+  padding: 30px 0;
+}
+
+.error-icon {
+  font-size: 36px;
+  margin-bottom: 12px;
+}
+
+.error-msg {
+  color: #ff4d4f;
   margin: 0 0 16px;
   font-size: 14px;
 }

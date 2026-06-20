@@ -15,6 +15,8 @@ import com.yzh.aizhikuresourcebackend.service.VerifyCodeService;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Component;
 
+import java.util.concurrent.ConcurrentHashMap;
+
 /**
  * 手机号登录策略
  *
@@ -33,6 +35,8 @@ public class PhoneLoginStrategy implements LoginStrategy {
     @Resource
     private UserOauthService userOauthService;  // ✅ 新增
 
+    // 锁池，内存有界（注册量有限，不会无限增长）
+    private static final ConcurrentHashMap<String, Object> PHONE_LOCK_MAP = new ConcurrentHashMap<>();
     /**
      * 手机号登录
      *
@@ -65,12 +69,14 @@ public class PhoneLoginStrategy implements LoginStrategy {
         if (!confirmRegister) {
             // 凭证不存在，提示用户去绑定凭证，返回错误码让前端决策
             // 第一次请求：只查询，不校验验证码，返回 40301
+            // ✅ 用 peek：证明用户持有有效验证码，但不消耗它
+            verifyCodeService.peek(LoginOauthType.PHONE.getValue(), phone, verifyCode);
             throw new BusinessException(ErrorCode.CREDENTIAL_NOT_FOUND, "凭证未注册");
         }
 
         // 5. 凭证不存在，且 confirmRegister=true，注册新用户
         // 第二次请求：校验验证码 + 注册
-        // 用户主动选择注册新账号
+        // 用户主动选择注册新账号 / ✅ 用 verify：这次才真正消耗验证码
         verifyCodeService.verify(LoginOauthType.PHONE.getValue(), phone, verifyCode);
         user = autoRegisterByPhone(phone);
         // 4. 用户登录前还有查看是否 封禁 或 删除
@@ -94,14 +100,26 @@ public class PhoneLoginStrategy implements LoginStrategy {
      * userAccount 使用 UUID 前缀，不暴露手机号
      */
     private User autoRegisterByPhone(String phone) {
-        synchronized (("phone:" + phone).intern()) {
-            // 快速双重检查（避免不必要的事务开销）
-            UserOauth existing = userOauthService.findByTypeAndIdentifier(LoginOauthType.PHONE.getValue(), phone);
+//        synchronized (("phone:" + phone).intern()) {
+//            // 快速双重检查（避免不必要的事务开销）
+//            UserOauth existing = userOauthService.findByTypeAndIdentifier(LoginOauthType.PHONE.getValue(), phone);
+//            if (existing != null) {
+//                return userService.getById(existing.getUserId());
+//            }
+//            // 不存在，委托给 userOauthService 的public方法，确保事务正确提交
+//            return userOauthService.registerByCredential(LoginOauthType.PHONE.getValue(), phone, UserConstant.DEFAULT_REGISTER_PASSWORD);
+//        }
+        Object lock = PHONE_LOCK_MAP.computeIfAbsent(phone, k -> new Object());
+        synchronized (lock) {
+            UserOauth existing = userOauthService.findByTypeAndIdentifier(
+                    LoginOauthType.PHONE.getValue(), phone);
             if (existing != null) {
                 return userService.getById(existing.getUserId());
             }
-            // 不存在，委托给 userOauthService 的public方法，确保事务正确提交
-            return userOauthService.registerByCredential(LoginOauthType.PHONE.getValue(), phone, UserConstant.DEFAULT_REGISTER_PASSWORD);
+            User user = userOauthService.registerByCredential(
+                    LoginOauthType.PHONE.getValue(), phone, UserConstant.DEFAULT_REGISTER_PASSWORD);
+            PHONE_LOCK_MAP.remove(phone); // 注册完即时清理
+            return user;
         }
 //            // 双重检查，拿到到锁后，再次检查
 //            LambdaQueryWrapper<User> wrapper = new LambdaQueryWrapper<User>();

@@ -167,7 +167,7 @@
 
         <!-- ── 手机号登录表单 ────────────────────────────── -->
         <div v-show="activeMode === 'phone'" class="form-body">
-          <a-form :model="phoneForm" @finish="handlePhoneLogin" autocomplete="off">
+          <a-form ref="phoneFormRef" :model="phoneForm" @finish="handlePhoneLogin" autocomplete="off">
 
             <a-form-item
               name="phone"
@@ -198,7 +198,7 @@
                   size="large"
                   :disabled="phoneCountdown > 0"
                   class="send-code-btn"
-                  @click="sendSms"
+                  @click="sendVerifyCode(CREDENTIAL_TYPE_ENUM.PHONE)"
                 >
                   {{ phoneCountdown > 0 ? `${phoneCountdown}s` : '获取验证码' }}
                 </a-button>
@@ -215,7 +215,7 @@
 
         <!-- ── 邮箱登录表单 ────────────────────────────── -->
         <div v-show="activeMode === 'email'" class="form-body">
-          <a-form :model="emailForm" @finish="handleEmailLogin" autocomplete="off">
+          <a-form ref="emailFormRef" :model="emailForm" @finish="handleEmailLogin" autocomplete="off">
 
             <a-form-item
               name="email"
@@ -252,7 +252,7 @@
                   size="large"
                   :disabled="emailCountdown > 0"
                   class="send-code-btn"
-                  @click="sendEmail"
+                  @click="sendVerifyCode(CREDENTIAL_TYPE_ENUM.EMAIL)"
                 >
                   {{ emailCountdown > 0 ? `${emailCountdown}s` : '获取验证码' }}
                 </a-button>
@@ -343,6 +343,7 @@
 import { ref, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { message, Modal } from 'ant-design-vue'
+import type { FormInstance } from 'ant-design-vue'
 import { useLoginUserStore } from '@/stores/useLoginUserStore'
 import myAxios from '@/request'
 import WechatLoginPanel from '@/components/login/WechatLoginPanel.vue'
@@ -437,6 +438,8 @@ const fetchCaptcha = async () => {
 const passwordForm = ref({ userAccount: '', userPassword: '', captchaCode: '' })
 const phoneForm = ref({ phone: '', verifyCode: '' })
 const emailForm = ref({ email: '', verifyCode: '' })
+const phoneFormRef = ref<FormInstance>()
+const emailFormRef = ref<FormInstance>()
 const { countdown: phoneCountdown, start: startPhoneCountdown } = useCountdown()
 const { countdown: emailCountdown, start: startEmailCountdown } = useCountdown()
 
@@ -632,40 +635,35 @@ const showCredentialChoice = (type: CredentialType, value: string) => {
   })
 }
 
-// ── 发送短信验证码 ────────────────────────────────────────────────────────
-const sendSms = async () => {
-  if (!phoneForm.value.phone) {
-    message.warning('请先输入手机号')
-    return
-  }
-  try {
-    const res = await myAxios.post('/user/send-verify-code', null, {
-      params: { type: CREDENTIAL_TYPE_ENUM.PHONE, target: phoneForm.value.phone },
-    })
-    if (res.data.code === 0) {
-      message.success('验证码已发送，请注意查收')
-      startPhoneCountdown()
-    } else {
-      message.error(res.data.message || '发送失败，请稍后重试')
-    }
-  } catch {
-    message.error('网络异常，请稍后重试')
-  }
-}
+// ── 统一发送验证码（手机 / 邮箱） ─────────────────────────────────────────
+/**
+ * 改进点（相比原来的 sendSms / sendEmail 两个重复函数）：
+ * 1. 合并为单一函数，通过 type 参数区分，消除重复代码
+ * 2. 发送前先触发 ADesign 表单字段级校验（格式/必填），
+ *    格式不合法时直接拦截，不浪费短信/邮件配额
+ */
+const sendVerifyCode = async (type: CredentialType) => {
+  const isPhone = type === CREDENTIAL_TYPE_ENUM.PHONE
+  const formRef = isPhone ? phoneFormRef : emailFormRef
+  const target  = isPhone ? phoneForm.value.phone : emailForm.value.email
+  const startCountdown = isPhone ? startPhoneCountdown : startEmailCountdown
+  const fieldName = isPhone ? 'phone' : 'email'
 
-// ── 发送邮箱验证码 ────────────────────────────────────────────────────────
-const sendEmail = async () => {
-  if (!emailForm.value.email) {
-    message.warning('请先输入邮箱')
+  // 触发对应字段的表单校验（必填 + 格式），不通过则拦截
+  // ADesign 已在输入框下方展示具体错误提示，这里不再重复 message
+  try {
+    await formRef.value?.validate([fieldName])
+  } catch {
     return
   }
+
   try {
     const res = await myAxios.post('/user/send-verify-code', null, {
-      params: { type: CREDENTIAL_TYPE_ENUM.EMAIL, target: emailForm.value.email },
+      params: { type, target },
     })
     if (res.data.code === 0) {
       message.success('验证码已发送，请注意查收')
-      startEmailCountdown()
+      startCountdown()
     } else {
       message.error(res.data.message || '发送失败，请稍后重试')
     }

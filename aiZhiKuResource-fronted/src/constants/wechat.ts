@@ -15,6 +15,8 @@ export const WECHAT_LOGIN_STATUS = {
   DONE: 'done',
   /** 二维码过期 */
   EXPIRED: 'expired',
+  /** 业务错误（如：微信已被其他账号绑定、网络异常等） */
+  ERROR: 'error',
 } as const
 
 export type WechatLoginStatusType = typeof WECHAT_LOGIN_STATUS[keyof typeof WECHAT_LOGIN_STATUS]

@@ -1,7 +1,7 @@
 package com.yzh.aizhikuresourcebackend.service.impl;
 
-import cn.hutool.http.HttpUtil;
 import cn.hutool.core.util.URLUtil;
+import cn.hutool.http.HttpUtil;
 import com.yzh.aizhikuresourcebackend.config.wx.WxChatConfig;
 import com.yzh.aizhikuresourcebackend.constant.UserConstant;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
@@ -26,6 +26,7 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 微信业务实现类
@@ -69,6 +70,9 @@ public class WechatMpServiceImpl implements WechatMpService {
     private static final String WECHAT_QRCODE_CREATE_URL = "https://api.weixin.qq.com/cgi-bin/qrcode/create?access_token=";
     private static final String WECHAT_QRCODE_SHOW_URL = "https://mp.weixin.qq.com/cgi-bin/showqrcode?ticket=";
     private static final String WECHAT_ACCESS_TOKEN_URL = "https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential&appid=%s&secret=%s";
+
+    // 锁池，内存有界（注册量有限，不会无限增长）
+    private static final ConcurrentHashMap<String, Object> WX_LOCK_MAP = new ConcurrentHashMap<>();
 
     // ==================== 登录二维码 ====================
 
@@ -151,7 +155,7 @@ public class WechatMpServiceImpl implements WechatMpService {
             writeSessionIfPresent(key, Map.of(
                     "status", WechatLoginStatus.DONE.getValue(),
                     "success", false,
-                    "errorMsg", "该微信已被其他账号绑定"
+                    "errorMsg", "该微信已被绑定"
             ));
             log.warn("微信已被其他用户绑定: openId={}, existingUserId={}", openId, existing.getUserId());
             return;
@@ -235,12 +239,24 @@ public class WechatMpServiceImpl implements WechatMpService {
 
     @Override
     public User findOrCreateUser(String openId) {
-        synchronized (("wechat:" + openId).intern()) {
-            UserOauth existing = userOauthService.findByTypeAndIdentifier(LoginOauthType.WX.getValue(), openId);
+//        synchronized (("wechat:" + openId).intern()) {
+//            UserOauth existing = userOauthService.findByTypeAndIdentifier(LoginOauthType.WX.getValue(), openId);
+//            if (existing != null) {
+//                return userService.getById(existing.getUserId());
+//            }
+//            return userOauthService.registerByCredential(LoginOauthType.WX.getValue(), openId, UserConstant.DEFAULT_REGISTER_PASSWORD);
+//        }
+        Object lock = WX_LOCK_MAP.computeIfAbsent(openId, k -> new Object());
+        synchronized (lock) {
+            UserOauth existing = userOauthService.findByTypeAndIdentifier(
+                    LoginOauthType.WX.getValue(), openId);
             if (existing != null) {
                 return userService.getById(existing.getUserId());
             }
-            return userOauthService.registerByCredential(LoginOauthType.WX.getValue(), openId, UserConstant.DEFAULT_REGISTER_PASSWORD);
+            User user = userOauthService.registerByCredential(
+                    LoginOauthType.WX.getValue(), openId, UserConstant.DEFAULT_REGISTER_PASSWORD);
+            WX_LOCK_MAP.remove(openId); // 注册完即时清理
+            return user;
         }
     }
 

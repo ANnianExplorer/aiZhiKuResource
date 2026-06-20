@@ -1,6 +1,5 @@
 package com.yzh.aizhikuresourcebackend.manager.login;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.yzh.aizhikuresourcebackend.constant.UserConstant;
 import com.yzh.aizhikuresourcebackend.domain.dto.login.EmailLoginRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.login.LoginRequest;
@@ -14,11 +13,9 @@ import com.yzh.aizhikuresourcebackend.service.UserOauthService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
 import com.yzh.aizhikuresourcebackend.service.VerifyCodeService;
 import jakarta.annotation.Resource;
-import org.springframework.dao.DuplicateKeyException;
-import org.springframework.security.crypto.bcrypt.BCrypt;
 import org.springframework.stereotype.Component;
 
-import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Component
 public class EmailLoginStrategy implements LoginStrategy {
@@ -31,7 +28,9 @@ public class EmailLoginStrategy implements LoginStrategy {
 
     @Resource
     private UserOauthService userOauthService;  // ✅ 新增
-    
+
+    // 锁池，内存有界（注册量有限，不会无限增长）
+    private static final ConcurrentHashMap<String, Object> EMAIL_LOCK_MAP = new ConcurrentHashMap<>();
 
     /**
      * 邮箱登录
@@ -65,12 +64,14 @@ public class EmailLoginStrategy implements LoginStrategy {
         if (!confirmRegister) {
             // 凭证不存在，提示用户去绑定凭证，返回错误码让前端决策
             // 第一次请求：只查询，不校验验证码，返回 40301
-            throw new BusinessException(ErrorCode.CREDENTIAL_NOT_FOUND, "凭证未注册");
+            // ✅ 用 peek：证明用户持有有效验证码，但不消耗它
+            verifyCodeService.peek(LoginOauthType.EMAIL.getValue(), email, verifyCode);
+            throw new BusinessException(ErrorCode.CREDENTIAL_NOT_FOUND);
         }
 
         // 5. 凭证不存在，且 confirmRegister=true，注册新用户
         // 第二次请求：校验验证码 + 注册
-        // 用户主动选择注册新账号
+        // 用户主动选择注册新账号 / ✅ 用 verify：这次才真正消耗验证码
         verifyCodeService.verify(LoginOauthType.EMAIL.getValue(), email, verifyCode);
         user = autoRegisterByEmail(email);
         // 4. 用户登录前还有查看是否 封禁 或 删除
@@ -113,15 +114,28 @@ public class EmailLoginStrategy implements LoginStrategy {
      * @param email 邮箱
      * @return 注册用户
      */
+
     private User autoRegisterByEmail(String email) {
-        synchronized (("email:" + email).intern()) {
-            // 快速双重检查（避免不必要的事务开销）
-            UserOauth existing = userOauthService.findByTypeAndIdentifier(LoginOauthType.EMAIL.getValue(), email);
+//        synchronized (("email:" + email).intern()) {
+//            // 快速双重检查（避免不必要的事务开销）
+//            UserOauth existing = userOauthService.findByTypeAndIdentifier(LoginOauthType.EMAIL.getValue(), email);
+//            if (existing != null) {
+//                return userService.getById(existing.getUserId());
+//            }
+//            // 不存在，委托给 userOauthService 的public方法，确保事务正确提交
+//            return userOauthService.registerByCredential(LoginOauthType.EMAIL.getValue(), email, UserConstant.DEFAULT_REGISTER_PASSWORD);
+//        }
+        Object lock = EMAIL_LOCK_MAP.computeIfAbsent(email, k -> new Object());
+        synchronized (lock) {
+            UserOauth existing = userOauthService.findByTypeAndIdentifier(
+                    LoginOauthType.EMAIL.getValue(), email);
             if (existing != null) {
                 return userService.getById(existing.getUserId());
             }
-            // 不存在，委托给 userOauthService 的public方法，确保事务正确提交
-            return userOauthService.registerByCredential(LoginOauthType.EMAIL.getValue(), email, UserConstant.DEFAULT_REGISTER_PASSWORD);
+            User user = userOauthService.registerByCredential(
+                    LoginOauthType.EMAIL.getValue(), email, UserConstant.DEFAULT_REGISTER_PASSWORD);
+            EMAIL_LOCK_MAP.remove(email); // 注册完即时清理
+            return user;
         }
 
 //            LambdaQueryWrapper<User> wrapper = new LambdaQueryWrapper<>();
