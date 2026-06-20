@@ -26,13 +26,13 @@ import org.springframework.util.StringUtils;
 import java.util.List;
 
 /**
-* @author yzh
-* @description 针对表【user_oauth(第三方登录关联表（支持一个用户绑定多个平台）)】的数据库操作Service实现
-* @createDate 2026-06-01 19:01:33
-*/
+ * @author yzh
+ * @description 针对表【user_oauth(第三方登录关联表（支持一个用户绑定多个平台）)】的数据库操作Service实现
+ * @createDate 2026-06-01 19:01:33
+ */
 @Service
 @Slf4j
-public class UserOauthServiceImpl extends ServiceImpl<UserOauthMapper, UserOauth> implements UserOauthService{
+public class UserOauthServiceImpl extends ServiceImpl<UserOauthMapper, UserOauth> implements UserOauthService {
 
     @Resource
     private UserService userService;
@@ -49,19 +49,20 @@ public class UserOauthServiceImpl extends ServiceImpl<UserOauthMapper, UserOauth
     }
 
     // ── 原子注册（供 PhoneLoginStrategy / EmailLoginStrategy 调用）─────────
+
     /**
      * 创建用户 + 写入凭证表，两步操作在同一事务内保证原子性。
-     *
+     * <p>
      * 设计要点：
      * 1. 方法为 public，Spring @Transactional AOP 代理能正确拦截（private 方法不行）
      * 2. 调用方 PhoneLoginStrategy 在 synchronized 块内调用本方法，
-     *    由于 registerByCredential 在返回前 Spring 已提交事务，
-     *    锁释放时 DB 数据已可见，保证双重检查正确性
+     * 由于 registerByCredential 在返回前 Spring 已提交事务，
+     * 锁释放时 DB 数据已可见，保证双重检查正确性
      * 3. 极端并发（多 JVM）由 DB 唯一约束 + DuplicateKeyException 兜底
      * propagation = Propagation.REQUIRES_NEW：无论外部事务如何，本方法都开启新事务，确保注册流程的原子性和独立性
      *
-     * @param oauthType 登录凭证类型（如：phone、email）
-     * @param identifier 第三方平台唯一标识（如：手机号、邮箱等）
+     * @param oauthType       登录凭证类型（如：phone、email）
+     * @param identifier      第三方平台唯一标识（如：手机号、邮箱等）
      * @param defaultPassword 默认密码（注册时使用，后续可修改）
      * @return 注册成功的 User 对象
      */
@@ -77,10 +78,21 @@ public class UserOauthServiceImpl extends ServiceImpl<UserOauthMapper, UserOauth
         // 判断类型
         boolean isPhone = LoginOauthType.PHONE.getValue().equals(oauthType);
 
-        user.setUserAccount((isPhone ? "phoneU-" : "emailU-") + identifier);
-        user.setUserAvatar(UserConstant.DEFAULT_USER_AVATAR);
+        boolean isWechatMp = LoginOauthType.WX.getValue().equals(oauthType);
 
-        if (isPhone) {
+        // account 生成
+        if (isWechatMp) {
+            user.setUserAccount("wxU-" + identifier.substring(0, Math.min(12, identifier.length())));
+        } else {
+            user.setUserAccount((isPhone ? "phoneU-" : "emailU-") + identifier);
+        }
+
+        user.setUserAvatar(UserConstant.DEFAULT_USER_AVATAR);
+        // 用户名 + 特有字段
+        if (isWechatMp) {
+            user.setUserName("微信用户" + identifier.substring(identifier.length() - 6));
+            // 微信用户不需要设置 phone/email
+        } else if (isPhone) {
             user.setPhone(identifier);
             user.setUserName("手机用户" + identifier.substring(identifier.length() - 4));
         } else {
@@ -120,8 +132,8 @@ public class UserOauthServiceImpl extends ServiceImpl<UserOauthMapper, UserOauth
     /**
      * 绑定第三方登录凭证到用户账号
      *
-     * @param userId 用户ID
-     * @param oauthType 登录类型（如：email、phone、qq等）
+     * @param userId     用户ID
+     * @param oauthType  登录类型（如：email、phone、qq等）
      * @param identifier 第三方平台唯一标识
      */
     @Override
@@ -165,7 +177,8 @@ public class UserOauthServiceImpl extends ServiceImpl<UserOauthMapper, UserOauth
 
     /**
      * 解绑用户的第三方登录凭证
-     * @param userId 用户ID
+     *
+     * @param userId    用户ID
      * @param oauthType 登录类型（如：phone、email等）
      */
     @Override
@@ -198,6 +211,7 @@ public class UserOauthServiceImpl extends ServiceImpl<UserOauthMapper, UserOauth
 
     /**
      * 查询用户的所有登录凭证（如：手机号、邮箱、微信等），用于账号设置页展示。
+     *
      * @param userId 用户ID
      * @return List<UserOauth> 用户的凭证列表
      */
@@ -214,13 +228,16 @@ public class UserOauthServiceImpl extends ServiceImpl<UserOauthMapper, UserOauth
     }
 
     // ── 工具方法 ──────────────────────────────────────────────────────────
-    /** oauthType 转用户可读的中文名，用于友好的错误提示 */
+
+    /**
+     * oauthType 转用户可读的中文名，用于友好的错误提示
+     */
     private String typeToName(String oauthType) {
         return switch (oauthType) {
-            case "phone"     -> "手机号";
-            case "email"     -> "邮箱";
+            case "phone" -> "手机号";
+            case "email" -> "邮箱";
             case "wechat_mp" -> "微信";
-            default          -> oauthType;
+            default -> oauthType;
         };
     }
 }

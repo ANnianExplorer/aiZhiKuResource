@@ -67,6 +67,12 @@ public class JwtUtils {
     // Redis Hash Key 前缀：refresh:tokens:{userId}
     private static final String REFRESH_HASH_PREFIX = "refresh:tokens:";
 
+    // Lua 脚本对象，预编译提高性能，避免重复编译
+    //Spring Bean 默认是单例的: Spring 单例 = 类只实例化一次 = final 字段只初始化一次 = 可以复用。
+    private final DefaultRedisScript<Long> consumeJtiScript =
+            new DefaultRedisScript<>(CONSUME_JTI_SCRIPT,
+                    Long.class);
+
     /**
      * tokenVersion 本地缓存（Caffeine）
      *
@@ -223,7 +229,8 @@ public class JwtUtils {
 
         // 4. Lua 原子操作：存在则删除返回 1，不存在返回 0
         Long result = stringRedisTemplate.execute(
-                new DefaultRedisScript<>(CONSUME_JTI_SCRIPT, Long.class), // 脚本路径，返回值类型是 Long
+//                new DefaultRedisScript<>(CONSUME_JTI_SCRIPT, Long.class), // 脚本路径，返回值类型是 Long
+                consumeJtiScript, // 预编译的 Lua 脚本对象
                 Collections.singletonList(redisKey),// .singletonList(redisKey) 将 redisKey 包装成 List 传递给 Lua 脚本
                 field // field 作为 ARGV[1] 传递给 Lua 脚本
         );

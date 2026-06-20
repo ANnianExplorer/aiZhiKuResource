@@ -107,6 +107,18 @@ declare namespace API {
     message?: string
   }
 
+  type BaseResponseMapStringObject = {
+    code?: number
+    data?: Record<string, any>
+    message?: string
+  }
+
+  type BaseResponseMapStringString = {
+    code?: number
+    data?: Record<string, any>
+    message?: string
+  }
+
   type BaseResponsePagePicture = {
     code?: number
     data?: PagePicture
@@ -211,6 +223,10 @@ declare namespace API {
   type checkCredentialExistsParams = {
     type: string
     identifier: string
+  }
+
+  type checkLoginStatusParams = {
+    sceneId: string
   }
 
   type CreateOutPaintingTaskResponse = {
@@ -381,8 +397,8 @@ declare namespace API {
     bestQuality?: boolean
     limitImageSize?: boolean
     addWatermark?: boolean
-    xscale?: number
     yscale?: number
+    xscale?: number
     xScale?: number
     yScale?: number
   }
@@ -856,5 +872,12 @@ declare namespace API {
     userRole?: string
     createTime?: string
     updateTime?: string
+  }
+
+  type verifyParams = {
+    signature: string
+    timestamp: string
+    nonce: string
+    echostr: string
   }
 }

@@ -2,6 +2,7 @@
 /* eslint-disable */
 // API 更新时间：
 // API 唯一标识：
+import * as wechatController from './wechatController'
 import * as userController from './userController'
 import * as userBindController from './userBindController'
 import * as fileController from './fileController'
@@ -11,6 +12,7 @@ import * as spaceAnalyzeController from './spaceAnalyzeController'
 import * as pictureController from './pictureController'
 import * as adminUserController from './adminUserController'
 export default {
+  wechatController,
   userController,
   userBindController,
   fileController,

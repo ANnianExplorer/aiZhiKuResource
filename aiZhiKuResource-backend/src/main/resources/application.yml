@@ -110,9 +110,13 @@ jwt:
 # 微信公众号配置
 wechat:
   mp:
-    appid: ${WECHAT_APPID:your_appid}
-    secret: ${WECHAT_SECRET:your_secret}
-    token: ${WECHAT_TOKEN:your_token}
+    app-id: ${WECHAT_APPID:}
+    app-secret: ${WECHAT_SECRET:}
+    token: ${WECHAT_TOKEN:}
+    # 公众号原始ID（在公众号后台 → 设置 → 公众号设置 → 账号信息）
+    raw-id: ${WECHAT_RAWID:}
+    # 是否开发环境开启模拟模式（测试号扫码登录时设为 false）
+    mock-enabled: false
 
 # 短信服务（阿里云）
 sms:
