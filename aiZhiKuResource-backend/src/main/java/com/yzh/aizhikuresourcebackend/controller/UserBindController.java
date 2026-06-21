@@ -11,6 +11,7 @@ import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.service.UserOauthService;
 import com.yzh.aizhikuresourcebackend.service.VerifyCodeService;
 import com.yzh.aizhikuresourcebackend.service.WechatMpService;
+import com.yzh.aizhikuresourcebackend.service.WxMpUseService;
 import jakarta.annotation.Resource;
 import org.springframework.web.bind.annotation.*;
 
@@ -28,7 +29,9 @@ public class UserBindController {
     private VerifyCodeService verifyCodeService;
 
     @Resource
-    private WechatMpService wechatMpService;
+//    private WechatMpService wechatMpService;
+    private WxMpUseService wechatMpService; // WxJava
+
 
     /**
      * 获取绑定微信二维码（需要登录）

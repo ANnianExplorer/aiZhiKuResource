@@ -3,7 +3,7 @@ package com.yzh.aizhikuresourcebackend.controller;
 import com.yzh.aizhikuresourcebackend.common.BaseResponse;
 import com.yzh.aizhikuresourcebackend.common.ResultUtils;
 import com.yzh.aizhikuresourcebackend.config.wx.WxChatConfig;
-import com.yzh.aizhikuresourcebackend.service.WechatMpService;
+import com.yzh.aizhikuresourcebackend.service.WxMpUseService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.codec.digest.DigestUtils;
@@ -27,7 +27,8 @@ import java.util.regex.Pattern;
 @Slf4j
 public class WechatController {
     @Resource
-    private WechatMpService wechatMpService;
+//    private WechatMpService wechatMpService;
+    private WxMpUseService wechatMpService; // WxJava
 
     @Resource
     private WxChatConfig wechatMpConfig;

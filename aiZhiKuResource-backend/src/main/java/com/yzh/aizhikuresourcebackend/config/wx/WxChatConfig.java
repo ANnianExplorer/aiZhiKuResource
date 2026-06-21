@@ -5,7 +5,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * 微信配置类
+ * 微信配置类（手动设置）
  *
  * @author yzh
  * @since 2026/6/20
