@@ -45,20 +45,15 @@
         </div>
 
         <div class="tag-list">
-          <!-- 分类：有 categoryId 时显示面包屑路径，否则显示旧字符串 -->
-          <template v-if="categoryPath.length">
-            <a-breadcrumb class="category-breadcrumb">
-              <a-breadcrumb-item v-for="(item, idx) in categoryPath" :key="item.id">
-                <span :class="idx === categoryPath.length - 1 ? 'crumb-current' : 'crumb-parent'">
-                  <span v-if="item.icon" class="crumb-icon">{{ item.icon }}</span>
-                  {{ item.name }}
-                </span>
-              </a-breadcrumb-item>
-            </a-breadcrumb>
-          </template>
-          <template v-else>
-            <span class="category-tag">{{ picture.category ?? '未分类' }}</span>
-          </template>
+          <!-- 分类：categoryId 在启用分类树中时显示面包屑，禁用或不存在则不显示 -->
+          <a-breadcrumb v-if="categoryPath.length" class="category-breadcrumb">
+            <a-breadcrumb-item v-for="(item, idx) in categoryPath" :key="item.id">
+              <span :class="idx === categoryPath.length - 1 ? 'crumb-current' : 'crumb-parent'">
+                <span v-if="item.icon" class="crumb-icon">{{ item.icon }}</span>
+                {{ item.name }}
+              </span>
+            </a-breadcrumb-item>
+          </a-breadcrumb>
           <span v-for="tag in picture.tags" :key="tag" class="tag-item">{{ tag }}</span>
         </div>
 
@@ -200,6 +195,8 @@ onMounted(() => {
   listCategoryForUser().then((res) => {
     if (res.data.code === 0 && res.data.data) {
       categoryTree.value = res.data.data
+    } else {
+      message.error('获取分类列表失败，' + res.data.message)
     }
   })
 })

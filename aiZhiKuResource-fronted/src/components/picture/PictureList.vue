@@ -27,45 +27,53 @@
             <div class="card-body">
               <div class="author-line">
                 <a-avatar :size="28" :src="resource.authorAvatar" />
-                <span>{{ resource.authorName }}</span>
+                <span class="author-name">{{ resource.authorName }}</span>
+                <div v-if="showOp" class="card-actions" @click.stop>
+                  <a-tooltip title="搜索" v-if="canSearch">
+                    <button class="action-btn" @click="doSearch(resource.raw, $event)">
+                      <SearchOutlined />
+                    </button>
+                  </a-tooltip>
+                  <a-tooltip title="分享">
+                    <button class="action-btn" @click="doShare(resource.raw, $event)">
+                      <ShareAltOutlined />
+                    </button>
+                  </a-tooltip>
+                  <a-tooltip v-if="canEdit" title="编辑">
+                    <button class="action-btn" @click="doEdit(resource.raw, $event)">
+                      <EditOutlined />
+                    </button>
+                  </a-tooltip>
+                  <a-popconfirm
+                    v-if="canDelete"
+                    title="确定要删除该图片吗？"
+                    ok-text="确定"
+                    cancel-text="取消"
+                    @confirm="doDelete(resource.raw)"
+                  >
+                    <a-tooltip title="删除">
+                      <button class="action-btn danger" @click="$event.stopPropagation()">
+                        <DeleteOutlined />
+                      </button>
+                    </a-tooltip>
+                  </a-popconfirm>
+                </div>
               </div>
               <div class="tag-line">
-                <span class="category-tag">{{ resource.category }}</span>
+                <span v-if="isCategoryEnabled(resource.raw.categoryId) && resource.category" class="category-tag">
+                  <svg class="tag-icon" viewBox="0 0 1024 1024" width="12" height="12">
+                    <path d="M512 64L960 512l-448 448L64 512 512 64z m0 134.4L198.4 512 512 825.6 825.6 512 512 198.4z" fill="currentColor"/>
+                    <path d="M512 384a128 128 0 1 0 0 256 128 128 0 0 0 0-256z" fill="currentColor"/>
+                  </svg>
+                  {{ resource.category }}
+                </span>
                 <span v-for="tag in resource.tags.slice(0, 3)" :key="tag" class="tag-item">
+                  <svg class="tag-icon" viewBox="0 0 1024 1024" width="10" height="10">
+                    <path d="M878.4 107.2H618c-22.4 0-44 9.6-59.2 24.8L145.6 545.6c-32 32-32 83.2 0 115.2l276 276c32 32 83.2 32 115.2 0l413.6-413.6c15.2-15.2 24.8-36.8 24.8-59.2V169.6c0-34.4-28-62.4-62.4-62.4zM704 352a96 96 0 1 1 0-192 96 96 0 0 1 0 192z" fill="currentColor"/>
+                  </svg>
                   {{ tag }}
                 </span>
               </div>
-            </div>
-
-            <div v-if="showOp" class="card-actions" @click.stop>
-              <a-tooltip title="搜索" v-if="canSearch">
-                <button class="action-btn" @click="doSearch(resource.raw, $event)">
-                  <SearchOutlined />
-                </button>
-              </a-tooltip>
-              <a-tooltip title="分享">
-                <button class="action-btn" @click="doShare(resource.raw, $event)">
-                  <ShareAltOutlined />
-                </button>
-              </a-tooltip>
-              <a-tooltip v-if="canEdit" title="编辑">
-                <button class="action-btn" @click="doEdit(resource.raw, $event)">
-                  <EditOutlined />
-                </button>
-              </a-tooltip>
-              <a-popconfirm
-                v-if="canDelete"
-                title="确定要删除该图片吗？"
-                ok-text="确定"
-                cancel-text="取消"
-                @confirm="doDelete(resource.raw)"
-              >
-                <a-tooltip title="删除">
-                  <button class="action-btn danger" @click="$event.stopPropagation()">
-                    <DeleteOutlined />
-                  </button>
-                </a-tooltip>
-              </a-popconfirm>
             </div>
           </article>
         </a-list-item>
@@ -85,10 +93,39 @@ import {
 } from '@ant-design/icons-vue'
 import { deletePicture } from '@/api/pictureController'
 import { message } from 'ant-design-vue'
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import ShareModal from '@/components/ShareModal.vue'
 import { pictureListToResourceCards } from '@/utils/resourceAdapter'
 import type { ResourceType } from '@/types/resource'
+import { listCategoryForUser } from '@/api/categoryController'
+
+// ========== 启用分类集合（用于判断分类是否可用） ==========
+const enabledCategoryIds = ref<Set<number>>(new Set())
+
+const loadEnabledCategories = async () => {
+  const res = await listCategoryForUser()
+  if (res.data.code === 0 && res.data.data) {
+    const ids = new Set<number>()
+    const walk = (nodes: any[]) => {
+      for (const n of nodes) {
+        ids.add(n.id)
+        if (n.children?.length) walk(n.children)
+      }
+    }
+    walk(res.data.data)
+    enabledCategoryIds.value = ids
+  }
+}
+
+/** 分类是否启用 */
+const isCategoryEnabled = (categoryId?: number | null) => {
+  if (!categoryId) return false
+  return enabledCategoryIds.value.has(categoryId)
+}
+
+onMounted(() => {
+  loadEnabledCategories()
+})
 
 interface Props {
   dataList?: API.PictureVO[]
@@ -293,39 +330,64 @@ const doShare = (picture: API.PictureVO, e: MouseEvent) => {
   font-size: 13px;
 }
 
+.author-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .tag-line {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
+  gap: 6px;
+  margin-top: 10px;
 }
 
-.category-tag,
-.tag-item {
-  max-width: 110px;
-  min-height: 26px;
-  display: inline-flex;
-  align-items: center;
-  padding: 0 10px;
-  overflow: hidden;
-  border-radius: var(--az-radius-pill);
-  color: var(--az-text-secondary);
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  background: rgba(255, 255, 255, 0.5);
-  border: 1px solid var(--az-border-subtle);
+.tag-icon {
+  flex-shrink: 0;
+  opacity: 0.7;
 }
 
 .category-tag {
+  max-width: 130px;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px;
+  overflow: hidden;
+  border-radius: var(--az-radius-pill);
   color: var(--az-accent-strong);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   background: rgba(127, 155, 138, 0.14);
+  border: 1px solid rgba(127, 155, 138, 0.25);
+}
+
+.tag-item {
+  max-width: 100px;
+  min-height: 20px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 8px;
+  overflow: hidden;
+  border-radius: var(--az-radius-pill);
+  color: var(--az-text-tertiary);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: rgba(255, 255, 255, 0.4);
+  border: 1px solid var(--az-border-subtle);
 }
 
 .card-actions {
   display: flex;
-  gap: 8px;
-  padding: 0 16px 16px;
+  gap: 6px;
+  margin-left: auto;
 }
 
 .action-btn {

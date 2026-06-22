@@ -15,6 +15,7 @@ import com.yzh.aizhikuresourcebackend.api.aliyun.model.GetOutPaintingTaskRespons
 import com.yzh.aizhikuresourcebackend.domain.dto.parsing.UploadPictureResultParsing;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.*;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.aliKuoTu.CreatePictureOutPaintingTaskRequest;
+import com.yzh.aizhikuresourcebackend.domain.entity.Category;
 import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
 import com.yzh.aizhikuresourcebackend.domain.entity.Space;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
@@ -29,18 +30,21 @@ import com.yzh.aizhikuresourcebackend.manager.upload.FilePictureUpload;
 import com.yzh.aizhikuresourcebackend.manager.upload.PictureUploadTemplate;
 import com.yzh.aizhikuresourcebackend.manager.upload.UrlPictureUpload;
 import com.yzh.aizhikuresourcebackend.mapper.PictureMapper;
+import com.yzh.aizhikuresourcebackend.service.CategoryService;
 import com.yzh.aizhikuresourcebackend.service.PictureService;
 import com.yzh.aizhikuresourcebackend.service.SpaceService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
 import com.yzh.aizhikuresourcebackend.utils.ColorSimilarUtils;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.context.annotation.Lazy;
 import lombok.extern.slf4j.Slf4j;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.jsoup.select.Elements;
 import org.springframework.beans.BeanUtils;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -82,6 +86,10 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
 
     @Resource
     private AliYunAiApi aliYunAiApi;
+
+    @Lazy
+    @Resource
+    private CategoryService categoryService;
 
     /**
      * 上传图片
@@ -295,6 +303,8 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
                     .setSql("totalCount = totalCount - 1")
                     .update();
             ThrowUtils.throwIf(!update, ErrorCode.OPERATION_ERROR, "更新空间信息失败");
+
+            // todo 更新 分类表中的资源数量，后续可以考虑优化一下
             return true;
         });
     }
@@ -311,6 +321,13 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         BeanUtils.copyProperties(pictureEditRequest, picture);
         // 注意将 list 转为 string
         picture.setTags(JSONUtil.toJsonStr(pictureEditRequest.getTags()));
+        // 如果传了 categoryId，同步更新 category 名称
+        if (picture.getCategoryId() != null) {
+            Category category = categoryService.getById(picture.getCategoryId());
+            if (category != null) {
+                picture.setCategory(category.getName());
+            }
+        }
         // 设置编辑时间
         picture.setEditTime(new Date());
         // 数据校验

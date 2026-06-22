@@ -1,0 +1,311 @@
+package com.yzh.aizhikuresourcebackend.manager.cache;
+
+import cn.hutool.json.JSONUtil;
+import jakarta.annotation.Resource;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Component;
+
+import java.util.function.Supplier;
+
+/**
+ * 通用缓存门面（Facade Pattern）
+ * <p>
+ * 设计思想：
+ * - 门面模式：对外提供统一的缓存 API，隐藏底层 Caffeine/Redis 的实现细节
+ * - 策略模式：通过 CacheLevel 枚举选择不同的缓存策略，运行时动态切换
+ * - 委托模式：所有操作委托给 CaffeineCacheManager 或 RedisCacheManager 执行
+ * <p>
+ * 缓存策略选择指南：
+ * <pre>
+ * ┌─────────────┬──────────────────────────────────────────────────────────┐
+ * │   策略       │ 适用场景                                                │
+ * ├─────────────┼──────────────────────────────────────────────────────────┤
+ * │ LOCAL       │ 变化少、读频繁、单机够用（分类树、字典表、配置项）          │
+ * │ DISTRIBUTED │ 需多机共享、数据量大（Session、用户 Token、分布式锁）       │
+ * │ BOTH        │ 高频读 + 需多机一致（图片列表、热门资源、排行榜）           │
+ * └─────────────┴──────────────────────────────────────────────────────────┘
+ * </pre>
+ * <p>
+ * BOTH 策略的两级缓存原理：
+ * <pre>
+ *   请求 → L1(Caffeine) → 命中 → 返回（纳秒级，零网络开销）
+ *                  ↓ 未命中
+ *              L2(Redis) → 命中 → 写回 L1 → 返回（毫秒级）
+ *                  ↓ 未命中
+ *             Loader(DB) → 写入 L1 + L2 → 返回
+ * </pre>
+ * 优势：热数据走 L1 极速响应，冷数据回源 L2，L2 未命中才查 DB。
+ * 效果：绝大多数请求命中 L1，DB 压力极低。
+ * <p>
+ * 使用示例：
+ * <pre>
+ *   // 1. 分类树：本地缓存，30 分钟过期（变化少，单机够用）
+ *   commonCacheManager.get("categoryUserTree", "all", loader, LOCAL, 30);
+ *
+ *   // 2. 图片列表：两级缓存，5 分钟过期（高频读，需多机一致）
+ *   commonCacheManager.get("pictureList", key, loader, BOTH, 5);
+ *
+ *   // 3. 用户 Session：仅 Redis，30 分钟过期（必须多机共享）
+ *   commonCacheManager.get("session", userId, loader, DISTRIBUTED, 30);
+ *
+ *   // 4. 清除缓存（数据变更时）
+ *   commonCacheManager.invalidate("categoryUserTree", "all", LOCAL);
+ *   commonCacheManager.invalidateAll("pictureList", BOTH);
+ * </pre>
+ *
+ * @author yzh
+ * @since 2026/6/22
+ * @see CaffeineCacheManager 本地缓存实现
+ * @see RedisCacheManager Redis 分布式缓存实现
+ */
+@Component
+@Slf4j
+public class CommonCacheManager {
+
+    /**
+     * 本地缓存管理器（Caffeine）
+     * <p>
+     * 负责 LOCAL 策略的所有读写操作，以及 BOTH 策略的 L1 层。
+     */
+    @Resource
+    private CaffeineCacheManager caffeineCacheManager;
+
+    /**
+     * Redis 分布式缓存管理器
+     * <p>
+     * 负责 DISTRIBUTED 策略的所有读写操作，以及 BOTH 策略的 L2 层。
+     */
+    @Resource
+    private RedisCacheManager redisCacheManager;
+
+    // ==================== 缓存空间常量 ====================
+    // 新增缓存空间时，在此添加常量，命名规范：CACHE_ + 业务含义（大写下划线）
+
+    /** 用户端分类树缓存空间 */
+    public static final String CACHE_CATEGORY_USER_TREE = "categoryUserTree";
+
+    // ==================== 缓存策略枚举 ====================
+
+    /**
+     * 缓存策略枚举
+     * <p>
+     * 调用方根据业务场景选择合适的策略：
+     * - LOCAL：纯本地，最快但不跨 JVM 同步
+     * - DISTRIBUTED：纯 Redis，跨 JVM 同步但有网络开销
+     * - BOTH：两级缓存，兼顾速度和一致性
+     */
+    public enum CacheLevel {
+        /** 仅本地 Caffeine（最快，不跨 JVM 同步） */
+        LOCAL,
+        /** 仅 Redis 分布式（跨 JVM 同步，有网络开销） */
+        DISTRIBUTED,
+        /** L1 Caffeine + L2 Redis（本地优先，回源 Redis，写回本地） */
+        BOTH
+    }
+
+    // ==================== 核心 API ====================
+
+    /**
+     * 获取缓存值（带自动加载）
+     * <p>
+     * 根据 CacheLevel 路由到不同的缓存实现：
+     * - LOCAL → caffeineCacheManager.get()
+     * - DISTRIBUTED → 内部 getDistributed()（处理 JSON 序列化）
+     * - BOTH → 内部 getBoth()（处理两级查询和回写）
+     *
+     * @param cacheName     缓存空间名称（如 "categoryUserTree"）
+     * @param key           缓存 key（如 "all" 或业务 ID）
+     * @param loader        缓存未命中时的数据加载函数（通常是 DB 查询），返回 null 时不缓存
+     * @param level         缓存策略（LOCAL / DISTRIBUTED / BOTH）
+     * @param expireMinutes 过期时间（分钟）
+     * @param <T>           缓存值类型（自动类型推断）
+     * @return 缓存值，可能为 null（loader 返回 null 时）
+     */
+    public <T> T get(String cacheName, String key, Supplier<T> loader, CacheLevel level, long expireMinutes) {
+        return switch (level) {
+            case LOCAL -> caffeineCacheManager.get(cacheName, key, loader, expireMinutes);
+            case DISTRIBUTED -> getDistributed(cacheName, key, loader, expireMinutes);
+            case BOTH -> getBoth(cacheName, key, loader, expireMinutes);
+        };
+    }
+
+    /**
+     * 手动写入缓存
+     * <p>
+     * 适用于预热缓存或写入后主动更新缓存。
+     * BOTH 策略会同时写入 L1 和 L2，保证两级数据一致。
+     *
+     * @param cacheName     缓存空间名称
+     * @param key           缓存 key
+     * @param value         缓存值（支持任意类型，内部自动序列化为 JSON）
+     * @param level         缓存策略
+     * @param expireMinutes 过期时间（分钟）
+     */
+    public void put(String cacheName, String key, Object value, CacheLevel level, long expireMinutes) {
+        switch (level) {
+            case LOCAL -> caffeineCacheManager.put(cacheName, key, value, expireMinutes);
+            case DISTRIBUTED -> putDistributed(cacheName, key, value, expireMinutes);
+            case BOTH -> {
+                // 同时写入 L1 和 L2，保证两级数据一致
+                caffeineCacheManager.put(cacheName, key, value, expireMinutes);
+                putDistributed(cacheName, key, value, expireMinutes);
+            }
+        }
+    }
+
+    /**
+     * 清除指定缓存
+     * <p>
+     * 典型场景：单条数据变更时，清除该条的缓存。
+     * BOTH 策略会同时清除 L1 和 L2，避免脏数据。
+     *
+     * @param cacheName 缓存空间名称
+     * @param key       要清除的缓存 key
+     * @param level     缓存策略
+     */
+    public void invalidate(String cacheName, String key, CacheLevel level) {
+        switch (level) {
+            case LOCAL -> caffeineCacheManager.invalidate(cacheName, key);
+            case DISTRIBUTED -> redisCacheManager.invalidate(cacheName, key);
+            case BOTH -> {
+                caffeineCacheManager.invalidate(cacheName, key);
+                redisCacheManager.invalidate(cacheName, key);
+            }
+        }
+    }
+
+    /**
+     * 清除整个缓存空间
+     * <p>
+     * 典型场景：批量数据变更后，清除整个缓存空间。
+     * BOTH 策略会同时清除 L1 全部和 L2 按 pattern 匹配的所有 key。
+     * <p>
+     * ⚠️ 注意：此操作影响范围大，请确保只在数据确实变更时调用。
+     *
+     * @param cacheName 缓存空间名称
+     * @param level     缓存策略
+     */
+    public void invalidateAll(String cacheName, CacheLevel level) {
+        switch (level) {
+            case LOCAL -> caffeineCacheManager.invalidateAll(cacheName);
+            case DISTRIBUTED -> redisCacheManager.invalidateByPattern(cacheName);
+            case BOTH -> {
+                caffeineCacheManager.invalidateAll(cacheName);
+                redisCacheManager.invalidateByPattern(cacheName);
+            }
+        }
+    }
+
+    // ==================== DISTRIBUTED 私有实现 ====================
+
+    /**
+     * Redis 分布式缓存读取
+     * <p>
+     * 执行流程：
+     * 1. 从 Redis 读取 JSON 字符串
+     * 2. 命中 → JSON 反序列化为对象 → 返回
+     * 3. 未命中 → 调用 loader → JSON 序列化后写入 Redis → 返回
+     * <p>
+     * 注意：Redis 存储的是 JSON 字符串，这里用 Hutool 的 JSONUtil 做序列化/反序列化。
+     * 如果遇到复杂类型（泛型嵌套等），可能需要自定义 TypeReference。
+     *
+     * @param cacheName     缓存空间名称
+     * @param key           缓存 key
+     * @param loader        数据加载函数
+     * @param expireMinutes 过期时间（分钟）
+     * @param <T>           缓存值类型
+     * @return 缓存值
+     */
+    @SuppressWarnings("unchecked")
+    private <T> T getDistributed(String cacheName, String key, Supplier<T> loader, long expireMinutes) {
+        // 1. 从 Redis 读取
+        String cached = redisCacheManager.get(cacheName, key);
+        if (cached != null) {
+            // JSON 字符串 → 对象
+            return JSONUtil.toBean(cached, (Class<T>) Object.class);
+        }
+        // 2. 缓存未命中，调用 loader
+        T loaded = loader.get();
+        if (loaded != null) {
+            // 对象 → JSON 字符串，写入 Redis
+            redisCacheManager.put(cacheName, key, JSONUtil.toJsonStr(loaded), expireMinutes);
+        }
+        return loaded;
+    }
+
+    /**
+     * Redis 分布式缓存写入
+     * <p>
+     * 将对象序列化为 JSON 字符串后写入 Redis。
+     *
+     * @param cacheName     缓存空间名称
+     * @param key           缓存 key
+     * @param value         缓存值（任意类型）
+     * @param expireMinutes 过期时间（分钟）
+     */
+    private void putDistributed(String cacheName, String key, Object value, long expireMinutes) {
+        redisCacheManager.put(cacheName, key, JSONUtil.toJsonStr(value), expireMinutes);
+    }
+
+    // ==================== BOTH 私有实现（L1 + L2 两级缓存） ====================
+
+    /**
+     * 两级缓存读取（L1 Caffeine + L2 Redis）
+     * <p>
+     * 执行流程：
+     * <pre>
+     *   1. 查 L1（Caffeine 本地缓存）
+     *      ├─ 命中 → 直接返回（纳秒级，最快路径）
+     *      └─ 未命中 ↓
+     *
+     *   2. 查 L2（Redis 分布式缓存）
+     *      ├─ 命中 → JSON 反序列化 → 写回 L1 → 返回（毫秒级）
+     *      └─ 未命中 ↓
+     *
+     *   3. 调用 loader（DB 查询）
+     *      ├─ 返回非 null → 写入 L1 + L2 → 返回（秒级）
+     *      └─ 返回 null → 不缓存，返回 null
+     * </pre>
+     * <p>
+     * 优势分析：
+     * - 热数据（频繁访问）：99% 命中 L1，响应时间 ~1μs
+     * - 温数据（偶尔访问）：L1 未命中，回源 L2，响应时间 ~1ms
+     * - 冷数据（首次访问）：L1 + L2 都未命中，查 DB，响应时间 ~10ms
+     * - 效果：DB 只承受冷数据请求，热数据完全由缓存承载
+     *
+     * @param cacheName     缓存空间名称
+     * @param key           缓存 key
+     * @param loader        数据加载函数
+     * @param expireMinutes 过期时间（分钟）
+     * @param <T>           缓存值类型
+     * @return 缓存值
+     */
+    @SuppressWarnings("unchecked")
+    private <T> T getBoth(String cacheName, String key, Supplier<T> loader, long expireMinutes) {
+        // 1. 查 L1（Caffeine）
+        //    注意：这里传 () -> null 作为 loader，因为 L1 未命中时我们要继续查 L2
+        //    而不是直接调用业务 loader
+        T localValue = caffeineCacheManager.get(cacheName, key, () -> null, expireMinutes);
+        if (localValue != null) {
+            return localValue;
+        }
+
+        // 2. 查 L2（Redis）
+        String redisValue = redisCacheManager.get(cacheName, key);
+        if (redisValue != null) {
+            // L2 命中，反序列化后写回 L1，下次访问直接走 L1
+            T value = JSONUtil.toBean(redisValue, (Class<T>) Object.class);
+            caffeineCacheManager.put(cacheName, key, value, expireMinutes);
+            return value;
+        }
+
+        // 3. L1 + L2 都未命中，调用 loader 从数据源加载
+        T loaded = loader.get();
+        if (loaded != null) {
+            // 同时写入 L1 和 L2，保证两级数据一致
+            caffeineCacheManager.put(cacheName, key, loaded, expireMinutes);
+            redisCacheManager.put(cacheName, key, JSONUtil.toJsonStr(loaded), expireMinutes);
+        }
+        return loaded;
+    }
+}

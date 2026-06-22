@@ -11,12 +11,6 @@ declare namespace API {
     message?: string
   }
 
-  type BaseResponseCategory = {
-    code?: number
-    data?: Category
-    message?: string
-  }
-
   type BaseResponseCategoryVO = {
     code?: number
     data?: CategoryVO
@@ -250,24 +244,6 @@ declare namespace API {
     base64Image?: string
   }
 
-  type Category = {
-    id?: number
-    name?: string
-    parentId?: number
-    level?: number
-    path?: string
-    icon?: string
-    coverImage?: string
-    description?: string
-    sortOrder?: number
-    resourceCount?: number
-    status?: number
-    creatorId?: number
-    createTime?: string
-    updateTime?: string
-    isDelete?: number
-  }
-
   type CategoryAddRequest = {
     name: string
     parentId?: number
@@ -342,7 +318,7 @@ declare namespace API {
     sortOrder?: number
     resourceCount?: number
     status?: number
-    children?: CategoryUserVO[]
+    children?: CategoryVO[]
     createTime?: string
     updateTime?: string
   }
@@ -351,7 +327,7 @@ declare namespace API {
     sceneId: string
   }
 
-  type checkCredentialExistsParams = {Category
+  type checkCredentialExistsParams = {
     type: string
     identifier: string
   }
@@ -394,6 +370,10 @@ declare namespace API {
   }
 
   type getCategoryDetailParams = {
+    id: number
+  }
+
+  type getCategoryStatusParams = {
     id: number
   }
 

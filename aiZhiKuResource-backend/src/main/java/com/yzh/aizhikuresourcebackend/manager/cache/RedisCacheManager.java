@@ -1,0 +1,234 @@
+package com.yzh.aizhikuresourcebackend.manager.cache;
+
+import cn.hutool.core.util.RandomUtil;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.Resource;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.stereotype.Component;
+
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Redis 分布式缓存管理器
+ * <p>
+ * 基于 Spring Data Redis 实现的分布式缓存，特点：
+ * - 跨 JVM 共享：多机部署时数据一致，适合集群环境
+ * - 持久化：Redis 支持 RDB/AOF 持久化，重启不丢数据
+ * - 丰富的数据结构：当前使用 String 类型，后续可扩展 Hash/List 等
+ * <p>
+ * 适用场景：
+ * - 多机部署且要求数据共享（如 Session、用户 Token）
+ * - 数据量大，不适合放本地内存（如图片列表缓存）
+ * - 需要分布式锁、发布订阅等高级特性
+ * <p>
+ * 不适用场景：
+ * - 对延迟极其敏感（网络往返 ~1ms vs 本地 ~1ns）
+ * - Redis 不可用时的降级场景（需配合熔断）
+ * <p>
+ * 缓存雪崩防护：
+ * - 所有缓存过期时间加入随机偏移（0~300 秒），避免大量 key 同时失效
+ * - 偏移范围可通过 RANDOM_OFFSET_MAX_SECONDS 调整
+ * <p>
+ * Key 命名规范：
+ * - 格式：aiZhiKu:{cacheName}:{key}
+ * - 示例：aiZhiKu:categoryUserTree:all
+ * - 前缀 "aiZhiKu:" 避免与其他业务 Redis key 冲突
+ * <p>
+ * 使用示例：
+ * <pre>
+ *   // 1. 写入缓存（JSON 字符串），10 分钟过期
+ *   //    实际过期时间 = 10*60 + random(0,300) 秒，防止雪崩
+ *   redisCacheManager.put("pictureList", "page:1", jsonString, 10);
+ *
+ *   // 2. 读取缓存
+ *   String value = redisCacheManager.get("pictureList", "page:1");
+ *   if (value != null) {
+ *       PictureListVO vo = JSONUtil.toBean(value, PictureListVO.class);
+ *   }
+ *
+ *   // 3. 清除指定 key（单条数据变更时）
+ *   redisCacheManager.invalidate("pictureList", "page:1");
+ *
+ *   // 4. 按缓存空间批量清除（批量操作后）
+ *   //    注意：内部使用 KEYS 命令，生产环境数据量大时建议用 SCAN
+ *   redisCacheManager.invalidateByPattern("pictureList");
+ * </pre>
+ *
+ * @author yzh
+ * @since 2026/6/22
+ * @see CaffeineCacheManager 本地缓存
+ * @see CommonCacheManager 通用缓存门面
+ */
+@Component
+@Slf4j
+public class RedisCacheManager {
+
+    /**
+     * Spring Redis 模板类，封装了 Redis 的基本操作
+     * <p>
+     * StringRedisTemplate vs RedisTemplate：
+     * - StringRedisTemplate：key 和 value 都是 String，序列化简单
+     * - RedisTemplate：支持自定义序列化器（JSON/JDK 等）
+     * - 这里选择 StringRedisTemplate，因为缓存值由调用方自行序列化为 JSON
+     */
+    @Resource
+    private StringRedisTemplate stringRedisTemplate;
+
+    /**
+     * Redis String 类型操作对象
+     * <p>
+     * 提供 set/get/incr 等基本操作，通过 @PostConstruct 初始化，
+     * 避免构造函数注入时 Redis 连接未就绪的问题。
+     */
+    private ValueOperations<String, String> valueOperations;
+
+    /**
+     * 缓存 key 前缀
+     * <p>
+     * 所有缓存 key 统一加前缀，避免与项目中其他 Redis key 冲突。
+     * 命名规范：项目名:业务模块:具体key
+     */
+    private static final String KEY_PREFIX = "aiZhiKu:";
+
+    /**
+     * 是否启用随机过期偏移（防止缓存雪崩）
+     * <p>
+     * 缓存雪崩：大量 key 在同一时间集中失效，导致请求瞬间涌入数据库。
+     * 解决方案：在基础过期时间上加随机偏移，使过期时间分散。
+     * <p>
+     * 例：expireMinutes=10，偏移范围 0~300 秒
+     * 实际过期时间 = 600 + random(0, 300) = 600~900 秒
+     */
+    private static final boolean RANDOM_EXPIRE_OFFSET = true;
+
+    /**
+     * 随机偏移范围（秒）
+     * <p>
+     * 默认 0~300 秒（0~5 分钟），根据业务场景调整：
+     * - 高并发场景：增大偏移范围，更分散
+     * - 低并发场景：减小偏移范围，过期更均匀
+     */
+    private static final int RANDOM_OFFSET_MAX_SECONDS = 300;
+
+    /**
+     * 初始化 ValueOperations
+     * <p>
+     * 使用 @PostConstruct 而非构造函数注入，因为：
+     * - @Resource 注入的 StringRedisTemplate 在构造函数执行时可能还未完成注入
+     * - @PostConstruct 在依赖注入完成后执行，保证 Redis 连接可用
+     */
+    @PostConstruct
+    public void init() {
+        this.valueOperations = stringRedisTemplate.opsForValue();
+    }
+
+    /**
+     * 获取缓存值
+     * <p>
+     * 执行流程：
+     * 1. 构建完整 Redis key（前缀 + 空间名 + key）
+     * 2. 调用 Redis GET 命令获取值
+     * 3. 返回 JSON 字符串，不存在时返回 null
+     * <p>
+     * 注意：返回的是 JSON 字符串，调用方需要自行反序列化。
+     * 这样设计是因为不同缓存空间的值类型不同，统一用 JSON 更灵活。
+     *
+     * @param cacheName 缓存空间名称（如 "pictureList"）
+     * @param key       缓存 key（如 "page:1" 或业务 ID）
+     * @return 缓存的 JSON 字符串，不存在时返回 null
+     */
+    public String get(String cacheName, String key) {
+        String redisKey = buildKey(cacheName, key);
+        return valueOperations.get(redisKey);
+    }
+
+    /**
+     * 写入缓存
+     * <p>
+     * 执行流程：
+     * 1. 构建完整 Redis key
+     * 2. 计算实际过期时间（基础时间 + 随机偏移）
+     * 3. 调用 Redis SET 命令写入，同时设置过期时间
+     * <p>
+     * 过期时间计算示例：
+     * - expireMinutes = 5
+     * - 基础时间 = 5 * 60 = 300 秒
+     * - 随机偏移 = random(0, 300) = 127 秒
+     * - 实际过期时间 = 300 + 127 = 427 秒 ≈ 7 分钟
+     *
+     * @param cacheName     缓存空间名称
+     * @param key           缓存 key
+     * @param value         缓存值（JSON 字符串，由调用方序列化）
+     * @param expireMinutes 基础过期时间（分钟），实际会加上随机偏移
+     */
+    public void put(String cacheName, String key, String value, long expireMinutes) {
+        String redisKey = buildKey(cacheName, key);
+        long expireSeconds = expireMinutes * 60;
+
+        // 随机偏移，防止缓存雪崩
+        // 原理：让不同 key 的过期时间分散开，避免同时失效冲击数据库
+        if (RANDOM_EXPIRE_OFFSET) {
+            expireSeconds += RandomUtil.randomInt(0, RANDOM_OFFSET_MAX_SECONDS);
+        }
+
+        valueOperations.set(redisKey, value, expireSeconds, TimeUnit.SECONDS);
+        log.debug("Redis 缓存写入: key={}, expire={}s", redisKey, expireSeconds);
+    }
+
+    /**
+     * 清除指定缓存
+     * <p>
+     * 典型场景：单条数据变更时，只清除该条的缓存
+     * 例：修改了图片 → redisCacheManager.invalidate("pictureList", "page:1")
+     *
+     * @param cacheName 缓存空间名称
+     * @param key       要清除的缓存 key
+     */
+    public void invalidate(String cacheName, String key) {
+        String redisKey = buildKey(cacheName, key);
+        stringRedisTemplate.delete(redisKey);
+        log.debug("Redis 缓存清除: key={}", redisKey);
+    }
+
+    /**
+     * 按缓存空间批量清除（通过 pattern 匹配）
+     * <p>
+     * 典型场景：批量数据变更后，清除整个缓存空间
+     * 例：批量修改分类 → redisCacheManager.invalidateByPattern("categoryUserTree")
+     * <p>
+     * 实现原理：
+     * - 使用 Redis KEYS 命令匹配所有符合条件的 key
+     * - 然后批量 DELETE
+     * <p>
+     * ⚠️ 性能警告：
+     * - KEYS 命令会遍历所有 key，O(N) 复杂度
+     * - 生产环境 key 数量大时（>10 万）可能阻塞 Redis
+     * - 建议：数据量大时改用 SCAN 命令或维护 key 集合
+     *
+     * @param cacheName 缓存空间名称
+     */
+    public void invalidateByPattern(String cacheName) {
+        String pattern = buildKey(cacheName, "*");
+        var keys = stringRedisTemplate.keys(pattern);
+        if (keys != null && !keys.isEmpty()) {
+            stringRedisTemplate.delete(keys);
+            log.debug("Redis 缓存批量清除: pattern={}, count={}", pattern, keys.size());
+        }
+    }
+
+    /**
+     * 构建 Redis key
+     * <p>
+     * 格式：aiZhiKu:{cacheName}:{key}
+     * 示例：aiZhiKu:categoryUserTree:all
+     *
+     * @param cacheName 缓存空间名称
+     * @param key       缓存 key
+     * @return 完整的 Redis key
+     */
+    private String buildKey(String cacheName, String key) {
+        return KEY_PREFIX + cacheName + ":" + key;
+    }
+}

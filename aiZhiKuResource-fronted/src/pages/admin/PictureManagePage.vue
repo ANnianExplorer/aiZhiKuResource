@@ -128,6 +128,40 @@
         <template v-if="column.dataIndex === 'url'">
           <a-image :src="record.url" :width="120" />
         </template>
+        <template v-if="column.dataIndex === 'category'">
+          <a-popover v-if="record.categoryId && getCategoryInfo(record.categoryId)" trigger="click" placement="right">
+            <template #title>
+              <span>{{ getCategoryInfo(record.categoryId)?.icon }} {{ getCategoryInfo(record.categoryId)?.name }}</span>
+            </template>
+            <template #content>
+              <div class="category-detail">
+                <div class="category-detail-row">
+                  <span>层级</span>
+                  <a-tag :color="getCategoryInfo(record.categoryId)?.level === 1 ? 'blue' : getCategoryInfo(record.categoryId)?.level === 2 ? 'green' : 'orange'">
+                    L{{ getCategoryInfo(record.categoryId)?.level }}
+                  </a-tag>
+                </div>
+                <div v-if="getCategoryInfo(record.categoryId)?.parentName" class="category-detail-row">
+                  <span>父级</span>
+                  <span class="count">{{ getCategoryInfo(record.categoryId)?.parentName }}</span>
+                </div>
+                <div class="category-detail-row">
+                  <span>描述</span>
+                  <span class="desc">{{ getCategoryInfo(record.categoryId)?.description || '暂无' }}</span>
+                </div>
+                <div class="category-detail-divider" />
+                <a
+                  class="category-jump-link"
+                  @click.prevent="jumpToCategory(record.categoryId)"
+                >
+                  前往分类管理 →
+                </a>
+              </div>
+            </template>
+            <a-tag color="blue" style="cursor: pointer">{{ record.category }}</a-tag>
+          </a-popover>
+          <span v-else>{{ record.category ?? '-' }}</span>
+        </template>
         <template v-if="column.dataIndex === 'tags'">
           <a-space wrap>
             <a-tag v-for="tag in JSON.parse(record.tags || '[]')" :key="tag">
@@ -205,6 +239,7 @@
   </div>
 </template>
 <script lang="ts" setup>
+import { useRouter } from 'vue-router'
 import { computed, onMounted, reactive, ref } from 'vue'
 import {
   deletePicture,
@@ -212,6 +247,7 @@ import {
   reviewPicture
 
 } from '@/api/pictureController'
+import { listCategoryTree } from '@/api/categoryController'
 import { message } from 'ant-design-vue'
 import {
   PIC_REVIEW_STATUS_ENUM,
@@ -222,6 +258,63 @@ import dayjs from 'dayjs'
 import { getUserById } from '@/api/adminUserController'
 import PictureUpload from '@/components/picture/upload/PictureUpload.vue'
 import UrlPictureUpload from '@/components/picture/upload/URLPictureUpload.vue'
+
+const router = useRouter()
+
+// ========== 分类树（用于 Popover 详情） ==========
+interface CategoryNode {
+  id: number
+  name: string
+  icon?: string
+  level?: number
+  description?: string
+  parentId?: number
+  children?: CategoryNode[]
+}
+
+const categoryTree = ref<CategoryNode[]>([])
+// 扁平化 map：id → 节点
+const categoryMap = computed(() => {
+  const map = new Map<number, CategoryNode>()
+  const walk = (nodes: CategoryNode[]) => {
+    for (const n of nodes) {
+      map.set(n.id, n)
+      if (n.children?.length) walk(n.children)
+    }
+  }
+  walk(categoryTree.value)
+  return map
+})
+
+/** 根据 categoryId 获取分类信息（含父级名称） */
+const getCategoryInfo = (categoryId: number) => {
+  const node = categoryMap.value.get(categoryId)
+  if (!node) return null
+  let parentName: string | undefined
+  if (node.parentId && node.parentId !== 0) {
+    parentName = categoryMap.value.get(node.parentId)?.name
+  }
+  return { ...node, parentName }
+}
+
+/** 跳转到分类管理页并携带筛选参数 */
+const jumpToCategory = (categoryId: number) => {
+  const node = categoryMap.value.get(categoryId)
+  if (!node) return
+  // 传 searchText 用分类名称搜索，level 用分类层级
+  router.push({
+    path: '/admin/categoryManage',
+    query: { searchText: node.name, level: String(node.level) },
+  })
+}
+
+/** 加载分类树 */
+const loadCategoryTree = async () => {
+  const res = await listCategoryTree()
+  if (res.data.code === 0 && res.data.data) {
+    categoryTree.value = res.data.data
+  }
+}
 
 const columns = [
   {
@@ -366,6 +459,7 @@ const fetchData = async () => {
 onMounted(() => {
   fetchData()
   getTagAndCategoryList()
+  loadCategoryTree()
 })
 
 // 分页参数
@@ -456,5 +550,45 @@ const handleReview = async (record: API.Picture, reviewStatus: number) => {
 /* Chrome, Safari, Opera 隐藏滚动条 */
 #pictureManagePage::-webkit-scrollbar {
   display: none;
+}
+
+/* 分类详情 Popover */
+.category-detail {
+  min-width: 180px;
+}
+.category-detail-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 0;
+  gap: 20px;
+  font-size: 13px;
+}
+.category-detail-row .count {
+  font-weight: 600;
+  color: #1677ff;
+}
+.category-detail-row .desc {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #999;
+  font-size: 12px;
+}
+.category-detail-divider {
+  margin: 8px 0;
+  border-top: 1px solid #f0f0f0;
+}
+.category-jump-link {
+  display: block;
+  text-align: center;
+  color: #1677ff;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 4px 0;
+}
+.category-jump-link:hover {
+  text-decoration: underline;
 }
 </style>

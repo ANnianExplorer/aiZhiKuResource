@@ -248,6 +248,11 @@ const findCategoryName = (tree: API.CategoryUserVO[], id: number): string | unde
 
 const handleParentSelect = (cat: API.CategoryUserVO | null) => {
   if (cat === null) {
+    // 点击"全部"
+    selectedParentId.value = null
+    selectedCategoryId.value = null
+  } else if (selectedParentId.value === cat.id) {
+    // 再次点击同一个父级 → 收起子分类，重置为全部
     selectedParentId.value = null
     selectedCategoryId.value = null
   } else {

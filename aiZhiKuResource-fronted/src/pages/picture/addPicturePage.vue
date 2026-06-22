@@ -84,9 +84,9 @@
                 allowClear
               />
             </a-form-item>
-            <a-form-item label="分类" name="category">
+            <a-form-item label="分类" name="categoryId">
               <a-tree-select
-                v-model:value="pictureForm.category"
+                v-model:value="pictureForm.categoryId"
                 :tree-data="categoryTreeForSelect"
                 placeholder="请选择分类"
                 allow-clear
@@ -212,11 +212,11 @@ const handleSubmit = async (values: any) => {
 const tagOptions = ref<{ value: string; label: string }[]>([])
 const categoryTree = ref<API.CategoryUserVO[]>([])
 
-/** 将 CategoryUserVO 树转换为 a-tree-select 所需格式（value = 分类名称字符串） */
+/** 将 CategoryUserVO 树转换为 a-tree-select 所需格式（value = 分类 ID） */
 const buildTreeSelectData = (nodes: API.CategoryUserVO[]): any[] =>
   nodes.map((node) => ({
     title: node.icon ? `${node.icon} ${node.name}` : node.name,
-    value: node.name ?? '',
+    value: node.id,
     key: node.id,
     children: node.children?.length ? buildTreeSelectData(node.children) : undefined,
   }))
@@ -249,7 +249,7 @@ const getOldPicture = async () => {
       picture.value = data
       pictureForm.name = data.name
       pictureForm.introduction = data.introduction
-      pictureForm.category = data.category
+      pictureForm.categoryId = data.categoryId
       pictureForm.tags = data.tags
     }
   }

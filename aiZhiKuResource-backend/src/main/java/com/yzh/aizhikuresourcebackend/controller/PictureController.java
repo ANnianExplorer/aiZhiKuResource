@@ -26,7 +26,7 @@ import com.yzh.aizhikuresourcebackend.domain.vo.picture.PictureVO;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
-import com.yzh.aizhikuresourcebackend.manager.CacheManager;
+import com.yzh.aizhikuresourcebackend.manager.cache.CacheManager;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.SpaceUserAuthManager;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.StpKit;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.annotation.SaSpaceCheckPermission;

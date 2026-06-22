@@ -67,7 +67,6 @@
       :default-expand-all-rows="!isSearchMode"
       :row-key="(record: any) => record.id"
       children-column-name="children"
-      :expand-icon="customExpandIcon"
       :scroll="{ x: 'max-content' }"
       :row-class-name="rowClassName"
       @change="handleTableChange"
@@ -102,15 +101,15 @@
             <template #content>
               <div class="resource-detail">
                 <div class="resource-detail-row">
-                  <span>🖼️ 图片</span>
+                  <span>图片</span>
                   <span class="count">{{ record.resourceCount ?? 0 }}</span>
                 </div>
                 <div class="resource-detail-row pending-row">
-                  <span>📄 文档</span>
+                  <span>文档</span>
                   <span class="pending">待接入</span>
                 </div>
                 <div class="resource-detail-row pending-row">
-                  <span>🎬 视频</span>
+                  <span>视频</span>
                   <span class="pending">待接入</span>
                 </div>
                 <div class="resource-detail-divider" />
@@ -242,14 +241,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, h, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { Modal, message } from 'ant-design-vue'
-import {
-  DownOutlined,
-  PlusOutlined,
-  RightOutlined,
-  SyncOutlined,
-} from '@ant-design/icons-vue'
+import { PlusOutlined, SyncOutlined } from '@ant-design/icons-vue'
 import dayjs from 'dayjs'
 import {
   addCategory,
@@ -391,16 +386,6 @@ const rowClassName = (record: API.CategoryVO) => {
   if (record.level === 2) return 'level-2-row'
   if (record.level === 3) return 'level-3-row'
   return ''
-}
-
-// ========== 自定义展开图标（箭头，叶子节点不显示） ==========
-const customExpandIcon = ({ expanded, onExpand, record, expandable }: any) => {
-  // 无子节点时不渲染任何图标，避免叶子节点出现多余箭头
-  if (!expandable || !record.children?.length) return null
-  return h(expanded ? DownOutlined : RightOutlined, {
-    onClick: (e: MouseEvent) => onExpand(record, e),
-    style: { cursor: 'pointer', fontSize: '12px', color: '#1677ff' },
-  })
 }
 
 // ========== 父级选择器数据 ==========
@@ -573,8 +558,25 @@ const handleSyncResourceCount = () => {
 }
 
 // ========== 初始化 ==========
+const route = useRoute()
+
 onMounted(() => {
-  fetchTreeData()
+  // 从 URL query 读取筛选参数（从图片管理页跳转过来时携带）
+  const querySearchText = route.query.searchText as string | undefined
+  const queryLevel = route.query.level as string | undefined
+  if (querySearchText) {
+    searchParams.searchText = querySearchText
+    activeSearchParams.searchText = querySearchText
+  }
+  if (queryLevel) {
+    const lvl = Number(queryLevel)
+    if (!isNaN(lvl)) {
+      searchParams.level = lvl
+      activeSearchParams.level = lvl
+    }
+  }
+  // 有搜索条件时走分页列表，否则走树形
+  fetchData()
 })
 </script>
 
@@ -617,36 +619,22 @@ onMounted(() => {
 }
 
 /* ========== 层级行样式区分 ========== */
-/* L1 一级分类：左边框蓝色，白色背景 */
-:deep(.level-1-row td) {
-  background: #fafbff !important;
-}
-:deep(.level-1-row td:first-child) {
-  box-shadow: inset 3px 0 0 #1677ff;
+/* 行过渡动画 */
+:deep(.ant-table-row) {
+  transition: all 0.2s ease;
 }
 
-/* L2 二级分类：左边框绿色，淡灰背景 */
-:deep(.level-2-row td) {
-  background: #f8faf8 !important;
+/* 悬停：轻微浮起 + 阴影 */
+:deep(.ant-table-row:hover) {
+  transform: translateY(-1px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  z-index: 10;
+  position: relative;
 }
-:deep(.level-2-row td:first-child) {
-  box-shadow: inset 3px 0 0 #52c41a;
-}
-
-/* L3 三级分类：左边框橙色，更深灰背景 */
-:deep(.level-3-row td) {
-  background: #faf6f0 !important;
-}
-:deep(.level-3-row td:first-child) {
-  box-shadow: inset 3px 0 0 #fa8c16;
+:deep(.ant-table-row:hover td) {
+  background: #f7f8fa !important;
 }
 
-/* 悬停时保持层级边框 */
-:deep(.level-1-row:hover td),
-:deep(.level-2-row:hover td),
-:deep(.level-3-row:hover td) {
-  filter: brightness(0.97);
-}
 
 /* 资源数明细 Popover */
 .resource-detail {

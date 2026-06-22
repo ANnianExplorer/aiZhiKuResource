@@ -6,6 +6,7 @@ import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.yzh.aizhikuresourcebackend.domain.dto.category.*;
@@ -14,7 +15,6 @@ import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.vo.category.CategoryUserVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.category.CategoryVO;
-import com.yzh.aizhikuresourcebackend.domain.vo.user.UserVO;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
@@ -28,6 +28,9 @@ import org.springframework.beans.BeanUtils;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import com.yzh.aizhikuresourcebackend.manager.cache.CommonCacheManager;
+import com.yzh.aizhikuresourcebackend.manager.cache.CommonCacheManager.CacheLevel;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -46,6 +49,14 @@ public class CategoryServiceImpl extends ServiceImpl<CategoryMapper, Category> i
 
     @Resource
     private PictureService pictureService;
+
+    @Resource
+    private CommonCacheManager commonCacheManager;
+
+    /**
+     * 用户端分类树缓存过期时间（分钟）
+     */
+    private static final long CATEGORY_TREE_EXPIRE_MINUTES = 30;
 
     /**
      * 获取分类树 -- 管理端（含禁用分类）
@@ -71,11 +82,19 @@ public class CategoryServiceImpl extends ServiceImpl<CategoryMapper, Category> i
      */
     @Override
     public List<CategoryUserVO> listCategoryTreeForUser() {
-        List<Category> all = this.list(new LambdaQueryWrapper<Category>()
-                .eq(Category::getStatus, 1)
-                .orderByDesc(Category::getSortOrder)
-                .orderByAsc(Category::getId));
-        return buildUserTree(all, 0L);
+        return commonCacheManager.get(
+                CommonCacheManager.CACHE_CATEGORY_USER_TREE,
+                "all",
+                () -> {
+                    List<Category> all = this.list(new LambdaQueryWrapper<Category>()
+                            .eq(Category::getStatus, 1)
+                            .orderByDesc(Category::getSortOrder)
+                            .orderByAsc(Category::getId));
+                    return buildUserTree(all, 0L);
+                },
+                CacheLevel.LOCAL,
+                CATEGORY_TREE_EXPIRE_MINUTES
+        );
     }
 
     /**
@@ -171,6 +190,7 @@ public class CategoryServiceImpl extends ServiceImpl<CategoryMapper, Category> i
                 throw new BusinessException(ErrorCode.PARAMS_ERROR, "父分类不存在");
             }
             category.setLevel(parent.getLevel() + 1);
+            ThrowUtils.throwIf(category.getLevel() > 3, ErrorCode.PARAMS_ERROR, "最多支持三级分类");
         }
 
         // 3. 填充数据
@@ -192,6 +212,9 @@ public class CategoryServiceImpl extends ServiceImpl<CategoryMapper, Category> i
         ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR, "更新分类路径失败");
 
         log.info("新增分类成功: id={}, name={}, parentId={}", category.getId(), name, parentId);
+
+        // 6. 缓存失效，清除用户端分类树缓存
+        evictUserTreeCache();
         return category;
     }
 
@@ -226,6 +249,9 @@ public class CategoryServiceImpl extends ServiceImpl<CategoryMapper, Category> i
         }
         boolean update = updateById(category);
         ThrowUtils.throwIf(!update, ErrorCode.OPERATION_ERROR, "更新分类失败");
+
+        // 缓存失效，清除用户端分类树缓存
+        evictUserTreeCache();
     }
 
     /**
@@ -245,7 +271,7 @@ public class CategoryServiceImpl extends ServiceImpl<CategoryMapper, Category> i
         }
 
         // 检查是否有子分类
-        long childCount = this.baseMapper.selectCount(
+        long childCount = count(
                 new LambdaQueryWrapper<Category>()
                         .eq(Category::getParentId, categoryId)
         );
@@ -253,12 +279,27 @@ public class CategoryServiceImpl extends ServiceImpl<CategoryMapper, Category> i
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "请先删除子分类");
         }
 
+        long pictureCount = pictureService.count(
+                new LambdaQueryWrapper<Picture>().eq(Picture::getCategoryId, categoryId)
+        );
+
+        ThrowUtils.throwIf(pictureCount > 0, ErrorCode.OPERATION_ERROR,
+                "该分类下还有 " + pictureCount + " 张图片，请先移除后再删除");
         boolean remove = this.removeById(categoryId);
+//        // todo 后续分类关联了资源，可以把它们的分类设置为 null，或者设置为默认分类，等等，具体看业务需求怎么设计
+        // todo 到时候就可以通过中间表，来级联将对应的 图片的分类设置为 null
+//        pictureService.update(new LambdaUpdateWrapper<Picture>()
+//                .eq(Picture::getCategoryId, categoryId)
+//                .set(Picture::getCategoryId, null));
+
         ThrowUtils.throwIf(!remove, ErrorCode.OPERATION_ERROR, "删除分类失败");
 
-        // todo 后续如果分类关联了资源，还需要删除这些资源，或者把它们的分类设置为 null，或者设置为默认分类，等等，具体看业务需求怎么设计
+
 
         log.info("删除分类: id={}, name={}", categoryId, category.getName());
+
+        // 缓存失效，清除用户端分类树缓存
+        evictUserTreeCache();
     }
 
     /**
@@ -279,6 +320,8 @@ public class CategoryServiceImpl extends ServiceImpl<CategoryMapper, Category> i
 
     /**
      * 批量启停用分类
+     *
+     *  // 更新 --->  停用/启用父分类时，未级联处理子分类 --> 解决
      */
     @Override
     @Transactional
@@ -292,26 +335,55 @@ public class CategoryServiceImpl extends ServiceImpl<CategoryMapper, Category> i
         boolean batchUpdate = this.updateBatchById(categories);
         ThrowUtils.throwIf(!batchUpdate, ErrorCode.OPERATION_ERROR, "批量更新分类状态失败");
         log.info("批量更新分类状态: ids={}, status={}", ids, status);
+
+        // 缓存失效，清除用户端分类树缓存
+        evictUserTreeCache();
     }
 
     /**
      * 更新分类状态
      *
      * @param request 更新状态请求
+     *
+     * // 更新 --->  停用/启用父分类时，未级联处理子分类  ---> 解决
      */
     @Override
     @Transactional
     public void updateStatus(CategoryStatusRequest request) {
+        // 参数校验
         Long id = request.getId();
         Integer status = request.getStatus();
         ThrowUtils.throwIf(id == null, ErrorCode.PARAMS_ERROR);
         ThrowUtils.throwIf(status == null || (status != 0 && status != 1), ErrorCode.PARAMS_ERROR);
+
+        // 获取分类信息
         Category category = this.getById(id);
         ThrowUtils.throwIf(category == null, ErrorCode.NOT_FOUND_ERROR, "分类不存在");
+
+        // ========== 优化：停用/启用父分类时，级联处理子分类 ==========
+        // 获取所有子分类（包括自己），然后批量更新它们的状态
+        // 通过 path 字段来查询所有子分类，path 包含了父分类的 id，所以可以通过 like 来查询出所有子分类
+        if (status == 0) {// 停用，级联停用所有子层
+            String categoryPath = category.getPath();// 得到当前分类的 path
+            if (StrUtil.isNotBlank(categoryPath)) {
+                LambdaUpdateWrapper<Category> updateWrapper = new LambdaUpdateWrapper<Category>()
+                        .likeRight(Category::getPath, categoryPath) // path LIKE '/1/5/%' path 以 categoryPath 开头的分类都是当前分类的子分类（包括自己）
+                        .ne(Category::getId, id) // 排除自己
+                        .set(Category::getStatus, status);
+                this.update(updateWrapper); // 叶子节点无子分类时 0 行受影响，属正常情况
+                log.info("停用分类及其子分类: id={}, status={}", id, status);
+            }
+        }
+
+        // 更新当前分类状态
         category.setStatus(status);
         boolean update = this.updateById(category);
+
         ThrowUtils.throwIf(!update, ErrorCode.OPERATION_ERROR, "更新分类状态失败");
         log.info("更新分类状态: id={}, status={}", id, status);
+
+        // 缓存失效，清除用户端分类树缓存
+        evictUserTreeCache();
     }
 
     /**
@@ -337,39 +409,39 @@ public class CategoryServiceImpl extends ServiceImpl<CategoryMapper, Category> i
                 .map(CategoryVO::objToVo)
                 .toList(); // stream 流 + lambda表达式
 
-//        // 优化
-//        // 先获取userId集合（去重）
-//        Set<Long> userIdSet = CategoryList.stream()
-//                .map(Category::getCreatorId)
-//                .filter(ObjUtil::isNotNull)
-//                .collect(Collectors.toSet());
-//        // 根据userId集合查询用户信息，得到一个Map，key是userId，value是User对象
-//        Map<Long, List<User>> map = userService.listByIds(userIdSet)
-//                .stream()
-//                .collect(Collectors.groupingBy(User::getId, Collectors.toList()));
-//
-//        // 然后根据这个Map来完成返回值的写入 即写入 userVO
-//        CategoryVOList.forEach(
-//                CategoryVO -> {
-//                    Long userId = CategoryVO.getCreatorId();
-//                    User user = null;
-//                    if (map.containsKey(userId)) {
-//                        List<User> users = map.get(userId);// 得到user列表（其实就是1个）
-//                        user = users.get(0);
-//                    }
-//                    CategoryVO.setUser(userService.getUserVO(user));
-//                }
-//        );
+        // 优化
+        // 先获取userId集合（去重）
+        Set<Long> userIdSet = CategoryList.stream()
+                .map(Category::getCreatorId)
+                .filter(ObjUtil::isNotNull)
+                .collect(Collectors.toSet());
+        // 根据userId集合查询用户信息，得到一个Map，key是userId，value是User对象
+        Map<Long, List<User>> map = userService.listByIds(userIdSet)
+                .stream()
+                .collect(Collectors.groupingBy(User::getId, Collectors.toList()));
 
-        /**
-         * //todo 由于目前 分类 都是管理员创建的，所以这里暂时只关联管理员的信息，后续如果团队空间也可以自定义分类了，再优化这里的关联逻辑
-         */
-        UserVO adminVO = userService.getUserVO(userService.getById(adminId));
+        // 然后根据这个Map来完成返回值的写入 即写入 userVO
         CategoryVOList.forEach(
                 CategoryVO -> {
-                    CategoryVO.setUser(adminVO);
+                    Long userId = CategoryVO.getCreatorId();
+                    User user = null;
+                    if (map.containsKey(userId)) {
+                        List<User> users = map.get(userId);// 得到user列表（其实就是1个）
+                        user = users.get(0);
+                    }
+                    CategoryVO.setUser(userService.getUserVO(user));
                 }
         );
+
+//        /**
+//         * //todo 由于目前 分类 都是管理员创建的，所以这里暂时只关联管理员的信息，后续如果团队空间也可以自定义分类了，再优化这里的关联逻辑
+//         */
+//        UserVO adminVO = userService.getUserVO(userService.getById(adminId));
+//        CategoryVOList.forEach(
+//                CategoryVO -> {
+//                    CategoryVO.setUser(adminVO);
+//                }
+//        );
         CategoryVOPage.setRecords(CategoryVOList);
         return CategoryVOPage;
     }
@@ -444,6 +516,15 @@ public class CategoryServiceImpl extends ServiceImpl<CategoryMapper, Category> i
      * @param category 分类实体
      * @param parent   父分类（可传 null，内部会自动查询）
      */
+
+    /**
+     * 清除用户端分类树缓存
+     * 分类数据变更（增删改、启停用）时调用
+     */
+    private void evictUserTreeCache() {
+        commonCacheManager.invalidate(CommonCacheManager.CACHE_CATEGORY_USER_TREE, "all", CacheLevel.LOCAL);
+    }
+
     private String buildPath(Category category, Category parent) {
         Long parentId = category.getParentId();
         Long categoryId = category.getId();
@@ -480,19 +561,33 @@ public class CategoryServiceImpl extends ServiceImpl<CategoryMapper, Category> i
         List<Category> categories = this.list();
         List<Category> toUpdate = new ArrayList<>();
         // 构建查询条件
-        QueryWrapper<Picture> queryWrapper = new QueryWrapper<>();
-        queryWrapper.select("categoryId");// 只查询分类id字段，减少数据传输
+//        QueryWrapper<Picture> queryWrapper = new QueryWrapper<>();
+//        queryWrapper.select("categoryId");// 只查询分类id字段，减少数据传输
+//        List<Object> pictureCategoryList = pictureService.getBaseMapper().selectObjs(queryWrapper);// 只查询 categoryId 列，返回 List<Object>，每个元素是一个 categoryId
         // todo 这里其实在后面是不是还要看审核状态，或者其他状态字段，来决定哪些资源才算是有效资源，才统计到分类的资源数量里
         // todo 暂时只看 picture 表，后续再扩展 到 video、document 等其他资源表，统计它们的数量加起来才是分类的资源数量
-        List<Object> pictureCategoryList = pictureService.getBaseMapper().selectObjs(queryWrapper);// 只查询 categoryId 列，返回 List<Object>，每个元素是一个 categoryId
         // 使用 stream + lambda 语法，统计每个分类的资源数量，减少 DB 交互
-        Map<Long, Long> categoryResourceCountMap = pictureCategoryList
-                .stream()
-                .filter(Objects::nonNull)
-                .collect(Collectors.groupingBy(
-                        obj -> Long.parseLong(obj.toString()),
-                        Collectors.counting())
-                );// 得到一个 Map，key 是 categoryId，value 是该分类的资源数量
+//        Map<Long, Long> categoryResourceCountMap = pictureCategoryList
+//                .stream()
+//                .filter(Objects::nonNull)
+//                .collect(Collectors.groupingBy(
+//                        obj -> Long.parseLong(obj.toString()),
+//                        Collectors.counting())
+//                );// 得到一个 Map，key 是 categoryId，value 是该分类的资源数量
+
+        // ================= 优化方式 2：使用 SQL 聚合查询 ======================
+        // 构建查询条件，查询每个分类下的资源数量，返回一个 List<Map<String, Object>>，每个 Map 对象表示一个分类，包含 categoryId 和 total 两个字段
+        // GROUP BY 把聚合下推到了数据库 这样就是减少了内存占用，查询速度更快
+        QueryWrapper<Picture> wrapper = new QueryWrapper<Picture>()
+                .select("categoryId, count(*) as total")
+                .isNotNull("categoryId")
+                .groupBy("categoryId");
+        List<Map<String, Object>> result = pictureService.getBaseMapper().selectMaps(wrapper);
+        Map<Long, Long> categoryResourceCountMap = result.stream()
+                .collect(Collectors.toMap(
+                        row -> Long.parseLong(row.get("categoryId").toString()),
+                        row -> Long.parseLong(row.get("total").toString())
+                ));
         categories.forEach(category -> {
             Long resourceCount = categoryResourceCountMap.getOrDefault(category.getId(), 0L);
             if (resourceCount != category.getResourceCount().longValue()) {

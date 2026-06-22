@@ -40,11 +40,11 @@ public class CategoryController {
      */
     @PostMapping("/add")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    public BaseResponse<Category> addCategory(@RequestBody CategoryAddRequest request){
+    public BaseResponse<CategoryVO> addCategory(@RequestBody CategoryAddRequest request){
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
         Long userId = UserContext.getUserId();
         Category category = categoryService.addCategory(request, userService.getById(userId));
-        return ResultUtils.success(category);
+        return ResultUtils.success(categoryService.getCategoryVO(category));
     }
 
     /**
@@ -140,5 +140,16 @@ public class CategoryController {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
         categoryService.batchUpdateStatus(request.getIds(), request.getStatus());
         return ResultUtils.success(true);
+    }
+
+    /**
+     * 查询 分类 状态 ---> 为了给前端展示分类信息
+     */
+    @GetMapping("/get/status")
+    public BaseResponse<Integer> getCategoryStatus(@RequestParam Long id) {
+        ThrowUtils.throwIf(id == null, ErrorCode.PARAMS_ERROR);
+        Category category = categoryService.getById(id);
+        ThrowUtils.throwIf(category == null, ErrorCode.NOT_FOUND_ERROR);
+        return ResultUtils.success(category.getStatus());
     }
 }

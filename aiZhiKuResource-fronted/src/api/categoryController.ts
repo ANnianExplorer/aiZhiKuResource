@@ -4,7 +4,7 @@ import request from '@/request'
 
 /** 此处后端没有提供注释 POST /category/add */
 export async function addCategory(body: API.CategoryAddRequest, options?: { [key: string]: any }) {
-  return request<API.BaseResponseCategory>('/category/add', {
+  return request<API.BaseResponseCategoryVO>('/category/add', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -39,6 +39,21 @@ export async function getCategoryDetail(
   return request<API.BaseResponseCategoryVO>(`/category/get/${param0}`, {
     method: 'POST',
     params: { ...queryParams },
+    ...(options || {}),
+  })
+}
+
+/** 此处后端没有提供注释 GET /category/get/status */
+export async function getCategoryStatus(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.getCategoryStatusParams,
+  options?: { [key: string]: any }
+) {
+  return request<API.BaseResponseInteger>('/category/get/status', {
+    method: 'GET',
+    params: {
+      ...params,
+    },
     ...(options || {}),
   })
 }

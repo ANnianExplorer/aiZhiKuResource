@@ -1,4 +1,4 @@
-package com.yzh.aizhikuresourcebackend.manager;
+package com.yzh.aizhikuresourcebackend.manager.cache;
 
 import cn.hutool.core.util.RandomUtil;
 import cn.hutool.json.JSONUtil;
