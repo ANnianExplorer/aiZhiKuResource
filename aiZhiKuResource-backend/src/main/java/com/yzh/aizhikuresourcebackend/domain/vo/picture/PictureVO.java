@@ -42,8 +42,13 @@ public class PictureVO implements Serializable {
     /**  
      * 分类  
      */  
-    private String category;  
-  
+    private String category;
+
+    /**
+     * 分类id
+     */
+    private Long categoryId;
+
     /**  
      * 文件体积  
      */  

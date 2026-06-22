@@ -35,6 +35,11 @@ public class PictureUpdateRequest implements Serializable {
     private String category;
 
     /**
+     * 分类id
+     */
+    private Long categoryId;
+
+    /**
      * 标签
      */
     private List<String> tags;

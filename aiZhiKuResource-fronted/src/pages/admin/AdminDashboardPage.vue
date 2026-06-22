@@ -53,6 +53,7 @@ import {
   CloudUploadOutlined,
   CommentOutlined,
   FileImageOutlined,
+  TagsOutlined,
   RobotOutlined,
   TeamOutlined,
   UserOutlined,
@@ -75,6 +76,13 @@ const modules = [
     group: 'Resource',
     path: '/admin/pictureManage',
     icon: FileImageOutlined,
+  },
+  {
+    title: '分类管理',
+    desc: '维护资源分类体系，支持多级分类和启停用。',
+    group: 'Resource',
+    path: '/admin/categoryManage',
+    icon: TagsOutlined,
   },
   {
     title: '批量创建',

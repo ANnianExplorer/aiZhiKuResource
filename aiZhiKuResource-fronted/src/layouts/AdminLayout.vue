@@ -63,6 +63,7 @@ import { useRoute, useRouter } from 'vue-router'
 import {
   AppstoreOutlined,
   BarChartOutlined,
+  BookOutlined,
   CloudUploadOutlined,
   CommentOutlined,
   DashboardOutlined,
@@ -94,6 +95,7 @@ const menuGroups = [
     key: 'resource',
     label: '资源管理',
     children: [
+      { path: '/admin/categoryManage', label: '分类管理', icon: BookOutlined },
       { path: '/admin/pictureManage', label: '图片管理', icon: FileImageOutlined },
       { path: '/admin/pictureBatch', label: '批量创建', icon: CloudUploadOutlined },
       { path: '/admin/spaceManage', label: '空间管理', icon: AppstoreOutlined },

@@ -22,6 +22,7 @@ import SpaceAnalyzePage from '@/pages/analyze/SpaceAnalyzePage.vue'
 import SpaceUserManagePage from '@/pages/admin/SpaceUserManagePage.vue'
 import AdminLoginPage from '@/pages/admin/AdminLoginPage.vue'
 import AdminDashboardPage from '@/pages/admin/AdminDashboardPage.vue'
+import CategoryManagePage from '@/pages/admin/CategoryManagePage.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -109,6 +110,15 @@ const router = createRouter({
       meta: {
         access: ACCESS_ENUM.ADMIN,
         title: '管理员控制台',
+      },
+    },
+    {
+      path: '/admin/categoryManage',
+      name: '分类管理',
+      component: CategoryManagePage,
+      meta: {
+        access: ACCESS_ENUM.ADMIN,
+        title: '分类管理',
       },
     },
     {

@@ -11,6 +11,18 @@ declare namespace API {
     message?: string
   }
 
+  type BaseResponseCategory = {
+    code?: number
+    data?: Category
+    message?: string
+  }
+
+  type BaseResponseCategoryVO = {
+    code?: number
+    data?: CategoryVO
+    message?: string
+  }
+
   type BaseResponseCreateOutPaintingTaskResponse = {
     code?: number
     data?: CreateOutPaintingTaskResponse
@@ -26,6 +38,18 @@ declare namespace API {
   type BaseResponseInteger = {
     code?: number
     data?: number
+    message?: string
+  }
+
+  type BaseResponseListCategoryUserVO = {
+    code?: number
+    data?: CategoryUserVO[]
+    message?: string
+  }
+
+  type BaseResponseListCategoryVO = {
+    code?: number
+    data?: CategoryVO[]
     message?: string
   }
 
@@ -116,6 +140,12 @@ declare namespace API {
   type BaseResponseMapStringString = {
     code?: number
     data?: Record<string, any>
+    message?: string
+  }
+
+  type BaseResponsePageCategoryVO = {
+    code?: number
+    data?: PageCategoryVO
     message?: string
   }
 
@@ -220,11 +250,108 @@ declare namespace API {
     base64Image?: string
   }
 
+  type Category = {
+    id?: number
+    name?: string
+    parentId?: number
+    level?: number
+    path?: string
+    icon?: string
+    coverImage?: string
+    description?: string
+    sortOrder?: number
+    resourceCount?: number
+    status?: number
+    creatorId?: number
+    createTime?: string
+    updateTime?: string
+    isDelete?: number
+  }
+
+  type CategoryAddRequest = {
+    name: string
+    parentId?: number
+    icon?: string
+    coverImage?: string
+    description?: string
+    sortOrder?: number
+  }
+
+  type CategoryBatchStatusRequest = {
+    ids: number[]
+    status: number
+  }
+
+  type CategoryDeleteRequest = {
+    id?: number
+  }
+
+  type CategoryQueryRequest = {
+    current?: number
+    pageSize?: number
+    sortField?: string
+    sortOrder?: string
+    id?: number
+    name?: string
+    searchText?: string
+    parentId?: number
+    creatorId?: number
+    level?: number
+    icon?: string
+    coverImage?: string
+    description?: string
+    resourceCount?: number
+    status?: number
+    startEditTime?: string
+    endEditTime?: string
+  }
+
+  type CategoryStatusRequest = {
+    id?: number
+    status?: number
+  }
+
+  type CategoryUpdateRequest = {
+    id?: number
+    name: string
+    icon?: string
+    coverImage?: string
+    description?: string
+    sortOrder?: number
+  }
+
+  type CategoryUserVO = {
+    id?: number
+    name?: string
+    icon?: string
+    description?: string
+    resourceCount?: number
+    children?: CategoryUserVO[]
+  }
+
+  type CategoryVO = {
+    id?: number
+    name?: string
+    parentId?: number
+    level?: number
+    icon?: string
+    coverImage?: string
+    creatorId?: number
+    user?: UserVO
+    description?: string
+    sortOrder?: number
+    resourceCount?: number
+    status?: number
+    children?: CategoryUserVO[]
+    createTime?: string
+    updateTime?: string
+  }
+
   type checkBindWechatStatusParams = {
     sceneId: string
   }
 
-  type checkCredentialExistsParams = {
+  type checkCredentialExistsParams = {Category
     type: string
     identifier: string
   }
@@ -264,6 +391,10 @@ declare namespace API {
     verifyCode?: string
     confirmRegister?: boolean
     loginType?: string
+  }
+
+  type getCategoryDetailParams = {
+    id: number
   }
 
   type GetOutPaintingTaskResponse = {
@@ -319,6 +450,20 @@ declare namespace API {
   type Output = {
     taskId?: string
     taskStatus?: string
+  }
+
+  type PageCategoryVO = {
+    records?: CategoryVO[]
+    total?: number
+    size?: number
+    current?: number
+    orders?: OrderItem[]
+    optimizeCountSql?: PageCategoryVO
+    searchCount?: PageCategoryVO
+    optimizeJoinOfCountSql?: boolean
+    maxLimit?: number
+    countId?: string
+    pages?: number
   }
 
   type PagePicture = {
@@ -401,6 +546,8 @@ declare namespace API {
     bestQuality?: boolean
     limitImageSize?: boolean
     addWatermark?: boolean
+    yscale?: number
+    xscale?: number
     xScale?: number
     yScale?: number
   }
@@ -433,6 +580,7 @@ declare namespace API {
     name?: string
     introduction?: string
     category?: string
+    categoryId?: number
     tags?: string
     picSize?: number
     picWidth?: number
@@ -458,6 +606,7 @@ declare namespace API {
     pictureIdList?: number[]
     spaceId?: number
     category?: string
+    categoryId?: number
     tags?: string[]
     nameRule?: string
   }
@@ -467,6 +616,7 @@ declare namespace API {
     name?: string
     introduction?: string
     category?: string
+    categoryId?: number
     tags?: string[]
   }
 
@@ -479,6 +629,7 @@ declare namespace API {
     name?: string
     introduction?: string
     category?: string
+    categoryId?: number
     tags?: string[]
     picSize?: number
     picWidth?: number
@@ -514,6 +665,7 @@ declare namespace API {
     name?: string
     introduction?: string
     category?: string
+    categoryId?: number
     tags?: string[]
   }
 
@@ -538,6 +690,7 @@ declare namespace API {
     introduction?: string
     tags?: string[]
     category?: string
+    categoryId?: number
     picSize?: number
     picWidth?: number
     picHeight?: number

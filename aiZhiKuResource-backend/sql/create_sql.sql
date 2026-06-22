@@ -26,7 +26,7 @@ create table if not exists picture
     name         varchar(128)                       not null comment '图片名称',
     introduction varchar(512)                       null comment '简介',
     category     varchar(64)                        null comment '分类',
-    tags         varchar(512)                      null comment '标签（JSON 数组）',
+    tags varchar(512) null comment '标签（JSON 数组）',
     picSize      bigint                             null comment '图片体积',
     picWidth     int                                null comment '图片宽度',
     picHeight    int                                null comment '图片高度',
@@ -46,10 +46,10 @@ create table if not exists picture
 
 ALTER TABLE picture
     -- 添加新列
-    ADD COLUMN reviewStatus INT DEFAULT 0 NOT NULL COMMENT '审核状态：0-待审核; 1-通过; 2-拒绝',
-    ADD COLUMN reviewMessage VARCHAR(512) NULL COMMENT '审核信息',
-    ADD COLUMN reviewerId BIGINT NULL COMMENT '审核人 ID',
-    ADD COLUMN reviewTime DATETIME NULL COMMENT '审核时间';
+    ADD COLUMN reviewStatus  INT DEFAULT 0 NOT NULL COMMENT '审核状态：0-待审核; 1-通过; 2-拒绝',
+    ADD COLUMN reviewMessage VARCHAR(512)  NULL COMMENT '审核信息',
+    ADD COLUMN reviewerId    BIGINT        NULL COMMENT '审核人 ID',
+    ADD COLUMN reviewTime    DATETIME      NULL COMMENT '审核时间';
 ALTER TABLE picture
     ADD COLUMN reviewerName VARCHAR(128) NULL COMMENT '审核人';
 -- 添加新列
@@ -113,21 +113,27 @@ create table if not exists space_user
 ) comment '空间用户关联' collate = utf8mb4_unicode_ci;
 
 
-
 -- 新增手机号、邮箱字段
-ALTER TABLE `user` ADD COLUMN `phone` varchar(20) NULL COMMENT '手机号' AFTER `userPassword`;
-ALTER TABLE `user` ADD COLUMN `email` varchar(128) NULL COMMENT '邮箱' AFTER `phone`;
+ALTER TABLE `user`
+    ADD COLUMN `phone` varchar(20) NULL COMMENT '手机号' AFTER `userPassword`;
+ALTER TABLE `user`
+    ADD COLUMN `email` varchar(128) NULL COMMENT '邮箱' AFTER `phone`;
 
 -- 新增登录安全字段
-ALTER TABLE `user` ADD COLUMN `loginFailCount` int NOT NULL DEFAULT 0 COMMENT '连续登录失败次数' AFTER `email`;
-ALTER TABLE `user` ADD COLUMN `lockUntil` datetime NULL COMMENT '账号锁定截止时间（密码登录用）' AFTER `loginFailCount`;
+ALTER TABLE `user`
+    ADD COLUMN `loginFailCount` int NOT NULL DEFAULT 0 COMMENT '连续登录失败次数' AFTER `email`;
+ALTER TABLE `user`
+    ADD COLUMN `lockUntil` datetime NULL COMMENT '账号锁定截止时间（密码登录用）' AFTER `loginFailCount`;
 -- user 表新增 tokenVersion 字段（在 lockUntil 之后）
-ALTER TABLE `user` ADD COLUMN `tokenVersion` int NOT NULL DEFAULT 0
-    COMMENT 'Token版本号，修改密码/登出所有设备时自增' AFTER `lockUntil`;
+ALTER TABLE `user`
+    ADD COLUMN `tokenVersion` int NOT NULL DEFAULT 0
+        COMMENT 'Token版本号，修改密码/登出所有设备时自增' AFTER `lockUntil`;
 
 -- 唯一索引（数据库层兜底并发安全）
-ALTER TABLE `user` ADD UNIQUE KEY `uk_phone` (`phone`);
-ALTER TABLE `user` ADD UNIQUE KEY `uk_email` (`email`);
+ALTER TABLE `user`
+    ADD UNIQUE KEY `uk_phone` (`phone`);
+ALTER TABLE `user`
+    ADD UNIQUE KEY `uk_email` (`email`);
 
 -- 给 user 表新增 needResetPassword 字段
 ALTER TABLE user
@@ -136,17 +142,51 @@ ALTER TABLE user
 
 
 
-CREATE TABLE `user_oauth` (
-                              `id`          bigint AUTO_INCREMENT PRIMARY KEY,
-                              `userId`      bigint NOT NULL COMMENT '用户ID',
-                              `oauthType`   varchar(20) NOT NULL COMMENT '登录类型: wechat_mp / github 等',
-                              `openId`      varchar(128) NOT NULL COMMENT '第三方开放ID',
-                              `unionId`     varchar(128) NULL COMMENT '跨应用联合ID',
-                              `accessToken` varchar(512) NULL COMMENT '第三方访问令牌',
-                              `expireTime`  datetime NULL COMMENT '令牌过期时间',
-                              `createTime`  datetime DEFAULT CURRENT_TIMESTAMP,
-                              `updateTime`  datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+CREATE TABLE `user_oauth`
+(
+    `id`          bigint AUTO_INCREMENT PRIMARY KEY,
+    `userId`      bigint       NOT NULL COMMENT '用户ID',
+    `oauthType`   varchar(20)  NOT NULL COMMENT '登录类型: wechat_mp / github 等',
+    `openId`      varchar(128) NOT NULL COMMENT '第三方开放ID',
+    `unionId`     varchar(128) NULL COMMENT '跨应用联合ID',
+    `accessToken` varchar(512) NULL COMMENT '第三方访问令牌',
+    `expireTime`  datetime     NULL COMMENT '令牌过期时间',
+    `createTime`  datetime DEFAULT CURRENT_TIMESTAMP,
+    `updateTime`  datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 #                               `isDelete`    tinyint DEFAULT 0 NOT NULL COMMENT '是否删除', # 因为解绑和重复绑定逻辑中，有逻辑删除字段会出错
-                              UNIQUE KEY `uk_oauth` (`oauthType`, `openId`),
-                              INDEX `idx_userId` (`userId`)
+    UNIQUE KEY `uk_oauth` (`oauthType`, `openId`),
+    INDEX `idx_userId` (`userId`)
 ) COMMENT '第三方登录关联表（支持一个用户绑定多个平台）';
+
+-- 资源分类表
+CREATE TABLE `category`
+(
+    `id`            BIGINT AUTO_INCREMENT PRIMARY KEY,
+    `name`          VARCHAR(64)        NOT NULL COMMENT '分类名称',
+    `parentId`      BIGINT             NULL COMMENT '父分类ID（NULL=顶级分类）',
+    `level`         TINYINT  DEFAULT 1 COMMENT '层级：1=一级 2=二级 3=三级',
+    `path`          VARCHAR(256)       NULL COMMENT '层级路径，如 /1/5/12/（便于树形查询）',
+    `icon`          VARCHAR(256)       NULL COMMENT '分类图标URL',
+    `coverImage`    VARCHAR(512)       NULL COMMENT '分类封面图URL',
+    `description`   VARCHAR(256)       NULL COMMENT '分类描述',
+    `sortOrder`     INT      DEFAULT 0 COMMENT '排序权重（越大越前）',
+    `resourceCount` INT      DEFAULT 0 COMMENT '该分类下的资源数量（冗余计数）',
+    `status`        TINYINT  DEFAULT 1 COMMENT '状态：0=禁用 1=启用',
+    `creatorId`     BIGINT             NULL COMMENT '创建者ID（管理员）',
+    `createTime`    DATETIME DEFAULT CURRENT_TIMESTAMP,
+    `updateTime`    DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    `isDelete`      TINYINT  DEFAULT 0 NOT NULL,
+    UNIQUE KEY `uk_name_parent` (`name`, `parentId`),
+    INDEX `idx_parentId` (`parentId`),
+    INDEX `idx_path` (`path`),
+    INDEX `idx_sortOrder` (`sortOrder`),
+    INDEX `idx_status` (`status`)
+) COMMENT '资源分类表' COLLATE = utf8mb4_unicode_ci;
+
+-- 调整：顶级分类 parentId 默认 0
+ALTER TABLE `category`
+    MODIFY `parentId` BIGINT DEFAULT 0 NOT NULL;
+
+ALTER TABLE `picture`
+    ADD COLUMN `categoryId` BIGINT NULL COMMENT '分类ID' AFTER `category`;
+CREATE INDEX `idx_categoryId` ON `picture` (`categoryId`);

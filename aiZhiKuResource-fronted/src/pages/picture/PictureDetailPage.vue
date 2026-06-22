@@ -45,7 +45,20 @@
         </div>
 
         <div class="tag-list">
-          <span class="category-tag">{{ picture.category ?? '默认' }}</span>
+          <!-- 分类：有 categoryId 时显示面包屑路径，否则显示旧字符串 -->
+          <template v-if="categoryPath.length">
+            <a-breadcrumb class="category-breadcrumb">
+              <a-breadcrumb-item v-for="(item, idx) in categoryPath" :key="item.id">
+                <span :class="idx === categoryPath.length - 1 ? 'crumb-current' : 'crumb-parent'">
+                  <span v-if="item.icon" class="crumb-icon">{{ item.icon }}</span>
+                  {{ item.name }}
+                </span>
+              </a-breadcrumb-item>
+            </a-breadcrumb>
+          </template>
+          <template v-else>
+            <span class="category-tag">{{ picture.category ?? '未分类' }}</span>
+          </template>
           <span v-for="tag in picture.tags" :key="tag" class="tag-item">{{ tag }}</span>
         </div>
 
@@ -108,6 +121,7 @@
 
 <script setup lang="ts">
 import { deletePicture, getPictureVoById } from '@/api/pictureController'
+import { listCategoryForUser } from '@/api/categoryController'
 import { computed, onMounted, ref } from 'vue'
 import { message } from 'ant-design-vue'
 import { downloadImage, formatSize, toHexColor } from '@/utils'
@@ -131,6 +145,33 @@ const props = defineProps<{
 }>()
 
 const picture = ref<API.PictureVO>({})
+
+// 分类树（用于构建面包屑路径）
+const categoryTree = ref<API.CategoryUserVO[]>([])
+
+/** 递归在树中查找 id 对应的完整路径 */
+const findCategoryPath = (
+  nodes: API.CategoryUserVO[],
+  targetId: number,
+  path: API.CategoryUserVO[] = [],
+): API.CategoryUserVO[] => {
+  for (const node of nodes) {
+    const cur = [...path, node]
+    if (node.id === targetId) return cur
+    if (node.children?.length) {
+      const found = findCategoryPath(node.children, targetId, cur)
+      if (found.length) return found
+    }
+  }
+  return []
+}
+
+/** 根据 picture.categoryId 计算面包屑路径，无 categoryId 时返回空数组 */
+const categoryPath = computed<API.CategoryUserVO[]>(() => {
+  const id = picture.value.categoryId
+  if (!id || !categoryTree.value.length) return []
+  return findCategoryPath(categoryTree.value, id)
+})
 
 // 获取图片详情
 const fetchPictureDetail = async () => {
@@ -156,6 +197,11 @@ const fetchPictureDetail = async () => {
 
 onMounted(() => {
   fetchPictureDetail()
+  listCategoryForUser().then((res) => {
+    if (res.data.code === 0 && res.data.data) {
+      categoryTree.value = res.data.data
+    }
+  })
 })
 
 // 是否具有编辑权限
@@ -389,6 +435,34 @@ const goHome = () => {
 .category-tag {
   color: var(--az-accent-strong);
   background: rgba(127, 155, 138, 0.16);
+}
+
+.category-breadcrumb {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--az-radius-pill);
+  background: rgba(127, 155, 138, 0.12);
+  border: 1px solid rgba(127, 155, 138, 0.25);
+  font-size: 12px;
+}
+
+.category-breadcrumb :deep(.ant-breadcrumb-separator) {
+  color: var(--az-accent-strong);
+  opacity: 0.6;
+}
+
+.crumb-parent {
+  color: var(--az-text-tertiary);
+}
+
+.crumb-current {
+  color: var(--az-accent-strong);
+  font-weight: 500;
+}
+
+.crumb-icon {
+  margin-right: 3px;
 }
 
 .info-grid {

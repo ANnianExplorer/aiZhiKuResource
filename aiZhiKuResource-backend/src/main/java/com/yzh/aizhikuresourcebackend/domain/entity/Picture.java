@@ -40,6 +40,11 @@ public class Picture implements Serializable {
     private String category;
 
     /**
+     * 分类id
+     */
+    private Long categoryId;
+
+    /**
      * 标签（JSON 数组）
      */
     private String tags;

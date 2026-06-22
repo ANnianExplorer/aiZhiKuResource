@@ -48,24 +48,48 @@
     </section>
 
     <section class="filter-panel az-glass">
+      <!-- 一级分类 -->
       <div class="category-row">
         <button
           class="category-pill"
-          :class="{ active: selectedCategory === 'all' }"
-          @click="handleCategoryChange('all')"
+          :class="{ active: selectedParentId === null }"
+          @click="handleParentSelect(null)"
         >
           全部
         </button>
         <button
-          v-for="category in categoryList"
-          :key="category"
+          v-for="cat in parentCategories"
+          :key="cat.id"
           class="category-pill"
-          :class="{ active: selectedCategory === category }"
-          @click="handleCategoryChange(category)"
+          :class="{ active: selectedParentId === cat.id }"
+          @click="handleParentSelect(cat)"
         >
-          {{ category }}
+          <span v-if="cat.icon" class="pill-icon">{{ cat.icon }}</span>
+          {{ cat.name }}
+          <span v-if="cat.children?.length" class="pill-count">{{ cat.children.length }}</span>
         </button>
       </div>
+      <!-- 二级分类（选中父级且有子级时展示） -->
+      <transition name="sub-row-fade">
+        <div v-if="childCategories.length" class="category-row sub-category-row">
+          <button
+            class="category-pill sub-pill"
+            :class="{ active: selectedCategoryId === selectedParentId }"
+            @click="handleChildSelect(null)"
+          >
+            全部 {{ selectedParentNode?.name }}
+          </button>
+          <button
+            v-for="child in childCategories"
+            :key="child.id"
+            class="category-pill sub-pill"
+            :class="{ active: selectedCategoryId === child.id }"
+            @click="handleChildSelect(child)"
+          >
+            {{ child.name }}
+          </button>
+        </div>
+      </transition>
       <div class="tag-bar">
         <span class="tag-label">标签</span>
         <a-space :size="[0, 8]" wrap>
@@ -114,10 +138,8 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import {
-  getPictureVoList, listPictureTagCategory
-
-} from '@/api/pictureController'
+import { getPictureVoList, listPictureTagCategory } from '@/api/pictureController'
+import { listCategoryForUser } from '@/api/categoryController'
 import { message } from 'ant-design-vue'
 import PictureList from '@/components/picture/PictureList.vue' // 定义数据
 import defaultLogo from '@/assets/logo.png'
@@ -145,19 +167,20 @@ const searchParams = reactive<API.PictureQueryRequest>({
 // 获取数据
 const fetchData = async () => {
   loading.value = true
-  // 转换搜索参数
-  const params = {
+  const params: API.PictureQueryRequest = {
     ...searchParams,
     tags: [] as string[],
   }
-  if (selectedCategory.value !== 'all') {
-    params.category = selectedCategory.value
+  // 分类过滤：优先用 categoryId，回退到 category 名称字符串
+  if (selectedCategoryId.value !== null) {
+    const name = findCategoryName(categoryTree.value, selectedCategoryId.value)
+    if (name) params.category = name
+  } else if (selectedParentId.value !== null) {
+    const name = findCategoryName(categoryTree.value, selectedParentId.value)
+    if (name) params.category = name
   }
-  // [true, false, false] => ['java']
   selectedTagList.value.forEach((useTag, index) => {
-    if (useTag) {
-      params.tags.push(tagList.value[index])
-    }
+    if (useTag) params.tags!.push(tagList.value[index])
   })
   const res = await getPictureVoList(params)
   if (res.data.code === 0 && res.data.data) {
@@ -183,7 +206,6 @@ const onPageChange = (page: number, pageSize: number) => {
 
 // 搜索
 const doSearch = () => {
-  // 重置搜索条件
   searchParams.current = 1
   fetchData()
 }
@@ -195,28 +217,65 @@ const scrollToResources = () => {
   })
 }
 
-const handleCategoryChange = (category: string) => {
-  selectedCategory.value = category
+// ========== 分类树（两级联动） ==========
+const categoryTree = ref<API.CategoryUserVO[]>([])
+const selectedParentId = ref<number | null>(null)
+const selectedCategoryId = ref<number | null>(null)
+
+/** 所有一级分类 */
+const parentCategories = computed(() => categoryTree.value)
+
+/** 当前选中的一级分类节点 */
+const selectedParentNode = computed(() =>
+  selectedParentId.value === null
+    ? null
+    : categoryTree.value.find((c) => c.id === selectedParentId.value) ?? null,
+)
+
+/** 当前一级分类下的二级分类 */
+const childCategories = computed(() => selectedParentNode.value?.children ?? [])
+
+/** 在树中按 id 查找分类名称（最多支持两级） */
+const findCategoryName = (tree: API.CategoryUserVO[], id: number): string | undefined => {
+  for (const node of tree) {
+    if (node.id === id) return node.name
+    for (const child of node.children ?? []) {
+      if (child.id === id) return child.name
+    }
+  }
+  return undefined
+}
+
+const handleParentSelect = (cat: API.CategoryUserVO | null) => {
+  if (cat === null) {
+    selectedParentId.value = null
+    selectedCategoryId.value = null
+  } else {
+    selectedParentId.value = cat.id ?? null
+    // 有子分类时先展示子行，不直接过滤；无子分类时直接过滤
+    selectedCategoryId.value = (cat.children?.length ?? 0) > 0 ? null : (cat.id ?? null)
+  }
   doSearch()
 }
 
-// 标签和分类列表
-const categoryList = ref<string[]>([])
-const selectedCategory = ref<string>('all')
+const handleChildSelect = (child: API.CategoryUserVO | null) => {
+  selectedCategoryId.value = child === null ? null : (child.id ?? null)
+  doSearch()
+}
+
+// ========== 标签列表 ==========
 const tagList = ref<string[]>([])
 const selectedTagList = ref<boolean[]>([])
 
-/**
- * 获取标签和分类选项
- * @param values
- */
+/** 加载分类树（用户端）& 标签列表 */
 const getTagCategoryOptions = async () => {
-  const res = await listPictureTagCategory()
-  if (res.data.code === 0 && res.data.data) {
-    tagList.value = res.data.data.tagList ?? []
-    categoryList.value = res.data.data.categoryList ?? []
-  } else {
-    message.error('获取标签分类列表失败，' + res.data.message)
+  const [catRes, tagRes] = await Promise.all([listCategoryForUser(), listPictureTagCategory()])
+  if (catRes.data.code === 0 && catRes.data.data) {
+    categoryTree.value = catRes.data.data
+  }
+  if (tagRes.data.code === 0 && tagRes.data.data) {
+    tagList.value = tagRes.data.data.tagList ?? []
+    selectedTagList.value = new Array(tagList.value.length).fill(false)
   }
 }
 
@@ -458,6 +517,30 @@ onMounted(() => {
   flex-wrap: wrap;
 }
 
+.sub-category-row {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.4);
+}
+
+.sub-row-fade-enter-active,
+.sub-row-fade-leave-active {
+  transition: all 0.25s var(--az-ease-soft);
+  overflow: hidden;
+}
+.sub-row-fade-enter-from,
+.sub-row-fade-leave-to {
+  opacity: 0;
+  max-height: 0;
+  margin-top: 0;
+  padding-top: 0;
+}
+.sub-row-fade-enter-to,
+.sub-row-fade-leave-from {
+  opacity: 1;
+  max-height: 120px;
+}
+
 .type-item,
 .category-pill {
   min-height: 34px;
@@ -468,6 +551,32 @@ onMounted(() => {
   background: rgba(255, 255, 255, 0.45);
   cursor: pointer;
   transition: all var(--az-duration-base) var(--az-ease-soft);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pill-icon {
+  font-size: 14px;
+}
+
+.pill-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: rgba(127, 155, 138, 0.22);
+  color: var(--az-accent-strong);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.sub-pill {
+  font-size: 13px;
+  min-height: 28px;
+  padding: 0 12px;
+  background: rgba(127, 155, 138, 0.08);
 }
 
 .type-item:hover,

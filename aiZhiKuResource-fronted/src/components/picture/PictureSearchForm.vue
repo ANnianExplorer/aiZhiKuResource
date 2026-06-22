@@ -10,12 +10,13 @@
         />
       </a-form-item>
       <a-form-item label="分类" name="category">
-        <a-auto-complete
+        <a-tree-select
           v-model:value="searchParams.category"
           style="min-width: 180px"
-          :options="categoryOptions"
-          placeholder="请输入分类"
-          allowClear
+          :tree-data="categoryTreeForSelect"
+          placeholder="选择分类"
+          allow-clear
+          tree-default-expand-all
         />
       </a-form-item>
       <a-form-item label="标签" name="tags">
@@ -65,14 +66,23 @@
 </template>
 <script lang="ts" setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import {
-  listPictureTagCategory,
-} from '@/api/pictureController'
+import { listPictureTagCategory } from '@/api/pictureController'
+import { listCategoryForUser } from '@/api/categoryController'
 import dayjs from 'dayjs'
-import _default from 'ant-design-vue/es/vc-slick/inner-slider'
 
-const tagOptions = ref<string[]>([])
-const categoryOptions = ref<string[]>([])
+const tagOptions = ref<{ value: string; label: string }[]>([])
+const categoryTree = ref<API.CategoryUserVO[]>([])
+
+/** 将 CategoryUserVO 树转换为 a-tree-select 所需格式（value = 分类名称） */
+const buildTreeSelectData = (nodes: API.CategoryUserVO[]): any[] =>
+  nodes.map((node) => ({
+    title: node.icon ? `${node.icon} ${node.name}` : node.name,
+    value: node.name ?? '',
+    key: node.id,
+    children: node.children?.length ? buildTreeSelectData(node.children) : undefined,
+  }))
+
+const categoryTreeForSelect = computed(() => buildTreeSelectData(categoryTree.value))
 
 interface Props {
   onSearch?: (searchParams: API.PictureQueryRequest) => void
@@ -112,20 +122,15 @@ const rangePresets = ref([
 
 // 通过接口得到
 const getTagAndCategoryList = async () => {
-  const res = await listPictureTagCategory()
-  if (res.data.code === 0 && res.data.data) {
-    tagOptions.value = (res.data.data.tagList ?? []).map((data: string) => {
-      return {
-        value: data,
-        label: data,
-      }
-    })
-    categoryOptions.value = (res.data.data.categoryList ?? []).map((data: string) => {
-      return {
-        value: data,
-        label: data,
-      }
-    })
+  const [tagRes, catRes] = await Promise.all([listPictureTagCategory(), listCategoryForUser()])
+  if (tagRes.data.code === 0 && tagRes.data.data) {
+    tagOptions.value = (tagRes.data.data.tagList ?? []).map((data: string) => ({
+      value: data,
+      label: data,
+    }))
+  }
+  if (catRes.data.code === 0 && catRes.data.data) {
+    categoryTree.value = catRes.data.data
   }
 }
 // 重置搜索条件
