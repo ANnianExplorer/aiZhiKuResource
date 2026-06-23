@@ -152,4 +152,14 @@ public class CategoryController {
         ThrowUtils.throwIf(category == null, ErrorCode.NOT_FOUND_ERROR);
         return ResultUtils.success(category.getStatus());
     }
+
+    /**
+     * 手动刷新所有分类的资源数量
+     */
+    @PostMapping("/sync/resourceCount")
+    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
+    public BaseResponse<Boolean> syncResourceCount() {
+        categoryService.syncResourceCount();
+        return ResultUtils.success(true);
+    }
 }

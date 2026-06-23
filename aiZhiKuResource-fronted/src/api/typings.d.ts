@@ -526,8 +526,6 @@ declare namespace API {
     bestQuality?: boolean
     limitImageSize?: boolean
     addWatermark?: boolean
-    yscale?: number
-    xscale?: number
     xScale?: number
     yScale?: number
   }

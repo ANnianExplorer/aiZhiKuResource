@@ -8,7 +8,7 @@
           <template #icon><PlusOutlined /></template>
           新增分类
         </a-button>
-        <a-button @click="handleSyncResourceCount">
+        <a-button :loading="syncLoading" @click="handleSyncResourceCount">
           <template #icon><SyncOutlined /></template>
           同步资源数量
         </a-button>
@@ -251,6 +251,7 @@ import {
   deleteCategory,
   listCategoryPage,
   listCategoryTree,
+  syncResourceCount,
   updateCategory,
   updateCategoryStatus,
 } from '@/api/categoryController'
@@ -552,9 +553,24 @@ const handleStatusChange = (record: API.CategoryVO, checked: boolean) => {
   doUpdateStatus(record, newStatus)
 }
 
-// ========== 同步资源数量（暂未对接） ==========
-const handleSyncResourceCount = () => {
-  message.info('同步资源数量功能待对接后端接口')
+// ========== 同步资源数量 ==========
+const syncLoading = ref(false)
+
+const handleSyncResourceCount = async () => {
+  syncLoading.value = true
+  try {
+    const res = await syncResourceCount()
+    if (res.data.code === 0) {
+      message.success('资源数量同步成功')
+      await fetchData()
+    } else {
+      message.error('同步失败：' + (res.data.message ?? '未知错误'))
+    }
+  } catch {
+    message.error('同步失败，请稍后重试')
+  } finally {
+    syncLoading.value = false
+  }
 }
 
 // ========== 初始化 ==========

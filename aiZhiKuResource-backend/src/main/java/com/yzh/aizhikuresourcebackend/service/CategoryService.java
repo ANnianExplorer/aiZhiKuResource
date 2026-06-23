@@ -100,4 +100,9 @@ public interface CategoryService extends IService<Category> {
      * @param status 分类状态
      */
     void batchUpdateStatus(List<Long> ids, Integer status);
+
+    /**
+     * 同步资源数量
+     */
+    void syncResourceCount();
 }

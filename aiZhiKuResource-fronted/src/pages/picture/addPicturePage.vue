@@ -214,12 +214,16 @@ const categoryTree = ref<API.CategoryUserVO[]>([])
 
 /** 将 CategoryUserVO 树转换为 a-tree-select 所需格式（value = 分类 ID） */
 const buildTreeSelectData = (nodes: API.CategoryUserVO[]): any[] =>
-  nodes.map((node) => ({
-    title: node.icon ? `${node.icon} ${node.name}` : node.name,
-    value: node.id,
-    key: node.id,
-    children: node.children?.length ? buildTreeSelectData(node.children) : undefined,
-  }))
+  nodes.map((node) => {
+    const iconPart = node.icon ? `${node.icon} ` : ''
+    const countPart = node.resourceCount != null && node.resourceCount > 0 ? ` (${node.resourceCount})` : ''
+    return {
+      title: `${iconPart}${node.name}${countPart}`,
+      value: node.id,
+      key: node.id,
+      children: node.children?.length ? buildTreeSelectData(node.children) : undefined,
+    }
+  })
 
 const categoryTreeForSelect = computed(() => buildTreeSelectData(categoryTree.value))
 

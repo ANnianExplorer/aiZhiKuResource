@@ -89,6 +89,14 @@ export async function listCategoryForUser(options?: { [key: string]: any }) {
   })
 }
 
+/** 此处后端没有提供注释 POST /category/sync/resourceCount */
+export async function syncResourceCount(options?: { [key: string]: any }) {
+  return request<API.BaseResponseBoolean>('/category/sync/resourceCount', {
+    method: 'POST',
+    ...(options || {}),
+  })
+}
+
 /** 此处后端没有提供注释 POST /category/update */
 export async function updateCategory(
   body: API.CategoryUpdateRequest,

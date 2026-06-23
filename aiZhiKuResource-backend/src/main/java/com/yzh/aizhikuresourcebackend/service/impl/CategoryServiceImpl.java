@@ -82,6 +82,8 @@ public class CategoryServiceImpl extends ServiceImpl<CategoryMapper, Category> i
      */
     @Override
     public List<CategoryUserVO> listCategoryTreeForUser() {
+
+        // 通过 门面模式 来获取缓存的分类树，如果缓存不存在，则从数据库查询并构建树形结构，然后缓存起来
         return commonCacheManager.get(
                 CommonCacheManager.CACHE_CATEGORY_USER_TREE,
                 "all",
@@ -525,6 +527,14 @@ public class CategoryServiceImpl extends ServiceImpl<CategoryMapper, Category> i
         commonCacheManager.invalidate(CommonCacheManager.CACHE_CATEGORY_USER_TREE, "all", CacheLevel.LOCAL);
     }
 
+    /**
+     * 构建分类路径
+     * path = 父分类 path + 父分类 id + "/"
+     * 如果是父分类，path = "/" + categoryId + "/"
+     * @param category 分类实体
+     * @param parent   父分类（内部会自动查询）
+     * @return 分类路径
+     */
     private String buildPath(Category category, Category parent) {
         Long parentId = category.getParentId();
         Long categoryId = category.getId();
@@ -557,6 +567,7 @@ public class CategoryServiceImpl extends ServiceImpl<CategoryMapper, Category> i
      * 每小时执行一次，批量更新减少 DB 交互
      */
     @Scheduled(fixedRate = 3600000)
+    @Override
     public void syncResourceCount() {
         List<Category> categories = this.list();
         List<Category> toUpdate = new ArrayList<>();
