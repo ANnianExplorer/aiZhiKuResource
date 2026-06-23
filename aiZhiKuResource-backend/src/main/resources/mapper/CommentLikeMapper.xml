@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.yzh.aizhikuresourcebackend.mapper.CommentLikeMapper">
+
+    <resultMap id="BaseResultMap" type="com.yzh.aizhikuresourcebackend.domain.entity.CommentLike">
+            <id property="id" column="id" jdbcType="BIGINT"/>
+            <result property="commentId" column="commentId" jdbcType="BIGINT"/>
+            <result property="userId" column="userId" jdbcType="BIGINT"/>
+            <result property="source" column="source" jdbcType="VARCHAR"/>
+            <result property="ip" column="ip" jdbcType="VARCHAR"/>
+            <result property="createTime" column="createTime" jdbcType="TIMESTAMP"/>
+            <result property="updateTime" column="updateTime" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id,commentId,userId,
+        source,ip,createTime,
+        updateTime
+    </sql>
+</mapper>

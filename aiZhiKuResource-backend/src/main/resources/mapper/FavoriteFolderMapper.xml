@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.yzh.aizhikuresourcebackend.mapper.FavoriteFolderMapper">
+
+    <resultMap id="BaseResultMap" type="com.yzh.aizhikuresourcebackend.domain.entity.FavoriteFolder">
+            <id property="id" column="id" jdbcType="BIGINT"/>
+            <result property="userId" column="userId" jdbcType="BIGINT"/>
+            <result property="name" column="name" jdbcType="VARCHAR"/>
+            <result property="description" column="description" jdbcType="VARCHAR"/>
+            <result property="coverImage" column="coverImage" jdbcType="VARCHAR"/>
+            <result property="isDefault" column="isDefault" jdbcType="TINYINT"/>
+            <result property="resourceCount" column="resourceCount" jdbcType="INTEGER"/>
+            <result property="sortOrder" column="sortOrder" jdbcType="INTEGER"/>
+            <result property="isPrivate" column="isPrivate" jdbcType="TINYINT"/>
+            <result property="createTime" column="createTime" jdbcType="TIMESTAMP"/>
+            <result property="updateTime" column="updateTime" jdbcType="TIMESTAMP"/>
+            <result property="isDelete" column="isDelete" jdbcType="TINYINT"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id,userId,name,
+        description,coverImage,isDefault,
+        resourceCount,sortOrder,isPrivate,
+        createTime,updateTime,isDelete
+    </sql>
+</mapper>

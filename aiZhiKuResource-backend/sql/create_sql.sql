@@ -26,7 +26,7 @@ create table if not exists picture
     name         varchar(128)                       not null comment '图片名称',
     introduction varchar(512)                       null comment '简介',
     category     varchar(64)                        null comment '分类',
-    tags varchar(512) null comment '标签（JSON 数组）',
+    tags         varchar(512)                       null comment '标签（JSON 数组）',
     picSize      bigint                             null comment '图片体积',
     picWidth     int                                null comment '图片宽度',
     picHeight    int                                null comment '图片高度',
@@ -190,3 +190,118 @@ ALTER TABLE `category`
 ALTER TABLE `picture`
     ADD COLUMN `categoryId` BIGINT NULL COMMENT '分类ID' AFTER `category`;
 CREATE INDEX `idx_categoryId` ON `picture` (`categoryId`);
+
+-- 资源互动表
+CREATE TABLE `resource_interaction`
+(
+    `id`              BIGINT AUTO_INCREMENT PRIMARY KEY,
+    `targetType`      VARCHAR(32)  NOT NULL COMMENT '资源类型：picture/document/video',
+    `targetId`        BIGINT       NOT NULL COMMENT '资源ID（指向对应资源表主键）',
+    `interactionType` VARCHAR(32)  NOT NULL COMMENT '互动类型：like/favorite',
+    `userId`          BIGINT       NOT NULL COMMENT '操作用户ID',
+    -- 收藏夹相关（仅 favorite 类型使用）
+    `folderId`        BIGINT       NULL COMMENT '收藏夹ID（仅收藏类型）',
+    -- 扩展信息
+    `extraData`       JSON         NULL COMMENT '扩展数据（预留）',
+    -- 来源与设备
+    `source`          VARCHAR(32) DEFAULT 'web' COMMENT '来源：web/ios/android/api',
+    `ip`              VARCHAR(64)  NULL COMMENT '操作IP地址',
+    `userAgent`       VARCHAR(512) NULL COMMENT '浏览器UA',
+    -- 时间
+    `createTime`      DATETIME    DEFAULT CURRENT_TIMESTAMP COMMENT '互动时间',
+    `updateTime`      DATETIME    DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    -- 唯一约束：同一用户对同一资源的同类型互动不重复（物理删除后可复用）
+    UNIQUE KEY `uk_user_interaction` (`targetType`, `targetId`, `interactionType`, `userId`),
+    INDEX `idx_target` (`targetType`, `targetId`, `interactionType`),
+    INDEX `idx_user` (`userId`, `interactionType`, `createTime`),
+    INDEX `idx_folder` (`userId`, `folderId`)
+) COMMENT '资源互动表（点赞+收藏，物理删除）' COLLATE = utf8mb4_unicode_ci;
+
+-- 资源评论表
+CREATE TABLE `comment`
+(
+    `id`               BIGINT AUTO_INCREMENT PRIMARY KEY,
+    `targetType`       VARCHAR(32)           NOT NULL COMMENT '资源类型：picture/document/video',
+    `targetId`         BIGINT                NOT NULL COMMENT '资源ID',
+    `userId`           BIGINT                NOT NULL COMMENT '评论者ID',
+    -- 评论内容
+    `content`          TEXT                  NOT NULL COMMENT '评论文本内容',
+    `contentFormat`    VARCHAR(16) DEFAULT 'text' COMMENT '内容格式：text/markdown/html',
+    `images`           JSON                  NULL COMMENT '评论附带图片URL列表（最多3张，单张≤2MB）',
+    -- 层级关系
+    `parentId`         BIGINT                NULL COMMENT '父评论ID（一级回复，指向本表）',
+    `rootId`           BIGINT                NULL COMMENT '根评论ID（顶级评论自身ID，便于查询整棵树）',
+    `replyToUserId`    BIGINT                NULL COMMENT '回复目标用户ID',
+    `replyToCommentId` BIGINT                NULL COMMENT '回复目标评论ID',
+    `depth`            TINYINT     DEFAULT 0 COMMENT '嵌套深度：0=顶级 1=一级回复 2=二级回复（最大2）',
+    -- 互动计数（冗余，定时校准）
+    `likeCount`        INT         DEFAULT 0 COMMENT '点赞数',
+    `replyCount`       INT         DEFAULT 0 COMMENT '回复数（直接子评论数，定时校准）',
+    -- 置顶与精选
+    `isTop`            TINYINT     DEFAULT 0 COMMENT '是否置顶：0=否 1=是',
+    `isFeatured`       TINYINT     DEFAULT 0 COMMENT '是否精选：0=否 1=是',
+    -- 编辑历史
+    `isEdited`         TINYINT     DEFAULT 0 COMMENT '是否已编辑：0=否 1=是',
+    `editCount`        INT         DEFAULT 0 COMMENT '编辑次数',
+    `editTime`         DATETIME              NULL COMMENT '最后编辑时间',
+    -- 审核
+    `status`           TINYINT     DEFAULT 1 COMMENT '状态：0=待审核 1=已通过 2=已拒绝 3=已隐藏',
+    `reviewMessage`    VARCHAR(512)          NULL COMMENT '审核备注',
+    `reviewerId`       BIGINT                NULL COMMENT '审核人ID',
+    `reviewTime`       DATETIME              NULL COMMENT '审核时间',
+    -- 举报计数（冗余）
+    `reportCount`      INT         DEFAULT 0 COMMENT '被举报次数',
+    -- 来源与设备
+    `source`           VARCHAR(32) DEFAULT 'web' COMMENT '来源：web/ios/android/api',
+    `ip`               VARCHAR(64)           NULL COMMENT '评论者IP地址',
+    `userAgent`        VARCHAR(512)          NULL COMMENT '浏览器UA',
+    -- 热度分数（定时任务计算）
+    `hotScore`         BIGINT      DEFAULT 0 COMMENT '热度分数（计算公式见定时任务）',
+    -- 时间
+    `createTime`       DATETIME    DEFAULT CURRENT_TIMESTAMP COMMENT '评论时间',
+    `updateTime`       DATETIME    DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    `isDelete`         TINYINT     DEFAULT 0 NOT NULL,
+    -- 索引
+    INDEX `idx_target` (`targetType`, `targetId`, `status`, `parentId`),
+    INDEX `idx_userId` (`userId`),
+    INDEX `idx_parentId` (`parentId`),
+    INDEX `idx_rootId` (`rootId`),
+    INDEX `idx_status` (`status`),
+    INDEX `idx_hotScore` (`hotScore`),
+    INDEX `idx_createTime` (`createTime`)
+) COMMENT '评论表（逻辑删除）' COLLATE = utf8mb4_unicode_ci;
+
+-- 评论点赞表
+CREATE TABLE `comment_like`
+(
+    `id`         BIGINT AUTO_INCREMENT PRIMARY KEY,
+    `commentId`  BIGINT      NOT NULL COMMENT '评论ID',
+    `userId`     BIGINT      NOT NULL COMMENT '点赞用户ID',
+    `source`     VARCHAR(32) DEFAULT 'web' COMMENT '来源：web/ios/android/api',
+    `ip`         VARCHAR(64) NULL COMMENT '操作IP',
+    `createTime` DATETIME    DEFAULT CURRENT_TIMESTAMP COMMENT '点赞时间',
+    `updateTime` DATETIME    DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY `uk_user_comment` (`userId`, `commentId`),
+    INDEX `idx_commentId` (`commentId`),
+    INDEX `idx_userId` (`userId`, `createTime`)
+) COMMENT '评论点赞表（物理删除）' COLLATE = utf8mb4_unicode_ci;
+
+-- 收藏夹
+CREATE TABLE `favorite_folder`
+(
+    `id`            BIGINT AUTO_INCREMENT PRIMARY KEY,
+    `userId`        BIGINT             NOT NULL COMMENT '所属用户ID',
+    `name`          VARCHAR(128)       NOT NULL COMMENT '收藏夹名称',
+    `description`   VARCHAR(512)       NULL COMMENT '收藏夹描述',
+    `coverImage`    VARCHAR(512)       NULL COMMENT '封面图URL',
+    `isDefault`     TINYINT  DEFAULT 0 COMMENT '是否默认收藏夹：0=否 1=是',
+    `resourceCount` INT      DEFAULT 0 COMMENT '收藏资源数（冗余计数，定时校准）',
+    `sortOrder`     INT      DEFAULT 0 COMMENT '排序权重',
+    `isPrivate`     TINYINT  DEFAULT 1 COMMENT '是否私有：0=公开 1=私有',
+    `createTime`    DATETIME DEFAULT CURRENT_TIMESTAMP,
+    `updateTime`    DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    `isDelete`      TINYINT  DEFAULT 0 NOT NULL,
+    -- 唯一约束：每个用户的默认收藏夹唯一
+    UNIQUE KEY `uk_user_default` (`userId`, `isDefault`),
+    INDEX `idx_userId` (`userId`)
+) COMMENT '收藏夹表' COLLATE = utf8mb4_unicode_ci;
