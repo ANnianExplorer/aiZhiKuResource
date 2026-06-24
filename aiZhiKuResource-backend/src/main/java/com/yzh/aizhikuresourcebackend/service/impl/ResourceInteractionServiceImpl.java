@@ -500,6 +500,13 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
 
                         vo.setTargetThumbnail(resourceInfo.getThumbnail());
                     }
+                    // 主要展示 资源作者名称 和 单个资源的互动计数
+
+                    vo.setLikeCount(getCountFromRedisOrDb(request.getTargetType(), request.getTargetId(), InteractionTypeEnum.LIKE.getValue(), 0).get(0));
+                    vo.setFavoriteCount(getCountFromRedisOrDb(request.getTargetType(), request.getTargetId(), InteractionTypeEnum.FAVORITE.getValue(), 0).get(0));
+                    // 最近七天的 新增点赞
+                    vo.setRecentLikeCount(getCountFromRedisOrDb(request.getTargetType(), request.getTargetId(), InteractionTypeEnum.LIKE.getValue(), 7).get(1));
+                    vo.setRecentFavoriteCount(getCountFromRedisOrDb(request.getTargetType(), request.getTargetId(), InteractionTypeEnum.FAVORITE.getValue(), 7).get(1));
                     return vo;
                 }).toList();
 
@@ -541,7 +548,64 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
      */
     @Override
     public Page<AdminInteractionVO> getInteractionList(InteractionQueryRequest request) {
-        return null;
+        int current = request.getCurrent();
+        int pageSize = request.getPageSize();
+        // 1. 构建查询条件并分页查询
+        QueryWrapper<ResourceInteraction> wrapper = getQueryWrapper(request);
+        wrapper.orderByDesc("createTime");
+        Page<ResourceInteraction> page = this.page(new Page<>(current, pageSize), wrapper);
+
+        List<ResourceInteraction> records = page.getRecords();
+        if (records.isEmpty()) {
+            return new Page<>(current, pageSize, 0);
+        }
+
+        // 2. 批量查询用户信息（避免 N+1）
+        Set<Long> userIds = records.stream()
+                .map(ResourceInteraction::getUserId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Long, User> userMap = userService.listByIds(userIds).stream()
+                .collect(Collectors.toMap(User::getId, u -> u));
+
+        // 3. 批量查询收藏夹名称（仅 favorite 类型）
+        Set<Long> folderIds = records.stream()
+                .filter(ri -> InteractionTypeEnum.FAVORITE.getValue().equals(ri.getInteractionType()))
+                .map(ResourceInteraction::getFolderId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Long, String> folderNameMap = new HashMap<>();
+        if (!folderIds.isEmpty()) {
+            favoriteFolderService.listByIds(folderIds).forEach(f -> folderNameMap.put(f.getId(), f.getName()));
+        }
+
+        // 4. 转 VO
+        Page<AdminInteractionVO> voPage = new Page<>(current, pageSize, page.getTotal());
+        voPage.setRecords(records.stream().map(ri -> {
+            AdminInteractionVO vo = new AdminInteractionVO();
+            vo.setId(ri.getId());
+            vo.setTargetType(ri.getTargetType());
+            vo.setTargetId(ri.getTargetId());
+            vo.setInteractionType(ri.getInteractionType());
+            vo.setUserId(ri.getUserId());
+            vo.setFolderId(ri.getFolderId());
+            vo.setSource(ri.getSource());
+            vo.setIp(ri.getIp());
+            vo.setUserAgent(ri.getUserAgent());
+            vo.setCreateTime(ri.getCreateTime());
+            // 填充用户信息
+            User user = userMap.get(ri.getUserId());
+            if (user != null) {
+                vo.setUserName(user.getUserName());
+                vo.setUserAvatar(user.getUserAvatar());
+            }
+            // 填充收藏夹名称
+            if (ri.getFolderId() != null) {
+                vo.setFolderName(folderNameMap.get(ri.getFolderId()));
+            }
+            return vo;
+        }).collect(Collectors.toList()));
+        return voPage;
     }
     // ====== 刷新 计数 相关 ======
     @Override

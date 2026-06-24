@@ -103,11 +103,22 @@
       </aside>
     </section>
 
+    <!-- 互动操作条：独立一行，不参与网格布局 -->
+    <InteractionBar
+      v-if="picture.id"
+      class="interaction-strip"
+      target-type="picture"
+      :target-id="picture.id"
+    />
+
     <section class="detail-extension">
-      <InteractionBar />
-      <AiInsightPanel />
-      <CommentPanel />
-      <RelatedResourceSection />
+      <div class="extension-left">
+        <CommentPanel />
+        <RelatedResourceSection />
+      </div>
+      <div class="extension-right">
+        <AiInsightPanel />
+      </div>
     </section>
 
     <ShareModal ref="shareModalRef" title="分享资源" :link="shareLink || ''" />
@@ -510,13 +521,32 @@ const goHome = () => {
   grid-template-columns: 1fr;
 }
 
+.interaction-strip {
+  position: relative;
+  z-index: 1;
+  margin-top: 16px;
+}
+
 .detail-extension {
   position: relative;
   z-index: 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 360px;
   gap: 16px;
-  margin-top: 22px;
+  margin-top: 16px;
+}
+
+.extension-left {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.extension-right {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
 
 @media (max-width: 1120px) {

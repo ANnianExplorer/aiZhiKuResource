@@ -67,6 +67,12 @@ declare namespace API {
     message?: string
   }
 
+  type BaseResponseFavoriteFolderVO = {
+    code?: number
+    data?: FavoriteFolderVO
+    message?: string
+  }
+
   type BaseResponseGetOutPaintingTaskResponse = {
     code?: number
     data?: GetOutPaintingTaskResponse
@@ -106,6 +112,12 @@ declare namespace API {
   type BaseResponseListCategoryVO = {
     code?: number
     data?: CategoryVO[]
+    message?: string
+  }
+
+  type BaseResponseListFavoriteFolderVO = {
+    code?: number
+    data?: FavoriteFolderVO[]
     message?: string
   }
 
@@ -446,6 +458,10 @@ declare namespace API {
     parameters?: Parameters
   }
 
+  type deleteFolderParams = {
+    id: number
+  }
+
   type DeleteRequest = {
     id?: number
   }
@@ -465,6 +481,33 @@ declare namespace API {
     verifyCode?: string
     confirmRegister?: boolean
     loginType?: string
+  }
+
+  type FavoriteFolderVO = {
+    id?: number
+    name?: string
+    description?: string
+    coverImage?: string
+    isDefault?: number
+    resourceCount?: number
+    sortOrder?: number
+    isPrivate?: number
+    createTime?: string
+  }
+
+  type FolderAddRequest = {
+    name: string
+    description?: string
+    coverImage?: string
+    isPrivate?: number
+  }
+
+  type FolderUpdateRequest = {
+    id?: number
+    name?: string
+    description?: string
+    coverImage?: string
+    isPrivate?: number
   }
 
   type getCategoryDetailParams = {
@@ -536,8 +579,8 @@ declare namespace API {
     sortOrder?: string
     id?: number
     interactionType?: string
-    targetType: string
-    targetId: number
+    targetType?: string
+    targetId?: number
     source?: string
     ip?: string
     userId?: number

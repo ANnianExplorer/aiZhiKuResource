@@ -23,6 +23,9 @@ import SpaceUserManagePage from '@/pages/admin/SpaceUserManagePage.vue'
 import AdminLoginPage from '@/pages/admin/AdminLoginPage.vue'
 import AdminDashboardPage from '@/pages/admin/AdminDashboardPage.vue'
 import CategoryManagePage from '@/pages/admin/CategoryManagePage.vue'
+import MyLikesPage from '@/pages/interaction/MyLikesPage.vue'
+import MyFavoritesPage from '@/pages/interaction/MyFavoritesPage.vue'
+import InteractionManagePage from '@/pages/admin/InteractionManagePage.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -119,6 +122,15 @@ const router = createRouter({
       meta: {
         access: ACCESS_ENUM.ADMIN,
         title: '分类管理',
+      },
+    },
+    {
+      path: '/admin/interactionManage',
+      name: '互动管理',
+      component: InteractionManagePage,
+      meta: {
+        access: ACCESS_ENUM.ADMIN,
+        title: '互动管理',
       },
     },
     {
@@ -227,6 +239,22 @@ const router = createRouter({
       name: '图片详情',
       component: PictureDetailPage,
       props: true,
+      meta: {
+        access: ACCESS_ENUM.USER,
+      },
+    },
+    {
+      path: '/my/likes',
+      name: '我的点赞',
+      component: MyLikesPage,
+      meta: {
+        access: ACCESS_ENUM.USER,
+      },
+    },
+    {
+      path: '/my/favorites',
+      name: '我的收藏',
+      component: MyFavoritesPage,
       meta: {
         access: ACCESS_ENUM.USER,
       },

@@ -30,15 +30,13 @@ public class InteractionQueryRequest extends PageRequest implements Serializable
     private String interactionType;
 
     /**
-     * 资源类型
+     * 资源类型（可选筛选）
      */
-    @NotBlank(message = "资源类型不能为空")
     private String targetType;
 
     /**
-     * 源资源 ID
+     * 源资源 ID（可选筛选）
      */
-    @NotNull(message = "资源ID不能为空")
     private Long targetId;
 
 //    /**

@@ -51,7 +51,13 @@
 </template>
 <script lang="ts" setup>
 import { ref, watchEffect } from 'vue'
-import { PictureOutlined, TeamOutlined, UserOutlined } from '@ant-design/icons-vue'
+import {
+  HeartOutlined,
+  PictureOutlined,
+  StarOutlined,
+  TeamOutlined,
+  UserOutlined,
+} from '@ant-design/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useLoginUserStore } from '@/stores/useLoginUserStore'
 import { message } from 'ant-design-vue'
@@ -68,6 +74,16 @@ const fixedMenuItems = [
     key: '/my_space',
     label: '我的空间',
     icon: UserOutlined,
+  },
+  {
+    key: '/my/likes',
+    label: '我的点赞',
+    icon: HeartOutlined,
+  },
+  {
+    key: '/my/favorites',
+    label: '我的收藏',
+    icon: StarOutlined,
   },
   {
     key: '/add_space?type=' + SPACE_TYPE_ENUM.TEAM,

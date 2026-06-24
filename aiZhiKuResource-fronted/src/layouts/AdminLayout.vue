@@ -111,6 +111,13 @@ const menuGroups = [
     ],
   },
   {
+    key: 'interaction',
+    label: '互动管理',
+    children: [
+      { path: '/admin/interactionManage', label: '互动数据', icon: CommentOutlined },
+    ],
+  },
+  {
     key: 'future',
     label: '后续能力',
     children: [
