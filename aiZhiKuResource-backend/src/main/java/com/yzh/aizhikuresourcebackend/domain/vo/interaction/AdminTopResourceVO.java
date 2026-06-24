@@ -1,4 +1,4 @@
-package com.yzh.aizhikuresourcebackend.domain.vo.interaction.comment.admin;
+package com.yzh.aizhikuresourcebackend.domain.vo.interaction;
 
 import lombok.Data;
 
@@ -11,33 +11,21 @@ import java.util.Date;
  * 对应接口：GET /admin/resource/interaction/top
  *
  * @author yzh
- * @since 2026/6/23
+ * @since 2026/6/24
  */
 @Data
-public class TopResourceVO implements Serializable {
-    /**
-     * 排名
-     */
+public class AdminTopResourceVO implements Serializable {
+    /** 排名 */
     private Integer rank;
-    /**
-     * 资源类型
-     */
+    /** 资源类型 */
     private String targetType;
-    /**
-     * 资源ID
-     */
+    /** 资源ID */
     private Long targetId;
-    /**
-     * 资源标题
-     */
+    /** 资源标题 */
     private String targetTitle;
-    /**
-     * 资源缩略图
-     */
+    /** 资源缩略图 */
     private String targetThumbnail;
-    /**
-     * 资源作者
-     */
+    /** 资源作者 */
     private String authorName;
 
     /** ── 互动指标 ── */

@@ -1,94 +1,717 @@
 package com.yzh.aizhikuresourcebackend.service.impl;
 
+import cn.hutool.core.util.ObjUtil;
+import cn.hutool.core.util.ObjectUtil;
+import cn.hutool.core.util.StrUtil;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
-import com.yzh.aizhikuresourcebackend.domain.dto.interaction.InteractionFavoriteRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.interaction.InteractionLikeRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.interaction.InteractionQueryRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.interaction.InteractionStatusRequest;
+import com.yzh.aizhikuresourcebackend.domain.dto.interaction.*;
+import com.yzh.aizhikuresourcebackend.domain.entity.FavoriteFolder;
+import com.yzh.aizhikuresourcebackend.domain.entity.ResourceInfo;
 import com.yzh.aizhikuresourcebackend.domain.entity.ResourceInteraction;
-import com.yzh.aizhikuresourcebackend.domain.vo.interaction.InteractionStatusVO;
-import com.yzh.aizhikuresourcebackend.domain.vo.interaction.LikerVO;
-import com.yzh.aizhikuresourcebackend.domain.vo.interaction.MyFavoriteVO;
-import com.yzh.aizhikuresourcebackend.domain.vo.interaction.MyLikeVO;
-import com.yzh.aizhikuresourcebackend.domain.vo.interaction.comment.admin.InteractionAdminVO;
-import com.yzh.aizhikuresourcebackend.domain.vo.interaction.comment.admin.InteractionTrendVO;
-import com.yzh.aizhikuresourcebackend.domain.vo.interaction.comment.admin.ResourceInteractionStatsVO;
-import com.yzh.aizhikuresourcebackend.domain.vo.interaction.comment.admin.TopResourceVO;
+import com.yzh.aizhikuresourcebackend.domain.entity.User;
+import com.yzh.aizhikuresourcebackend.domain.enums.InteractionTypeEnum;
+import com.yzh.aizhikuresourcebackend.domain.vo.interaction.*;
+import com.yzh.aizhikuresourcebackend.domain.vo.interaction.folder.LikerInfoFromUser;
+import com.yzh.aizhikuresourcebackend.exception.BusinessException;
+import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
+import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
+import com.yzh.aizhikuresourcebackend.manager.ResourceRouter;
 import com.yzh.aizhikuresourcebackend.mapper.ResourceInteractionMapper;
+import com.yzh.aizhikuresourcebackend.service.FavoriteFolderService;
+import com.yzh.aizhikuresourcebackend.service.PictureService;
 import com.yzh.aizhikuresourcebackend.service.ResourceInteractionService;
+import com.yzh.aizhikuresourcebackend.service.UserService;
+import com.yzh.aizhikuresourcebackend.utils.IpUtils;
+import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.BeanUtils;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
-* @author yzh
-* @description 针对表【resource_interaction(资源互动表（点赞+收藏，物理删除）)】的数据库操作Service实现
-* @createDate 2026-06-23 15:45:42
-*/
+ * @author yzh
+ * @description 针对表【resource_interaction(资源互动表（点赞+收藏，物理删除）)】的数据库操作Service实现
+ * @createDate 2026-06-23 15:45:42
+ *
+ * // todo 目前默认 资源是 审核通过的，后续 加入 审核 模块之后 需要修改，判断 资源是否是审核通过的
+ */
 @Service
-public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteractionMapper, ResourceInteraction> implements ResourceInteractionService{
+@Slf4j
+public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteractionMapper, ResourceInteraction> implements ResourceInteractionService {
 
+    @Resource
+    private PictureService pictureService;
 
+    @Resource
+    private UserService userService;
+
+    @Resource
+    private FavoriteFolderService favoriteFolderService;
+
+    @Resource
+    private StringRedisTemplate stringRedisTemplate; // 后续整合 门面模式得 RedisCacheManager
+
+    @Resource
+    private ResourceRouter resourceRouter;
+
+    /**
+     * 点赞/取消点赞
+     *
+     * @param userId      用户ID
+     * @param request     点赞请求参数
+     * @param httpRequest HttpServletRequest对象，用于获取请求信息
+     * @return 返回操作是否成功
+     */
     @Override
+    @Transactional
     public boolean toggleLike(Long userId, InteractionLikeRequest request, HttpServletRequest httpRequest) {
-        return false;
+        // 1. 校验参数
+        Long targetId = request.getTargetId();// 资源ID
+        String targetType = request.getTargetType(); // 资源类型
+        ThrowUtils.throwIf(targetId == null || targetType == null, ErrorCode.PARAMS_ERROR);
+        // 添加资源有效性校验
+        ThrowUtils.throwIf(!resourceRouter.isResourceValid(targetType, targetId), ErrorCode.NOT_FOUND_ERROR, "资源不存在");
+
+        // 2. 判断是否已点赞
+        ResourceInteraction existing = getInteraction(userId, targetType, targetId, InteractionTypeEnum.LIKE);
+        if (existing != null) {
+            // 已经点赞了，那么就是取消点赞操作
+            boolean b = removeById(existing.getId());
+            ThrowUtils.throwIf(!b, ErrorCode.SYSTEM_ERROR, "取消点赞失败");
+            // 取消点赞成功，那就减去 redis 记录的点赞数
+            decrementCount(targetType, targetId, InteractionTypeEnum.LIKE.getValue());
+            return false;
+        }
+
+        // 3. 点赞操作
+        ResourceInteraction interaction = new ResourceInteraction();
+        BeanUtils.copyProperties(request, interaction);
+        interaction.setUserId(userId);
+        interaction.setInteractionType(InteractionTypeEnum.LIKE.getValue());
+        // 目前 默认 web
+        // todo 后续再扩展为 app，而且这里 和 登录验证的 deviceId  一致
+        interaction.setSource("web");
+        interaction.setIp(IpUtils.getClientIp(httpRequest));
+        interaction.setUserAgent(httpRequest.getHeader("User-Agent"));
+        try {
+            this.save(interaction);
+        } catch (DuplicateKeyException e) {
+            // 并发场景：另一个请求已插入，忽略
+            log.warn("并发点赞冲突，忽略: userId={}, target={}:{}", userId, targetType, targetId);
+            return true;
+        }
+        // 点赞成功，计数，添加 redis 缓存
+        incrementCount(targetType, targetId, InteractionTypeEnum.LIKE.getValue());
+        log.info("点赞: userId={}, target={}:{}", userId, targetType, targetId);
+        return true;
     }
 
+    /**
+     * 收藏/取消收藏
+     *
+     * @param userId      用户ID
+     * @param request     收藏请求参数
+     * @param httpRequest HttpServletRequest对象，用于获取请求信息
+     * @return 返回操作是否成功
+     */
     @Override
+    @Transactional
     public boolean toggleFavorite(Long userId, InteractionFavoriteRequest request, HttpServletRequest httpRequest) {
-        return false;
+        // 1. 校验参数
+        Long targetId = request.getTargetId();// 源ID
+        String targetType = request.getTargetType(); // 资源类型
+        Long folderId = request.getFolderId();// 收藏夹ID
+        ThrowUtils.throwIf(targetId == null || targetType == null, ErrorCode.NOT_FOUND_ERROR, "资源不存在");
+
+        // 添加资源有效性校验
+        ThrowUtils.throwIf(!resourceRouter.isResourceValid(targetType, targetId), ErrorCode.NOT_FOUND_ERROR, "资源不存在");
+
+        // 2. 判断是否已收藏
+        ResourceInteraction existing = getInteraction(userId, targetType, targetId, InteractionTypeEnum.FAVORITE);
+
+        // 2.2 如果已收藏，则取消收藏
+        if (existing != null) {
+            // 同时更新相关 收藏夹 内的资源和计数
+            // 删除收藏夹中收藏的资源
+            // 这里不需要看是不是默认收藏夹，因为取消收藏时，资源一定在某个收藏夹中，所以直接减去 1 就行了
+            boolean b1 = deleteInFolder(existing);
+
+            // 删除 互动表 中的收藏记录
+            boolean b2 = this.removeById(existing.getId());
+            ThrowUtils.throwIf(!b1 || !b2, ErrorCode.SYSTEM_ERROR, "取消收藏失败");
+
+            // 减少 互动 redis 计数
+            decrementCount(targetType, targetId, InteractionTypeEnum.FAVORITE.getValue());
+            return false;
+        }
+        // 3. 收藏
+        // 这里就需要判断是否是有收藏夹，而且还要看是否是默认收藏夹
+        Long actualFolderId = ensureFolder(userId, request.getFolderId());
+
+        // 4. 保存收藏 到 互动表
+        ResourceInteraction interaction = new ResourceInteraction();
+        interaction.setTargetType(targetType);
+        interaction.setTargetId(targetId);
+        interaction.setInteractionType(InteractionTypeEnum.FAVORITE.getValue());
+        interaction.setUserId(userId);
+        interaction.setFolderId(actualFolderId);
+        interaction.setSource("web");
+        interaction.setIp(IpUtils.getClientIp(httpRequest));
+        interaction.setUserAgent(httpRequest.getHeader("User-Agent"));
+        try {
+            this.save(interaction);
+            // 增加收藏夹资源计数
+            favoriteFolderService.lambdaUpdate()
+                    .eq(FavoriteFolder::getId,
+                            actualFolderId)
+                    .setSql("resourceCount = resourceCount + 1")
+                                    .update();
+            incrementCount(targetType, targetId, InteractionTypeEnum.FAVORITE.getValue());
+        } catch (DuplicateKeyException e) {
+            log.warn("并发收藏冲突，忽略: userId={}, target={}:{}", userId, targetType, targetId);
+            return true;
+        }
+        return true;
     }
 
+
+    /**
+     * 查询当前用户对某资源的互动状态
+     *
+     * @param userId  用户ID
+     * @param request 互动状态请求参数
+     * @return 返回互动状态信息
+     */
     @Override
     public InteractionStatusVO getStatus(Long userId, InteractionStatusRequest request) {
-        return null;
+        // 1. 校验参数
+        String targetType = request.getTargetType();
+        Long targetId = request.getTargetId();
+        ThrowUtils.throwIf(targetId == null || targetType == null, ErrorCode.NOT_FOUND_ERROR, "资源不存在");
+
+        // 2. 查询互动状态
+        InteractionStatusVO status = new InteractionStatusVO();
+        status.setLiked(getInteraction(userId, targetType, targetId, InteractionTypeEnum.LIKE) != null);
+        status.setFavorited(getInteraction(userId, targetType, targetId, InteractionTypeEnum.FAVORITE) != null);
+
+        // 3. 获取 总计数 情况，需要注意的是，这里的计数是一个热点数据，直接从 Redis 读取，如果 Redis 无值，则回源 DB，并且写回 Redis，避免每次都访问 DB
+        // 计数从 Redis 读取，Redis 无值时回源 DB
+        status.setLikeCount(getCountFromRedisOrDb(targetType, targetId, InteractionTypeEnum.LIKE.getValue(), 0).get(0));
+        status.setFavoriteCount(getCountFromRedisOrDb(targetType, targetId, InteractionTypeEnum.FAVORITE.getValue(), 0).get(0));
+
+        return status;
     }
 
+    /**
+     * 我的点赞历史（用户可见）
+     *
+     * @param userId  用户ID
+     * @param request 我的点赞历史查询请求参数
+     * @return 互动列表
+     */
     @Override
-    public Page<MyLikeVO> getMyLikes(Long userId, InteractionQueryRequest request) {
-        return null;
+    public Page<MyLikeVO> getMyLikes(Long userId, MyLikeQueryRequest request) {
+        // 1. 得到参数
+        String searchText = request.getSearchText();
+        String targetType = request.getTargetType();
+
+        // 2. 构建查询条件
+        LambdaQueryWrapper<ResourceInteraction> queryWrapper = new LambdaQueryWrapper<>();
+        queryWrapper.eq(ResourceInteraction::getUserId, userId)
+                .eq(ResourceInteraction::getInteractionType, InteractionTypeEnum.LIKE.getValue());
+
+        return getMyInteractionVOPage(queryWrapper, targetType, searchText, request.getCurrent(), request.getPageSize(), MyLikeVO::new);
     }
 
+    /**
+     * 我的收藏历史（用户可见）
+     *
+     * @param userId  用户ID
+     * @param request 我的收藏历史查询请求参数
+     * @return 互动列表
+     */
     @Override
-    public Page<MyFavoriteVO> getMyFavorites(Long userId, InteractionQueryRequest request) {
-        return null;
+    public Page<MyFavoriteVO> getMyFavorites(Long userId, MyFavoriteQueryRequest request) {
+        // 1. 得到参数
+        String targetType = request.getTargetType();
+        Long folderId = request.getFolderId();
+        String searchText = request.getSearchText();
+
+        // 构建查询条件
+        // 前端的收藏页面就是根据 folderId 来查询的，所以这里需要根据 folderId 来查询
+        // 默认点开页面的第一个收藏夹是默认收藏夹
+        LambdaQueryWrapper<ResourceInteraction> queryWrapper = new LambdaQueryWrapper<>();
+        queryWrapper.eq(ResourceInteraction::getUserId, userId)
+                .eq(ResourceInteraction::getInteractionType, InteractionTypeEnum.FAVORITE.getValue())
+                .eq(folderId != null, ResourceInteraction::getFolderId, folderId);
+
+        // 5. 得到结果
+        return getMyInteractionVOPage(queryWrapper, targetType, searchText, request.getCurrent(), request.getPageSize(), MyFavoriteVO::new);
     }
 
+    /**
+     * 获取我的收藏/点赞列表的 VO 页面
+     *
+     * @param queryWrapper 查询条件
+     * @param targetType   目标类型
+     * @param searchText   搜索文本
+     * @param current      当前页码
+     * @param pageSize     每页大小
+     * @param voSupplier   VO 创建函数
+     * @param <T>          VO 类型
+     * @return 分页的 VO 列表
+     */
+    private <T extends BaseInteractionVO> Page<T> getMyInteractionVOPage(
+            LambdaQueryWrapper<ResourceInteraction> queryWrapper,
+            String targetType, String searchText,
+            int current, int pageSize,
+            Supplier<T> voSupplier  // 用于创建具体 VO 实例
+    ) {
+        Page<ResourceInteraction> page = null;
+        // 1. 根据参数 判断 是否需要查询收藏夹
+        // 1.1 参数全为空，说明查看全部的收藏资源
+        if (targetType == null && searchText == null) {
+            // 查询全部收藏资源
+            // 排序
+            queryWrapper.orderByDesc(ResourceInteraction::getCreateTime);// 按照创建时间倒序排列
+            page = this.page(new Page<>(current, pageSize), queryWrapper);
+        } else {
+            // 1.2 参数不全为空，说明需要根据条件查询收藏资源
+            queryWrapper.eq(targetType != null, ResourceInteraction::getTargetType, targetType);
+            if (searchText != null) {
+                // 模糊搜索资源名称或简介
+                List<Long> matchIds = resourceRouter.searchResourceIds(targetType, searchText);
+                if (matchIds.isEmpty()) {
+                    return new Page<>(current, pageSize, 0);
+                }
+                queryWrapper.in(ResourceInteraction::getTargetId, matchIds);
+            }
+            // 排序
+            queryWrapper.orderByDesc(ResourceInteraction::getCreateTime);// 按照创建时间倒序排列
+            page = this.page(new Page<>(current, pageSize), queryWrapper);
+        }
+        // 2. 得到数据
+        List<ResourceInteraction> resourceInteractions = page.getRecords();
+        Page<T> voPage = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
+        // 3. 获得资源信息
+        // 根据 targetType 分组，每组批量查一次
+        Map<String, Set<Long>> groupIdsMap = resourceInteractions.stream()
+                .collect(Collectors.groupingBy(
+                        ResourceInteraction::getTargetType,
+                        Collectors.mapping(ResourceInteraction::getTargetId, Collectors.toSet())
+                ));
+        // 定义批量获取资源信息的 Map，键是 targetType，值是 Map<Long, ResourceInfo>
+        Map<String, Map<Long, ResourceInfo>> infoMap = new HashMap<>();
+
+        // 遍历分组，批量获取资源信息
+        groupIdsMap.forEach((type, ids) ->
+                // 通过 resourceRouter 这个门面模式的路由器，去调用对应的资源服务，批量获取资源信息
+                infoMap.put(type, resourceRouter.getResourceInfoBatch(type, ids))
+        );
+        // 4. 填充数据，转为 VO
+        return voPage.setRecords(
+                resourceInteractions
+                        .stream()
+                        .map(ri -> {
+                            T vo = voSupplier.get();
+                            vo.setId(ri.getId());
+                            vo.setTargetType(ri.getTargetType());
+                            vo.setTargetId(ri.getTargetId());
+                            vo.setCreateTime(ri.getCreateTime());
+
+                            // 只有收藏才设置 folderId
+                            if (vo instanceof MyFavoriteVO favoriteVo) {
+                                favoriteVo.setFolderId(ri.getFolderId());
+                            }
+
+                            // 填充资源信息
+                            ResourceInfo info = infoMap
+                                    .getOrDefault(ri.getTargetType(), Collections.emptyMap())
+                                    .get(ri.getTargetId());
+                            if (info != null) {
+                                vo.setTargetTitle(info.getTitle());
+                                vo.setTargetThumbnail(info.getThumbnail());
+                            }
+                            return vo;
+                        }).collect(Collectors.toList())
+        );
+    }
+
+    /**
+     * 点赞用户列表
+     *
+     * @param userId（资源所属用户ID）
+     * @param request          点赞用户查询请求参数
+     * @return 分页的点赞用户列表
+     */
     @Override
-    public Page<LikerVO> getLikers(InteractionQueryRequest request) {
-        return null;
-    }
+    public Page<LikerVO> getLikers(Long userId, LikerQueryRequest request) {
+        // 1. 校验参数
+        String targetType = request.getTargetType();
+        Long targetId = request.getTargetId();
+        int current = request.getCurrent();
+        int pageSize = request.getPageSize();
 
+        // 1.1 判空
+        ThrowUtils.throwIf(targetType == null || targetId == null, ErrorCode.PARAMS_ERROR);
+
+        // 1.2 查询者必须是资源所属用户，才能查看谁赞了某资源
+        ResourceInfo resourceInfo = resourceRouter.getResourceInfo(targetType, targetId);
+        if (resourceInfo == null || ObjectUtil.notEqual(resourceInfo.getAuthorId(), userId)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN_ERROR, "无权限查看谁赞了某资源");
+        }
+        // 拿到了资源信息 resourceInfo，说明资源存在且有效
+        // 2. 构建查询条件
+        LambdaQueryWrapper<ResourceInteraction> queryWrapper = new LambdaQueryWrapper<>();
+        queryWrapper.eq(ResourceInteraction::getTargetType, targetType)
+                .eq(ResourceInteraction::getTargetId, targetId)
+                .eq(ResourceInteraction::getInteractionType, InteractionTypeEnum.LIKE.getValue())
+                .select(ResourceInteraction::getId, ResourceInteraction::getUserId)
+                .orderByDesc(ResourceInteraction::getCreateTime);
+
+        // 3. 执行查询
+        // 使用 mp 的分页能力
+        Page<Map<String, Object>> mapPage = this.baseMapper.selectMapsPage(new Page<>(current, pageSize), queryWrapper);
+        // 得到的是 id 和 userId 的 Map 列表
+        List<Map<String, Object>> likerMaps = mapPage.getRecords();
+        // 要得到 用户id 列表
+        Set<Long> userIdSet = likerMaps.stream()
+                .map(map -> Long.parseLong(map.get("userId").toString()))
+                .filter(ObjUtil::isNotNull)
+                .collect(Collectors.toSet());
+        // 获得用户 昵称，头像
+        Map<Long, LikerInfoFromUser> userInfoMap =
+                userService.listByIds(userIdSet)
+                        .stream()
+                        .collect(Collectors.toMap(
+                                User::getId,
+                                user -> {
+                                    LikerInfoFromUser info = new LikerInfoFromUser();
+                                    info.setUserName(user.getUserName());
+                                    info.setUserAvatar(user.getUserAvatar());
+                                    return info;
+                                }
+                        ));
+
+        // 4. 填充数据，转为 VO
+        Page<LikerVO> voPage = new Page<>(current, pageSize,  mapPage.getTotal());
+
+        return voPage.setRecords(
+                likerMaps
+                        .stream()
+                        .map(map -> {
+                            LikerVO vo = new LikerVO();
+                            vo.setId(Long.parseLong(map.get("id").toString()));
+                            Long likerUserId = Long.parseLong(map.get("userId").toString());
+                            vo.setUserId(likerUserId);
+                            // 填充用户信息
+                            if (userInfoMap.containsKey(likerUserId)) {
+                                BeanUtils.copyProperties(userInfoMap.get(likerUserId), vo);
+                            }
+                            return vo;
+                        }).collect(Collectors.toList())
+        );
+    }
+    // ====== 管理员 统计 相关 ======
+    /**
+     * 单个资源互动统计
+     *
+     * @param request 统计请求参数
+     * @return 资源互动统计信息
+     */
     @Override
-    public ResourceInteractionStatsVO getResourceStats(InteractionQueryRequest request) {
-        return null;
+    public ResourceInteractionStatsVO getResourceStats(InteractionStatusRequest request) {
+        // 参数
+        String targetType = request.getTargetType();
+        Long targetId = request.getTargetId();
+        ResourceInteractionStatsVO vo = new ResourceInteractionStatsVO();
+
+        // todo 综合热度 后续实现
+
+        // 主要展示 资源作者名称 和 单个资源的互动计数
+
+        vo.setLikeCount(getCountFromRedisOrDb(targetType, targetId, InteractionTypeEnum.LIKE.getValue(), 0).get(0));
+        vo.setFavoriteCount(getCountFromRedisOrDb(targetType, targetId, InteractionTypeEnum.FAVORITE.getValue(), 0).get(0));
+
+        ResourceInfo resourceInfo = resourceRouter.getResourceInfo(targetType, targetId);
+        User user = userService.getById(resourceInfo.getAuthorId());
+        ThrowUtils.throwIf(user == null, ErrorCode.NOT_FOUND_ERROR, "用户不存在");
+        vo.setAuthorName(user.getUserName());
+
+        // 最近七天的 新增点赞
+        vo.setRecentLikeCount(getCountFromRedisOrDb(targetType, targetId, InteractionTypeEnum.LIKE.getValue(), 7).get(1));
+        vo.setRecentFavoriteCount(getCountFromRedisOrDb(targetType, targetId, InteractionTypeEnum.FAVORITE.getValue(), 7).get(1));
+        // todo 评论后续实现
+
+        return vo;
     }
 
+    /**
+     * 资源互动统计分页列表（支持排序）
+     *
+     * @param request 统计请求参数
+     * @return 分页的资源互动统计列表
+     */
     @Override
     public Page<ResourceInteractionStatsVO> getResourceStatsPage(InteractionQueryRequest request) {
-        return null;
+        // 1. 构建查询条件
+        QueryWrapper<ResourceInteraction> queryWrapper = getQueryWrapper(request);
+        Page<ResourceInteraction> page = this.page(new Page<>(request.getCurrent(), request.getPageSize()), queryWrapper);
+
+        // 2. 得到资源互动列表
+        List<ResourceInteraction> interactionList = page.getRecords();
+
+        // 3. 列表里面不传 其他信息，其他信息根据 id 查询详细信息
+        // 按 targetType 分组批量查询
+        Map<String, Set<Long>> groupAdminMap = interactionList.stream()
+                        .collect(Collectors.groupingBy(
+                                ResourceInteraction::getTargetType,
+                                Collectors.mapping(ResourceInteraction::getTargetId, Collectors.toSet())
+                        ));
+        Map<String, Map<Long, ResourceInfo>> infoMap = new HashMap<>();
+        groupAdminMap.forEach((type, ids) ->
+                infoMap.put(type, resourceRouter.getResourceInfoBatch(type, ids))
+        );
+        // 然后填充 VO
+        List<ResourceInteractionStatsVO> interactionStatsVOS
+                = interactionList.stream()
+                .map(ri -> {
+                    ResourceInteractionStatsVO vo = new ResourceInteractionStatsVO();
+                    BeanUtils.copyProperties(ri, vo);
+                    ResourceInfo resourceInfo =
+                            infoMap.getOrDefault(
+                                            ri.getTargetType(),
+                                            Collections.emptyMap()
+                                    )
+                                    .get(ri.getTargetId());
+                    if (resourceInfo != null) {
+                        vo.setTargetTitle(resourceInfo.getTitle());
+
+                        vo.setTargetThumbnail(resourceInfo.getThumbnail());
+                    }
+                    return vo;
+                }).toList();
+
+        // 4. 返回响应
+        Page<ResourceInteractionStatsVO> voPage = new Page<>(request.getCurrent(), request.getPageSize(), page.getTotal());
+        voPage.setRecords(interactionStatsVOS);
+        return voPage;
     }
 
+    // todo 后续再实现 互动趋势、热门资源排行榜、互动记录列表等功能
+    // =================== 统计 相关 ========================
+    /**
+     * 热门资源 Top N 排行榜
+     *
+     * @param request 统计请求参数
+     * @return 热门资源排行榜列表
+     */
     @Override
-    public List<TopResourceVO> getTopResources(InteractionQueryRequest request) {
+    public List<AdminTopResourceVO> getTopResources(TopResourceRequest request) {
         return List.of();
     }
 
+    /**
+     * 互动趋势（按天聚合）
+     *
+     * @param request 统计请求参数
+     * @return 互动趋势列表
+     */
     @Override
-    public List<InteractionTrendVO> getInteractionTrend(InteractionQueryRequest request) {
+    public List<AdminRITrendVO> getInteractionTrend(InteractionTrendRequest request) {
         return List.of();
     }
 
+    /**
+     * 互动记录列表（含来源信息，排查刷量）
+     *
+     * @param request 统计请求参数
+     * @return 分页的互动记录列表
+     */
     @Override
-    public Page<InteractionAdminVO> getInteractionList(InteractionQueryRequest request) {
+    public Page<AdminInteractionVO> getInteractionList(InteractionQueryRequest request) {
         return null;
     }
-
+    // ====== 刷新 计数 相关 ======
     @Override
     public void syncInteractionCount() {
 
+    }
+
+    /**
+     * 互动记录查询条件构建（管理端）
+     *
+     * @param request 互动查询请求参数
+     * @return 查询条件
+     */
+    @Override
+    public QueryWrapper<ResourceInteraction> getQueryWrapper(InteractionQueryRequest request) {
+        QueryWrapper<ResourceInteraction> queryWrapper = new QueryWrapper<>();
+        if (request == null) return queryWrapper;
+
+        Long id = request.getId();
+        String interactionType = request.getInteractionType();
+        String targetType = request.getTargetType();
+        Long targetId = request.getTargetId();
+        //Long folderId = request.getFolderId();
+        String source = request.getSource();
+        String ip = request.getIp();
+        Long userId = request.getUserId();
+        Date startTime = request.getCreateTime();
+        //Date updateTime = request.getUpdateTime();
+
+        queryWrapper.eq(ObjectUtil.isNotEmpty(id), "id", id);
+        queryWrapper.eq(StrUtil.isNotBlank(interactionType), "interactionType", interactionType);
+        queryWrapper.eq(StrUtil.isNotBlank(targetType), "targetType", targetType);
+        queryWrapper.eq(ObjectUtil.isNotEmpty(targetId), "targetId", targetId);
+        //queryWrapper.eq(ObjectUtil.isNotEmpty(folderId), "folderId", folderId);
+        queryWrapper.eq(StrUtil.isNotBlank(source), "source", source);
+        queryWrapper.eq(StrUtil.isNotBlank(ip), "ip", ip);
+        queryWrapper.eq(ObjectUtil.isNotEmpty(userId), "userId", userId);
+        queryWrapper.ge(ObjectUtil.isNotEmpty(startTime), "createTime", startTime);
+        //queryWrapper.le(ObjectUtil.isNotEmpty(updateTime), "updateTime", updateTime);
+
+        // 动态排序
+        String sortField = request.getSortField();
+        String sortOrder = request.getSortOrder();
+        queryWrapper.orderBy(StrUtil.isNotBlank(sortField), "ascend".equals(sortOrder), sortField);
+        return queryWrapper;
+    }
+
+    // ===== 内部方法 =====
+
+    /**
+     * 获取互动记录
+     *
+     * @param userId     用户ID
+     * @param targetType 资源类型
+     * @param targetId   资源ID
+     * @param type       互动类型
+     * @return 返回互动记录，如果不存在则返回null
+     */
+    private ResourceInteraction getInteraction(Long userId, String targetType,
+                                               Long targetId, InteractionTypeEnum type) {
+        return this.getOne(new LambdaQueryWrapper<ResourceInteraction>()
+                .eq(ResourceInteraction::getUserId, userId)
+                .eq(ResourceInteraction::getTargetType, targetType)
+                .eq(ResourceInteraction::getTargetId, targetId)
+                .eq(ResourceInteraction::getInteractionType, type.getValue()));
+    }
+
+    /**
+     * Redis 计数递增，key 格式：aiZhiKu:resource:{type}:count:{targetType}:{targetId}
+     */
+    private void incrementCount(String targetType, Long targetId, String type) {
+        String key = "aiZhiKu:resource:" + type + ":count:" + targetType + ":" + targetId;
+        stringRedisTemplate.opsForValue().increment(key);
+    }
+
+    /**
+     * Redis 计数递减，key 格式：aiZhiKu:resource:{type}:count:{targetType}:{targetId}
+     */
+    private void decrementCount(String targetType, Long targetId, String type) {
+        String key = "aiZhiKu:resource:" + type + ":count:" + targetType + ":" + targetId;
+        stringRedisTemplate.opsForValue().decrement(key);
+    }
+
+    /**
+     * 删除收藏夹中的资源
+     *
+     * @param existing 互动记录
+     * @return 是否成功
+     */
+    private boolean deleteInFolder(ResourceInteraction existing) {
+        FavoriteFolder favoriteFolder = favoriteFolderService.getById(existing.getFolderId());// 获取收藏夹信息
+        ThrowUtils.throwIf(favoriteFolder == null, ErrorCode.NOT_FOUND_ERROR, "收藏夹不存在");
+        favoriteFolder.setResourceCount(favoriteFolder.getResourceCount() - 1);
+        return favoriteFolderService.updateById(favoriteFolder);
+    }
+
+    /**
+     * 确保收藏夹存在，如果不存在则创建一个默认收藏夹
+     *
+     * @param userId   用户ID
+     * @param folderId 收藏夹ID
+     * @return 收藏夹ID
+     */
+    private Long ensureFolder(Long userId, Long folderId) {
+        // 1. 是否有指定 收藏夹
+        if (folderId != null) return folderId; // 如果指定了收藏夹ID，则返回
+
+        // 2. 没有指定收藏夹，则需要查询是否有默认收藏夹
+        FavoriteFolder folder = favoriteFolderService.getOne(
+                new LambdaQueryWrapper<FavoriteFolder>()
+                        .eq(FavoriteFolder::getUserId, userId)
+                        .eq(FavoriteFolder::getIsDefault, 1)
+        );
+        if (folder != null) return folder.getId(); // 如果有默认收藏夹，则返回
+
+        // 3. 没有默认收藏夹，则创建一个收藏夹，并且设置为默认收藏夹
+        FavoriteFolder favoriteFolder = new FavoriteFolder();
+        favoriteFolder.setUserId(userId);
+        favoriteFolder.setName("默认收藏夹");
+        favoriteFolder.setDescription("系统自动创建的默认收藏夹");
+        favoriteFolder.setIsDefault(1);
+        favoriteFolder.setResourceCount(0); // 问题：此时还没有实际收藏，所以设置为 0，需要在收藏时再加 1
+        favoriteFolder.setSortOrder(1);
+        favoriteFolder.setIsPrivate(1); // 默认收藏夹为 私有
+        try {
+            favoriteFolderService.save(favoriteFolder);
+        } catch (DuplicateKeyException e) {
+            // 并发场景：另一个请求已创建，重新查询
+            return favoriteFolderService.getOne(
+                    new LambdaQueryWrapper<FavoriteFolder>()
+                            .eq(FavoriteFolder::getUserId, userId)
+                            .eq(FavoriteFolder::getIsDefault, 1)
+            ).getId();
+        }
+        return favoriteFolder.getId();
+    }
+
+    /**
+     * 从 Redis 读取计数，Redis 无值时回源 DB
+     */
+    private List<Integer> getCountFromRedisOrDb(String targetType, Long targetId, String type, int days) {
+        String key = "aiZhiKu:resource:" + type + ":count:" + targetType + ":" + targetId;
+        String keySeven = "aiZhiKu:resource:" + type + ":count:" + targetType + ":" + targetId + ":Seven";
+        String val1 = stringRedisTemplate.opsForValue().get(key);
+        String val2 = stringRedisTemplate.opsForValue().get(keySeven);
+        if (val1 != null && val2 != null) {
+            return Arrays.asList(Integer.parseInt(val1), Integer.parseInt(val2)); // Redis 有值，直接返回
+        }
+        int nextSeven = 0;
+        LambdaQueryWrapper<ResourceInteraction> eq = new LambdaQueryWrapper<ResourceInteraction>()
+                .eq(ResourceInteraction::getTargetType, targetType)
+                .eq(ResourceInteraction::getTargetId, targetId)
+                .eq(ResourceInteraction::getInteractionType, type);
+        int dbCount = Math.toIntExact(this.count(eq)); // 获取数据库中的计数
+        // Redis 无值，回源 DB
+        if (days > 0) {
+            // 最近7天新增的计数
+            Calendar calendar = Calendar.getInstance();
+            calendar.add(Calendar.DAY_OF_YEAR, -days);
+            Date sevenDaysAgo = calendar.getTime();
+            eq.ge(ResourceInteraction::getCreateTime, sevenDaysAgo);
+            nextSeven = Math.toIntExact(this.count(eq));
+            log.info("资源互动计数回源 DB: targetType={}, targetId={}, type={}, dbCount={}, recent7DaysCount={}", targetType, targetId, type, dbCount, nextSeven);
+        }
+        // 写回 Redis
+        // todo 考虑过期时间
+        stringRedisTemplate.opsForValue().set(key, String.valueOf(dbCount),2, TimeUnit.HOURS);
+        stringRedisTemplate.opsForValue().set(keySeven, String.valueOf(nextSeven),2, TimeUnit.HOURS);
+
+        return Arrays.asList(dbCount, nextSeven);
     }
 }
 

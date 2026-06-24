@@ -10,8 +10,10 @@ import * as spaceUserController from './spaceUserController'
 import * as spaceController from './spaceController'
 import * as spaceAnalyzeController from './spaceAnalyzeController'
 import * as pictureController from './pictureController'
+import * as resourceInteractionController from './resourceInteractionController'
 import * as categoryController from './categoryController'
 import * as adminUserController from './adminUserController'
+import * as adminResourceInteractionController from './adminResourceInteractionController'
 export default {
   wechatController,
   userController,
@@ -21,6 +23,8 @@ export default {
   spaceController,
   spaceAnalyzeController,
   pictureController,
+  resourceInteractionController,
   categoryController,
   adminUserController,
+  adminResourceInteractionController,
 }

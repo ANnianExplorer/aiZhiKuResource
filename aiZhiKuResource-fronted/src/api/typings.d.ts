@@ -1,4 +1,48 @@
 declare namespace API {
+  type AdminInteractionVO = {
+    id?: number
+    targetType?: string
+    targetId?: number
+    interactionType?: string
+    userId?: number
+    userName?: string
+    userAvatar?: string
+    folderId?: number
+    folderName?: string
+    source?: string
+    ip?: string
+    userAgent?: string
+    createTime?: string
+  }
+
+  type AdminRITrendVO = {
+    date?: string
+    targetType?: string
+    likeCount?: number
+    favoriteCount?: number
+    commentCount?: number
+    totalLikeCount?: number
+    totalFavoriteCount?: number
+    totalCommentCount?: number
+  }
+
+  type AdminTopResourceVO = {
+    rank?: number
+    targetType?: string
+    targetId?: number
+    targetTitle?: string
+    targetThumbnail?: string
+    authorName?: string
+    likeCount?: number
+    favoriteCount?: number
+    commentCount?: number
+    hotScore?: number
+    periodLikeDelta?: number
+    periodFavoriteDelta?: number
+    periodCommentDelta?: number
+    createTime?: string
+  }
+
   type BaseResponseBoolean = {
     code?: number
     data?: boolean
@@ -32,6 +76,24 @@ declare namespace API {
   type BaseResponseInteger = {
     code?: number
     data?: number
+    message?: string
+  }
+
+  type BaseResponseInteractionStatusVO = {
+    code?: number
+    data?: InteractionStatusVO
+    message?: string
+  }
+
+  type BaseResponseListAdminRITrendVO = {
+    code?: number
+    data?: AdminRITrendVO[]
+    message?: string
+  }
+
+  type BaseResponseListAdminTopResourceVO = {
+    code?: number
+    data?: AdminTopResourceVO[]
     message?: string
   }
 
@@ -137,9 +199,33 @@ declare namespace API {
     message?: string
   }
 
+  type BaseResponsePageAdminInteractionVO = {
+    code?: number
+    data?: PageAdminInteractionVO
+    message?: string
+  }
+
   type BaseResponsePageCategoryVO = {
     code?: number
     data?: PageCategoryVO
+    message?: string
+  }
+
+  type BaseResponsePageLikerVO = {
+    code?: number
+    data?: PageLikerVO
+    message?: string
+  }
+
+  type BaseResponsePageMyFavoriteVO = {
+    code?: number
+    data?: PageMyFavoriteVO
+    message?: string
+  }
+
+  type BaseResponsePageMyLikeVO = {
+    code?: number
+    data?: PageMyLikeVO
     message?: string
   }
 
@@ -152,6 +238,12 @@ declare namespace API {
   type BaseResponsePagePictureVO = {
     code?: number
     data?: PagePictureVO
+    message?: string
+  }
+
+  type BaseResponsePageResourceInteractionStatsVO = {
+    code?: number
+    data?: PageResourceInteractionStatsVO
     message?: string
   }
 
@@ -188,6 +280,12 @@ declare namespace API {
   type BaseResponsePictureVO = {
     code?: number
     data?: PictureVO
+    message?: string
+  }
+
+  type BaseResponseResourceInteractionStatsVO = {
+    code?: number
+    data?: ResourceInteractionStatsVO
     message?: string
   }
 
@@ -402,6 +500,11 @@ declare namespace API {
     id: number
   }
 
+  type getStatusParams = {
+    targetType: string
+    targetId: number
+  }
+
   type getUserByIdParams = {
     id: number
   }
@@ -415,11 +518,111 @@ declare namespace API {
     fromUrl?: string
   }
 
+  type InteractionFavoriteRequest = {
+    targetType: string
+    targetId: number
+    folderId?: number
+  }
+
+  type InteractionLikeRequest = {
+    targetType: string
+    targetId: number
+  }
+
+  type InteractionQueryRequest = {
+    current?: number
+    pageSize?: number
+    sortField?: string
+    sortOrder?: string
+    id?: number
+    interactionType?: string
+    targetType: string
+    targetId: number
+    source?: string
+    ip?: string
+    userId?: number
+    createTime?: string
+    updateTime?: string
+  }
+
+  type InteractionStatusRequest = {
+    targetType: string
+    targetId: number
+  }
+
+  type InteractionStatusVO = {
+    liked?: boolean
+    favorited?: boolean
+    likeCount?: number
+    favoriteCount?: number
+  }
+
+  type InteractionTrendRequest = {
+    targetType?: string
+    startDate: string
+    endDate: string
+  }
+
+  type LikerQueryRequest = {
+    current?: number
+    pageSize?: number
+    sortField?: string
+    sortOrder?: string
+    targetType: string
+    targetId: number
+  }
+
+  type LikerVO = {
+    id?: number
+    userId?: number
+    userName?: string
+    userAvatar?: string
+    createTime?: string
+  }
+
   type LoginResult = {
     accessToken?: string
     refreshToken?: string
     user?: UserLoginVO
     status?: string
+  }
+
+  type MyFavoriteQueryRequest = {
+    current?: number
+    pageSize?: number
+    sortField?: string
+    sortOrder?: string
+    targetType?: string
+    folderId?: number
+    searchText?: string
+  }
+
+  type MyFavoriteVO = {
+    id?: number
+    targetType?: string
+    targetId?: number
+    createTime?: string
+    targetTitle?: string
+    targetThumbnail?: string
+    folderId?: number
+  }
+
+  type MyLikeQueryRequest = {
+    current?: number
+    pageSize?: number
+    sortField?: string
+    sortOrder?: string
+    searchText?: string
+    targetType?: string
+  }
+
+  type MyLikeVO = {
+    id?: number
+    targetType?: string
+    targetId?: number
+    createTime?: string
+    targetTitle?: string
+    targetThumbnail?: string
   }
 
   type OrderItem = {
@@ -432,6 +635,20 @@ declare namespace API {
     taskStatus?: string
   }
 
+  type PageAdminInteractionVO = {
+    records?: AdminInteractionVO[]
+    total?: number
+    size?: number
+    current?: number
+    orders?: OrderItem[]
+    optimizeCountSql?: PageAdminInteractionVO
+    searchCount?: PageAdminInteractionVO
+    optimizeJoinOfCountSql?: boolean
+    maxLimit?: number
+    countId?: string
+    pages?: number
+  }
+
   type PageCategoryVO = {
     records?: CategoryVO[]
     total?: number
@@ -440,6 +657,48 @@ declare namespace API {
     orders?: OrderItem[]
     optimizeCountSql?: PageCategoryVO
     searchCount?: PageCategoryVO
+    optimizeJoinOfCountSql?: boolean
+    maxLimit?: number
+    countId?: string
+    pages?: number
+  }
+
+  type PageLikerVO = {
+    records?: LikerVO[]
+    total?: number
+    size?: number
+    current?: number
+    orders?: OrderItem[]
+    optimizeCountSql?: PageLikerVO
+    searchCount?: PageLikerVO
+    optimizeJoinOfCountSql?: boolean
+    maxLimit?: number
+    countId?: string
+    pages?: number
+  }
+
+  type PageMyFavoriteVO = {
+    records?: MyFavoriteVO[]
+    total?: number
+    size?: number
+    current?: number
+    orders?: OrderItem[]
+    optimizeCountSql?: PageMyFavoriteVO
+    searchCount?: PageMyFavoriteVO
+    optimizeJoinOfCountSql?: boolean
+    maxLimit?: number
+    countId?: string
+    pages?: number
+  }
+
+  type PageMyLikeVO = {
+    records?: MyLikeVO[]
+    total?: number
+    size?: number
+    current?: number
+    orders?: OrderItem[]
+    optimizeCountSql?: PageMyLikeVO
+    searchCount?: PageMyLikeVO
     optimizeJoinOfCountSql?: boolean
     maxLimit?: number
     countId?: string
@@ -468,6 +727,20 @@ declare namespace API {
     orders?: OrderItem[]
     optimizeCountSql?: PagePictureVO
     searchCount?: PagePictureVO
+    optimizeJoinOfCountSql?: boolean
+    maxLimit?: number
+    countId?: string
+    pages?: number
+  }
+
+  type PageResourceInteractionStatsVO = {
+    records?: ResourceInteractionStatsVO[]
+    total?: number
+    size?: number
+    current?: number
+    orders?: OrderItem[]
+    optimizeCountSql?: PageResourceInteractionStatsVO
+    searchCount?: PageResourceInteractionStatsVO
     optimizeJoinOfCountSql?: boolean
     maxLimit?: number
     countId?: string
@@ -685,6 +958,28 @@ declare namespace API {
     permissionList?: string[]
   }
 
+  type ResourceInteractionStatsVO = {
+    id?: number
+    interactionType?: string
+    targetType?: string
+    targetId?: number
+    targetTitle?: string
+    targetThumbnail?: string
+    source?: string
+    ip?: string
+    userId?: number
+    authorName?: string
+    likeCount?: number
+    favoriteCount?: number
+    commentCount?: number
+    hotScore?: number
+    recentLikeCount?: number
+    recentFavoriteCount?: number
+    recentCommentCount?: number
+    createTime?: string
+    updateTime?: string
+  }
+
   type SearchPictureByColorRequest = {
     picColor?: string
     spaceId?: number
@@ -880,6 +1175,12 @@ declare namespace API {
     user?: UserVO
     spaceType?: number
     permissionList?: string[]
+  }
+
+  type TopResourceRequest = {
+    targetType?: string
+    period?: string
+    limit?: number
   }
 
   type unbindParams = {

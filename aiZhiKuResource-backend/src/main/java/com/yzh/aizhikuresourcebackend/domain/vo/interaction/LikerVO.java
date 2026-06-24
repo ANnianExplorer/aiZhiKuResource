@@ -16,12 +16,12 @@ import java.util.Date;
 public class LikerVO implements Serializable {
 
     /**
-     * 点赞ID
+     * 点赞 ID （互动id）
      */
     private Long id;
 
     /**
-     * 点赞用户ID
+     * 点赞用户 ID
      */
     private Long userId;
 

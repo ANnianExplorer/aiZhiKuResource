@@ -1,9 +1,10 @@
-package com.yzh.aizhikuresourcebackend.domain.vo.interaction.comment.admin;
+package com.yzh.aizhikuresourcebackend.domain.vo.interaction;
 
 import lombok.Data;
 
 import java.io.Serializable;
 import java.util.Date;
+
 /**
  * 资源互动统计 VO — 管理端
  * 用于：热门资源排行、资源详情页互动概览
@@ -13,20 +14,35 @@ import java.util.Date;
  *   - 提供完整计数 + 热度评分 + 趋势数据
  *   - 可按 targetType 筛选（图片/文档/视频）
  *   - 可按时间范围聚合
+ *
  * @author yzh
- * @since 2026/6/23
+ * @since 2026/6/24
  */
 @Data
-public class ResourceInteractionStatsVO implements Serializable {
-    /** 资源类型 */
+public class AdminRIStatsVO implements Serializable {
+    /**
+     * 资源类型
+     */
     private String targetType;
-    /** 资源ID */
+
+    /**
+     * 资源ID
+     */
     private Long targetId;
-    /** 资源标题 */
+
+    /**
+     * 资源标题
+     */
     private String targetTitle;
-    /** 资源缩略图 */
+
+    /**
+     * 资源缩略图
+     */
     private String targetThumbnail;
-    /** 资源作者 */
+
+    /**
+     * 资源作者
+     */
     private String authorName;
 
     /** ── 互动计数 ── */

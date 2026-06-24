@@ -1,4 +1,4 @@
-package com.yzh.aizhikuresourcebackend.domain.vo.interaction.comment.admin;
+package com.yzh.aizhikuresourcebackend.domain.vo.interaction;
 
 import lombok.Data;
 
@@ -15,23 +15,25 @@ import java.util.Date;
  *   - 可用于排查异常互动行为
  *
  * @author yzh
- * @since 2026/6/23
+ * @since 2026/6/24
  */
 @Data
-public class InteractionAdminVO implements Serializable {
-
+public class AdminInteractionVO implements Serializable {
     /**
-     * 互动记录 ID
+     * 互动记录ID
      */
     private Long id;
+
     /**
      * 资源类型
      */
     private String targetType;
+
     /**
      * 资源ID
      */
     private Long targetId;
+
     /**
      * 互动类型：like/favorite
      */

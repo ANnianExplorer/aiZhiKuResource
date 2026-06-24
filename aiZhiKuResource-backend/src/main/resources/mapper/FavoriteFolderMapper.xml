@@ -16,13 +16,12 @@
             <result property="isPrivate" column="isPrivate" jdbcType="TINYINT"/>
             <result property="createTime" column="createTime" jdbcType="TIMESTAMP"/>
             <result property="updateTime" column="updateTime" jdbcType="TIMESTAMP"/>
-            <result property="isDelete" column="isDelete" jdbcType="TINYINT"/>
     </resultMap>
 
     <sql id="Base_Column_List">
         id,userId,name,
         description,coverImage,isDefault,
         resourceCount,sortOrder,isPrivate,
-        createTime,updateTime,isDelete
+        createTime,updateTime
     </sql>
 </mapper>

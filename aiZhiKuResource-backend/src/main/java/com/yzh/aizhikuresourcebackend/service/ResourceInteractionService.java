@@ -1,20 +1,12 @@
 package com.yzh.aizhikuresourcebackend.service;
 
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.IService;
-import com.yzh.aizhikuresourcebackend.domain.dto.interaction.InteractionFavoriteRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.interaction.InteractionLikeRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.interaction.InteractionQueryRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.interaction.InteractionStatusRequest;
+import com.yzh.aizhikuresourcebackend.domain.dto.interaction.*;
 import com.yzh.aizhikuresourcebackend.domain.entity.ResourceInteraction;
-import com.yzh.aizhikuresourcebackend.domain.vo.interaction.InteractionStatusVO;
-import com.yzh.aizhikuresourcebackend.domain.vo.interaction.LikerVO;
-import com.yzh.aizhikuresourcebackend.domain.vo.interaction.MyFavoriteVO;
-import com.yzh.aizhikuresourcebackend.domain.vo.interaction.MyLikeVO;
-import com.yzh.aizhikuresourcebackend.domain.vo.interaction.comment.admin.InteractionAdminVO;
-import com.yzh.aizhikuresourcebackend.domain.vo.interaction.comment.admin.InteractionTrendVO;
-import com.yzh.aizhikuresourcebackend.domain.vo.interaction.comment.admin.ResourceInteractionStatsVO;
-import com.yzh.aizhikuresourcebackend.domain.vo.interaction.comment.admin.TopResourceVO;
+import com.yzh.aizhikuresourcebackend.domain.vo.interaction.*;
+import com.yzh.aizhikuresourcebackend.domain.vo.interaction.ResourceInteractionStatsVO;
 import jakarta.servlet.http.HttpServletRequest;
 
 import java.util.List;
@@ -54,48 +46,77 @@ public interface ResourceInteractionService extends IService<ResourceInteraction
 
     /**
      * 我的点赞历史
+     * @param userId 用户ID
+     * @param request 点赞历史查询请求参数
+     * @return 分页的点赞历史列表
      */
-    Page<MyLikeVO> getMyLikes(Long userId, InteractionQueryRequest request);
+    Page<MyLikeVO> getMyLikes(Long userId, MyLikeQueryRequest request);
 
     /**
      * 我的收藏列表
+     * @param userId 用户ID
+     * @param request 收藏列表查询请求参数
+     * @return 分页的收藏列表
      */
-    Page<MyFavoriteVO> getMyFavorites(Long userId, InteractionQueryRequest request);
+    Page<MyFavoriteVO> getMyFavorites(Long userId, MyFavoriteQueryRequest request);
 
     /**
      * 点赞用户列表
+     * @param userId 用户ID （资源所属用户ID）
+     * @param request 点赞用户查询请求参数
+     * @return 分页的点赞用户列表
      */
-    Page<LikerVO> getLikers(InteractionQueryRequest request);
+    Page<LikerVO> getLikers(Long userId, LikerQueryRequest request);
 
     // ── 管理端 ──
     /**
      * 单个资源互动统计
+     *
+     * @param request 统计请求参数
+     * @return 资源互动统计信息
      */
-    ResourceInteractionStatsVO getResourceStats(InteractionQueryRequest request);
+    ResourceInteractionStatsVO getResourceStats(InteractionStatusRequest request);
 
     /**
      * 资源互动统计分页列表（支持排序）
+     *
+     * @param request 统计请求参数
+     * @return 分页的资源互动统计列表
      */
     Page<ResourceInteractionStatsVO> getResourceStatsPage(InteractionQueryRequest request);
 
     /**
      * 热门资源 Top N 排行榜
+     *
+     * @param request 统计请求参数
+     * @return 热门资源排行榜列表
      */
-    List<TopResourceVO> getTopResources(InteractionQueryRequest request);
+    List<AdminTopResourceVO> getTopResources(TopResourceRequest request);
 
     /**
      * 互动趋势（按天聚合）
+     *
+     * @param request 统计请求参数
+     * @return 互动趋势列表
      */
-    List<InteractionTrendVO> getInteractionTrend(InteractionQueryRequest request);
+    List<AdminRITrendVO> getInteractionTrend(InteractionTrendRequest request);
 
     /**
      * 互动记录列表（含来源信息，排查刷量）
+     *
+     * @param request 统计请求参数
+     * @return 分页的互动记录列表
      */
-    Page<InteractionAdminVO> getInteractionList(InteractionQueryRequest request);
+    Page<AdminInteractionVO> getInteractionList(InteractionQueryRequest request);
 
     // ── 定时任务 ──
     /**
      * 定时同步计数到 DB
      */
     void syncInteractionCount();
+
+    /**
+     * 获取查询条件
+     */
+    QueryWrapper<ResourceInteraction> getQueryWrapper(InteractionQueryRequest request);
 }

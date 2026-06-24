@@ -69,11 +69,11 @@ public class FavoriteFolder implements Serializable {
      */
     private Date updateTime;
 
-    /**
-     * 是否删除：0=否 1=是
-     */
-    @TableLogic
-    private Integer isDelete;
+//    /**
+//     * 是否删除：0=否 1=是
+//     */
+//    @TableLogic
+//    private Integer isDelete;
 
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;

@@ -300,7 +300,7 @@ CREATE TABLE `favorite_folder`
     `isPrivate`     TINYINT  DEFAULT 1 COMMENT '是否私有：0=公开 1=私有',
     `createTime`    DATETIME DEFAULT CURRENT_TIMESTAMP,
     `updateTime`    DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    `isDelete`      TINYINT  DEFAULT 0 NOT NULL,
+#     `isDelete`      TINYINT  DEFAULT 0 NOT NULL,
     -- 唯一约束：每个用户的默认收藏夹唯一
     UNIQUE KEY `uk_user_default` (`userId`, `isDefault`),
     INDEX `idx_userId` (`userId`)

@@ -10,7 +10,7 @@ import java.io.Serializable;
 import java.util.Date;
 
 /**
- * 互动查询请求
+ * 互动记录查询请求（管理端，排查刷量用）
  *
  * @author yzh
  * @since 2026/6/23
@@ -41,10 +41,10 @@ public class InteractionQueryRequest extends PageRequest implements Serializable
     @NotNull(message = "资源ID不能为空")
     private Long targetId;
 
-    /**
-     * 收藏夹ID（不传则放入默认收藏夹）
-     */
-    private Long folderId;
+//    /**
+//     * 收藏夹ID（不传则放入默认收藏夹）
+//     */
+//    private Long folderId;
 
     /**
      * 来源：web/ios/android/api
@@ -55,6 +55,11 @@ public class InteractionQueryRequest extends PageRequest implements Serializable
      * 操作IP地址
      */
     private String ip;
+
+    /**
+     * 操作用户ID
+     */
+    private Long userId;
 
     /**
      * 互动时间
