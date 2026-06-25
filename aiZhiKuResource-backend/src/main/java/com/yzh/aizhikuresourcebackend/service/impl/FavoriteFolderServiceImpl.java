@@ -1,6 +1,5 @@
 package com.yzh.aizhikuresourcebackend.service.impl;
 
-import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.yzh.aizhikuresourcebackend.domain.dto.interaction.folder.FolderAddRequest;
@@ -12,16 +11,19 @@ import com.yzh.aizhikuresourcebackend.domain.enums.InteractionTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.folder.FavoriteFolderVO;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
+import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.mapper.FavoriteFolderMapper;
 import com.yzh.aizhikuresourcebackend.service.FavoriteFolderService;
 import com.yzh.aizhikuresourcebackend.service.ResourceInteractionService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.BeanUtils;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Date;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -62,15 +64,24 @@ public class FavoriteFolderServiceImpl extends ServiceImpl<FavoriteFolderMapper,
      */
     @Override
     public FavoriteFolderVO addFolder(Long userId, FolderAddRequest request) {
+
+        // 1. 构建查询条件，检查用户是否已经有默认收藏夹
+        LambdaQueryWrapper<FavoriteFolder> queryWrapper = new LambdaQueryWrapper<>();
+        queryWrapper.eq(FavoriteFolder::getUserId, userId)
+                .eq(FavoriteFolder::getIsDefault, 1);
+        FavoriteFolder defaultFolder = this.getOne(queryWrapper);
+
         FavoriteFolder folder = new FavoriteFolder();
+        BeanUtils.copyProperties(request, folder);
         folder.setUserId(userId);
-        folder.setName(request.getName());
-        folder.setDescription(request.getDescription());
-        folder.setCoverImage(request.getCoverImage());
-        folder.setIsPrivate(request.getIsPrivate() != null ? request.getIsPrivate() : 1);
-        folder.setIsDefault(0);
         folder.setResourceCount(0);
         folder.setSortOrder(0);
+        // 2. 如果没有默认收藏夹，则创建一个默认收藏夹
+        if (defaultFolder == null) {
+            folder.setIsDefault(1);
+        } else {
+            folder.setIsDefault(0);
+        }
         try {
             this.save(folder);
         } catch (DuplicateKeyException e) {
@@ -92,21 +103,18 @@ public class FavoriteFolderServiceImpl extends ServiceImpl<FavoriteFolderMapper,
         if (folder == null || !folder.getUserId().equals(userId)) {
             throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无权操作该收藏夹");
         }
-        if (StrUtil.isNotBlank(request.getName())) {
-            folder.setName(request.getName());
-        }
-        if (request.getDescription() != null) {
-            folder.setDescription(request.getDescription());
-        }
-        if (request.getCoverImage() != null) {
-            folder.setCoverImage(request.getCoverImage());
-        }
-        if (request.getIsPrivate() != null) {
-            folder.setIsPrivate(request.getIsPrivate());
-        }
-        this.updateById(folder);
+        BeanUtils.copyProperties(request, folder);
+        folder.setUpdateTime(new Date());
+        boolean b = this.updateById(folder);
+        ThrowUtils.throwIf(!b, ErrorCode.OPERATION_ERROR, "更新收藏夹失败");
     }
 
+    /**
+     * 删除收藏夹  将该收藏夹的收藏记录迁移到默认收藏夹，然后删除收藏夹
+     *
+     * @param userId 用户ID
+     * @param request 删除收藏夹请求参数
+     */
     @Override
     @Transactional
     public void deleteFolder(Long userId, FolderDeleteRequest request) {
@@ -144,7 +152,8 @@ public class FavoriteFolderServiceImpl extends ServiceImpl<FavoriteFolderMapper,
         }
 
         // 逻辑删除收藏夹
-        this.removeById(folderId);
+        boolean removed = this.removeById(folderId);
+        ThrowUtils.throwIf(!removed, ErrorCode.OPERATION_ERROR, "删除收藏夹失败");
     }
 
     /**
@@ -178,6 +187,9 @@ public class FavoriteFolderServiceImpl extends ServiceImpl<FavoriteFolderMapper,
         return folder.getId();
     }
 
+    /**
+     * 转换为VO
+     */
     private FavoriteFolderVO toVO(FavoriteFolder folder) {
         FavoriteFolderVO vo = new FavoriteFolderVO();
         vo.setId(folder.getId());

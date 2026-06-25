@@ -301,7 +301,8 @@ CREATE TABLE `favorite_folder`
     `createTime`    DATETIME DEFAULT CURRENT_TIMESTAMP,
     `updateTime`    DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 #     `isDelete`      TINYINT  DEFAULT 0 NOT NULL,
-    -- 唯一约束：每个用户的默认收藏夹唯一
-    UNIQUE KEY `uk_user_default` (`userId`, `isDefault`),
+    -- 应用层保证每个用户只有一个默认收藏夹，此处不再用唯一索引（isDefault=0 会导致只能建一个非默认收藏夹）
+#     UNIQUE KEY `uk_user_default_folder` (`userId`, `isDefault`),
+    UNIQUE KEY `uk_user_name` (`userId`, `name`),
     INDEX `idx_userId` (`userId`)
 ) COMMENT '收藏夹表' COLLATE = utf8mb4_unicode_ci;

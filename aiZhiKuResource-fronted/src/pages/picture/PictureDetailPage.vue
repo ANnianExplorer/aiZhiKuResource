@@ -37,7 +37,7 @@
         </p>
 
         <div class="author-card">
-          <a-avatar :size="44" :src="picture.user?.userAvatar" />
+          <a-avatar :size="36" :src="picture.user?.userAvatar" />
           <div>
             <span>资源作者</span>
             <strong>{{ picture.user?.userName || '匿名用户' }}</strong>
@@ -45,7 +45,6 @@
         </div>
 
         <div class="tag-list">
-          <!-- 分类：categoryId 在启用分类树中时显示面包屑，禁用或不存在则不显示 -->
           <a-breadcrumb v-if="categoryPath.length" class="category-breadcrumb">
             <a-breadcrumb-item v-for="(item, idx) in categoryPath" :key="item.id">
               <span :class="idx === categoryPath.length - 1 ? 'crumb-current' : 'crumb-parent'">
@@ -100,16 +99,22 @@
             </a-button>
           </a-popconfirm>
         </div>
+
+        <!-- 互动操作：置底醒目标识 -->
+        <div class="interaction-section" v-if="picture.id">
+          <div class="interaction-label">
+            <span class="label-dot"></span>
+            互动
+          </div>
+          <InteractionBar
+            class="interaction-highlight"
+            target-type="picture"
+            :target-id="picture.id"
+            :author-id="picture.user?.id"
+          />
+        </div>
       </aside>
     </section>
-
-    <!-- 互动操作条：独立一行，不参与网格布局 -->
-    <InteractionBar
-      v-if="picture.id"
-      class="interaction-strip"
-      target-type="picture"
-      :target-id="picture.id"
-    />
 
     <section class="detail-extension">
       <div class="extension-left">
@@ -318,8 +323,9 @@ const goHome = () => {
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 390px;
-  gap: 22px;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 16px;
+  align-items: stretch;
 }
 
 .preview-panel,
@@ -375,33 +381,65 @@ const goHome = () => {
 }
 
 .info-panel {
-  padding: 24px;
-  align-self: start;
-  position: sticky;
-  top: 102px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
 }
 
 .info-panel h1 {
-  margin: 18px 0 12px;
+  margin: 10px 0 8px;
   color: var(--az-text-primary);
-  font-size: 32px;
-  line-height: 1.14;
-  letter-spacing: -0.04em;
+  font-size: 24px;
+  line-height: 1.2;
+  letter-spacing: -0.03em;
 }
 
 .intro {
   margin: 0;
   color: var(--az-text-secondary);
-  line-height: 1.8;
+  font-size: 13px;
+  line-height: 1.6;
 }
+
+/* 互动区域 */
+.interaction-section {
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid var(--az-border-subtle);
+}
+
+.interaction-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--az-text-primary);
+}
+
+.label-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--az-accent-strong);
+  animation: labelPulse 2s ease-in-out infinite;
+}
+
+@keyframes labelPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.5; transform: scale(0.7); }
+}
+
+/* 互动按钮浮动动效 - 由 InteractionBar 组件自身管理 */
 
 .author-card {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-top: 22px;
-  padding: 14px;
-  border-radius: 22px;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 16px;
   background: rgba(255, 255, 255, 0.48);
   border: 1px solid var(--az-border-subtle);
 }
@@ -423,19 +461,19 @@ const goHome = () => {
 .tag-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 18px;
+  gap: 6px;
+  margin-top: 12px;
 }
 
 .category-tag,
 .tag-item {
-  min-height: 28px;
+  min-height: 24px;
   display: inline-flex;
   align-items: center;
-  padding: 0 11px;
+  padding: 0 10px;
   border-radius: var(--az-radius-pill);
   color: var(--az-text-secondary);
-  font-size: 12px;
+  font-size: 11px;
   background: rgba(255, 255, 255, 0.48);
   border: 1px solid var(--az-border-subtle);
 }
@@ -476,36 +514,37 @@ const goHome = () => {
 .info-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin-top: 20px;
+  gap: 8px;
+  margin-top: 12px;
 }
 
 .info-item {
-  padding: 14px;
-  border-radius: 18px;
+  padding: 10px 12px;
+  border-radius: 14px;
   background: rgba(255, 255, 255, 0.44);
   border: 1px solid var(--az-border-subtle);
 }
 
 .info-item strong {
   display: block;
-  margin-top: 6px;
+  margin-top: 4px;
+  font-size: 13px;
   color: var(--az-text-primary);
 }
 
 .color-line {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-top: 14px;
-  padding: 12px 14px;
-  border-radius: 18px;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
   background: rgba(255, 255, 255, 0.44);
 }
 
 .color-line i {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.7);
 }
@@ -513,18 +552,12 @@ const goHome = () => {
 .owner-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin-top: 20px;
+  gap: 8px;
+  margin-top: 12px;
 }
 
 .owner-actions {
   grid-template-columns: 1fr;
-}
-
-.interaction-strip {
-  position: relative;
-  z-index: 1;
-  margin-top: 16px;
 }
 
 .detail-extension {
@@ -552,11 +585,6 @@ const goHome = () => {
 @media (max-width: 1120px) {
   .detail-shell {
     grid-template-columns: 1fr;
-  }
-
-  .info-panel {
-    position: relative;
-    top: auto;
   }
 
   .detail-extension {

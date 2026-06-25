@@ -103,7 +103,16 @@
               </a-button>
             </div>
 
-            <div v-if="folderList.length" class="folder-grid">
+            <div class="folder-grid">
+              <!-- + 新建收藏夹卡片 -->
+              <div class="folder-card az-glass folder-card-add" @click="openCreateModal">
+                <div class="folder-card-cover folder-add-cover">
+                  <PlusOutlined />
+                </div>
+                <div class="folder-card-info">
+                  <h4>新建收藏夹</h4>
+                </div>
+              </div>
               <div
                 v-for="f in folderList"
                 :key="f.id"
@@ -123,7 +132,7 @@
                 </div>
               </div>
             </div>
-            <a-empty v-else description="暂无收藏夹，收藏资源后将自动创建默认收藏夹" />
+            <a-empty v-if="!folderList.length" description="暂无收藏夹，点击 + 创建" />
           </section>
         </template>
 
@@ -268,6 +277,34 @@
       </div>
     </a-modal>
 
+    <!-- 新建收藏夹弹窗 -->
+    <a-modal
+      v-model:open="showCreateModal"
+      title="新建收藏夹"
+      @ok="handleCreateFolder"
+      ok-text="创建"
+      cancel-text="取消"
+      :ok-button-props="{ disabled: !createForm.name.trim() }"
+    >
+      <a-form layout="vertical">
+        <a-form-item label="名称" required>
+          <a-input v-model:value="createForm.name" placeholder="收藏夹名称" :maxlength="128" />
+        </a-form-item>
+        <a-form-item label="描述">
+          <a-textarea v-model:value="createForm.description" placeholder="收藏夹描述（可选）" :rows="3" :maxlength="512" />
+        </a-form-item>
+        <a-form-item label="封面图">
+          <a-input v-model:value="createForm.coverImage" placeholder="封面图 URL（可选）" />
+        </a-form-item>
+        <a-form-item label="可见性">
+          <a-radio-group v-model:value="createForm.isPrivate">
+            <a-radio :value="0">公开</a-radio>
+            <a-radio :value="1">私有</a-radio>
+          </a-radio-group>
+        </a-form-item>
+      </a-form>
+    </a-modal>
+
     <!-- 编辑收藏夹弹窗 -->
     <a-modal
       v-model:open="showEditModal"
@@ -277,11 +314,20 @@
       cancel-text="取消"
     >
       <a-form layout="vertical">
-        <a-form-item label="名称">
-          <a-input v-model:value="editForm.name" placeholder="收藏夹名称" />
+        <a-form-item label="名称" required>
+          <a-input v-model:value="editForm.name" placeholder="收藏夹名称" :maxlength="128" />
         </a-form-item>
         <a-form-item label="描述">
-          <a-textarea v-model:value="editForm.description" placeholder="收藏夹描述" :rows="3" />
+          <a-textarea v-model:value="editForm.description" placeholder="收藏夹描述" :rows="3" :maxlength="512" />
+        </a-form-item>
+        <a-form-item label="封面图">
+          <a-input v-model:value="editForm.coverImage" placeholder="封面图 URL" />
+        </a-form-item>
+        <a-form-item label="可见性">
+          <a-radio-group v-model:value="editForm.isPrivate">
+            <a-radio :value="0">公开</a-radio>
+            <a-radio :value="1">私有</a-radio>
+          </a-radio-group>
         </a-form-item>
       </a-form>
     </a-modal>
@@ -296,6 +342,7 @@ import {
   FileImageOutlined,
   FolderOutlined,
   LeftOutlined,
+  PlusOutlined,
 } from '@ant-design/icons-vue'
 import { getMyFavorites } from '@/api/resourceInteractionController'
 import {
@@ -344,11 +391,20 @@ const folderSearchParams = reactive<API.MyFavoriteQueryRequest>({
 
 // ===== 收藏夹管理 =====
 const showFolderModal = ref(false)
+const showCreateModal = ref(false)
 const showEditModal = ref(false)
 const newFolderName = ref('')
-const editForm = reactive<{ id?: number; name: string; description: string }>({
+const createForm = reactive<{ name: string; description: string; coverImage: string; isPrivate: number }>({
   name: '',
   description: '',
+  coverImage: '',
+  isPrivate: 1,
+})
+const editForm = reactive<{ id?: number; name: string; description: string; coverImage: string; isPrivate: number }>({
+  name: '',
+  description: '',
+  coverImage: '',
+  isPrivate: 1,
 })
 
 const fallbackImg = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgZmlsbD0iI2Y1ZjVmNSIvPjx0ZXh0IHg9IjUwJSIgeT0iNTAlIiBkb21pbmFudC1iYXNlbGluZT0ibWlkZGxlIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmaWxsPSIjY2NjIiBmb250LXNpemU9IjE0Ij5ubyBpbWFnZTwvdGV4dD48L3N2Zz4='
@@ -463,14 +519,27 @@ const goToResource = (item: API.MyFavoriteVO) => {
 }
 
 // ===== 收藏夹管理 =====
+const openCreateModal = () => {
+  createForm.name = ''
+  createForm.description = ''
+  createForm.coverImage = ''
+  createForm.isPrivate = 1
+  showCreateModal.value = true
+}
+
 const handleCreateFolder = async () => {
-  const name = newFolderName.value.trim()
+  const name = createForm.name.trim()
   if (!name) return
   try {
-    const res = await addFolder({ name })
+    const res = await addFolder({
+      name: createForm.name,
+      description: createForm.description || undefined,
+      coverImage: createForm.coverImage || undefined,
+      isPrivate: createForm.isPrivate,
+    })
     if (res.data.code === 0) {
       message.success('收藏夹创建成功')
-      newFolderName.value = ''
+      showCreateModal.value = false
       fetchFolders()
     } else {
       message.error('创建失败，' + res.data.message)
@@ -484,6 +553,8 @@ const handleEditFolder = (folder: API.FavoriteFolderVO) => {
   editForm.id = folder.id
   editForm.name = folder.name || ''
   editForm.description = folder.description || ''
+  editForm.coverImage = folder.coverImage || ''
+  editForm.isPrivate = folder.isPrivate ?? 1
   showEditModal.value = true
 }
 
@@ -493,7 +564,9 @@ const handleUpdateFolder = async () => {
     const res = await updateFolder({
       id: editForm.id,
       name: editForm.name,
-      description: editForm.description,
+      description: editForm.description || undefined,
+      coverImage: editForm.coverImage || undefined,
+      isPrivate: editForm.isPrivate,
     })
     if (res.data.code === 0) {
       message.success('收藏夹更新成功')
@@ -660,6 +733,35 @@ onMounted(() => {
   font-size: 36px;
   color: var(--az-accent-strong);
   opacity: 0.6;
+}
+
+/* + 新建收藏夹卡片 */
+.folder-card-add {
+  border: 2px dashed var(--az-border-subtle);
+  background: rgba(255, 255, 255, 0.25);
+  transition:
+    transform var(--az-duration-base) var(--az-ease-soft),
+    border-color var(--az-duration-base) ease,
+    background var(--az-duration-base) ease;
+}
+
+.folder-card-add:hover {
+  transform: translateY(-6px);
+  border-color: var(--az-accent-strong);
+  background: rgba(255, 255, 255, 0.5);
+}
+
+.folder-add-cover {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 32px;
+  color: var(--az-text-tertiary);
+  background: transparent;
+}
+
+.folder-card-add:hover .folder-add-cover {
+  color: var(--az-accent-strong);
 }
 
 .default-tag {

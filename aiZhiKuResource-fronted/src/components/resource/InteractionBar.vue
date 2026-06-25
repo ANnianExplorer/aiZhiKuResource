@@ -1,14 +1,21 @@
 <template>
-  <section class="interaction-bar az-glass">
+  <section class="interaction-bar">
+    <div class="like-wrapper">
+      <button
+        ref="likeBtnRef"
+        class="action-btn"
+        :class="{ active: status.liked }"
+        @click="handleLike"
+      >
+        <LikeOutlined />
+        <strong>{{ status.likeCount ?? 0 }}</strong>
+      </button>
+      <button v-if="isAuthor" class="liker-peek-btn" @click="openLikersModal" title="查看点赞用户">
+        <UserOutlined />
+      </button>
+    </div>
     <button
-      class="action-btn"
-      :class="{ active: status.liked }"
-      @click="handleLike"
-    >
-      <LikeOutlined />
-      <strong>{{ status.likeCount ?? 0 }}</strong>
-    </button>
-    <button
+      ref="favBtnRef"
       class="action-btn"
       :class="{ active: status.favorited }"
       @click="handleFavoriteClick"
@@ -85,11 +92,43 @@
         </div>
       </div>
     </a-modal>
+
+    <!-- 点赞用户列表弹窗 -->
+    <a-modal
+      v-model:open="showLikersModal"
+      title="点赞用户"
+      :footer="null"
+      width="400px"
+    >
+      <div class="likers-list">
+        <div v-if="likersLoading" class="likers-loading">
+          <a-spin />
+        </div>
+        <template v-else>
+          <div v-for="item in likersList" :key="item.id" class="liker-item">
+            <a-avatar :size="32" :src="item.userAvatar" />
+            <span class="liker-name">{{ item.userName || '匿名用户' }}</span>
+            <span class="liker-time">{{ item.createTime?.slice(0, 10) }}</span>
+          </div>
+          <a-empty v-if="!likersList.length" description="暂无点赞" :image-style="{ height: '32px' }" />
+        </template>
+        <div v-if="likersTotal > 10" class="likers-pagination">
+          <a-pagination
+            size="small"
+            :current="likersCurrent"
+            :total="likersTotal"
+            :page-size="10"
+            show-less-items
+            @change="loadLikers"
+          />
+        </div>
+      </div>
+    </a-modal>
   </section>
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import {
   CheckCircleFilled,
   CommentOutlined,
@@ -98,18 +137,59 @@ import {
   LikeOutlined,
   ShareAltOutlined,
   StarOutlined,
+  UserOutlined,
 } from '@ant-design/icons-vue'
 import { message } from 'ant-design-vue'
-import { getStatus, toggleLike, toggleFavorite } from '@/api/resourceInteractionController'
+import { getStatus, toggleLike, toggleFavorite, getLikers } from '@/api/resourceInteractionController'
 import { listFolders, addFolder } from '@/api/favoriteFolderController'
 import { useLoginUserStore } from '@/stores/useLoginUserStore'
 
 const props = defineProps<{
   targetType: string
   targetId: number
+  authorId?: number
 }>()
 
 const loginUserStore = useLoginUserStore()
+const isAuthor = computed(() => {
+  const uid = loginUserStore.loginUser.id
+  return uid && props.authorId && uid === props.authorId
+})
+const likeBtnRef = ref<HTMLButtonElement>()
+const favBtnRef = ref<HTMLButtonElement>()
+
+// 花开绽放动效
+const PETAL_COLORS = [
+  'rgba(255,120,150,0.85)', 'rgba(255,160,180,0.8)', 'rgba(255,200,120,0.8)',
+  'rgba(180,130,255,0.8)', 'rgba(120,200,255,0.75)', 'rgba(255,140,100,0.8)',
+  'rgba(255,100,140,0.85)', 'rgba(200,160,255,0.8)', 'rgba(255,180,160,0.8)',
+  'rgba(160,220,255,0.75)', 'rgba(255,130,170,0.8)', 'rgba(255,210,140,0.8)',
+]
+const triggerSparkle = (btn?: HTMLButtonElement) => {
+  if (!btn) return
+  btn.classList.remove('spark-active')
+  void btn.offsetWidth
+  btn.classList.add('spark-active')
+  setTimeout(() => btn.classList.remove('spark-active'), 800)
+
+  btn.style.position = 'relative'
+  btn.style.overflow = 'visible'
+  const cx = btn.offsetWidth / 2
+  const cy = btn.offsetHeight / 2
+  const petalCount = 12
+
+  for (let i = 0; i < petalCount; i++) {
+    const el = document.createElement('span')
+    el.className = 'spark-petal'
+    const angle = (360 / petalCount) * i
+    el.style.setProperty('--angle', `${angle}deg`)
+    el.style.left = `${cx}px`
+    el.style.top = `${cy}px`
+    el.style.background = PETAL_COLORS[i % PETAL_COLORS.length]
+    btn.appendChild(el)
+    setTimeout(() => el.remove(), 900)
+  }
+}
 
 const status = reactive<API.InteractionStatusVO>({
   liked: false,
@@ -125,6 +205,40 @@ const selectedFolderId = ref<number | undefined>(undefined)
 const newFolderName = ref('')
 const favoriteLoading = ref(false)
 const createLoading = ref(false)
+
+// 点赞用户列表
+const showLikersModal = ref(false)
+const likersList = ref<API.LikerVO[]>([])
+const likersTotal = ref(0)
+const likersLoading = ref(false)
+const likersCurrent = ref(1)
+
+const loadLikers = async (page = 1) => {
+  likersLoading.value = true
+  try {
+    const res = await getLikers({
+      targetType: props.targetType,
+      targetId: props.targetId,
+      current: page,
+      pageSize: 10,
+    })
+    if (res.data.code === 0 && res.data.data) {
+      likersList.value = res.data.data.records ?? []
+      likersTotal.value = res.data.data.total ?? 0
+      likersCurrent.value = page
+    }
+  } catch {
+    likersList.value = []
+  } finally {
+    likersLoading.value = false
+  }
+}
+
+const openLikersModal = () => {
+  if (!isAuthor.value) return
+  showLikersModal.value = true
+  loadLikers(1)
+}
 
 const fetchStatus = async () => {
   if (!loginUserStore.loginUser.id) return
@@ -148,6 +262,7 @@ const handleLike = async () => {
     if (res.data.code === 0) {
       status.liked = !status.liked
       status.likeCount = (status.likeCount ?? 0) + (status.liked ? 1 : -1)
+      triggerSparkle(likeBtnRef.value)
     } else {
       message.error(res.data.message || '操作失败')
     }
@@ -208,6 +323,7 @@ const doToggleFavorite = async (folderId?: number) => {
     if (res.data.code === 0) {
       status.favorited = !status.favorited
       status.favoriteCount = (status.favoriteCount ?? 0) + (status.favorited ? 1 : -1)
+      triggerSparkle(favBtnRef.value)
       if (status.favorited) {
         message.success('收藏成功')
       } else {
@@ -308,6 +424,40 @@ onMounted(() => {
   border-color: var(--az-accent);
 }
 
+/* 持续浮动动效 */
+.action-btn {
+  animation: floatBob 3s ease-in-out infinite;
+}
+
+.action-btn:nth-child(2) {
+  animation-delay: 0.4s;
+}
+
+.action-btn:nth-child(3) {
+  animation-delay: 0.8s;
+}
+
+.action-btn:nth-child(4) {
+  animation-delay: 1.2s;
+}
+
+@keyframes floatBob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-4px); }
+}
+
+/* 按钮缩放 */
+.action-btn.spark-active {
+  animation: floatBob 3s ease-in-out infinite, btnPop 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes btnPop {
+  0% { transform: scale(1); }
+  30% { transform: scale(1.12); }
+  60% { transform: scale(0.96); }
+  100% { transform: scale(1); }
+}
+
 .action-btn strong {
   font-size: 12px;
   font-weight: 500;
@@ -396,5 +546,110 @@ onMounted(() => {
 .folder-create-row {
   display: flex;
   gap: 10px;
+}
+
+.clickable-count {
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.clickable-count:hover {
+  color: var(--az-accent-strong);
+}
+
+.like-wrapper {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.liker-peek-btn {
+  height: 36px;
+  width: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--az-border-subtle);
+  border-radius: var(--az-radius-pill);
+  color: var(--az-text-tertiary);
+  background: rgba(255, 255, 255, 0.36);
+  cursor: pointer;
+  font-size: 12px;
+  transition: all 0.2s ease;
+}
+
+.liker-peek-btn:hover {
+  color: var(--az-accent-strong);
+  background: rgba(127, 155, 138, 0.12);
+  border-color: var(--az-accent);
+}
+
+.likers-list {
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.likers-loading {
+  display: flex;
+  justify-content: center;
+  padding: 24px 0;
+}
+
+.liker-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--az-border-subtle);
+}
+
+.liker-item:last-child {
+  border-bottom: none;
+}
+
+.liker-name {
+  flex: 1;
+  font-size: 13px;
+  color: var(--az-text-primary);
+}
+
+.liker-time {
+  font-size: 11px;
+  color: var(--az-text-tertiary);
+}
+
+.likers-pagination {
+  display: flex;
+  justify-content: center;
+  margin-top: 12px;
+}
+</style>
+
+<!-- 非 scoped：动态创建的花瓣元素需要全局选择器 -->
+<style>
+.spark-petal {
+  position: absolute;
+  width: 7px;
+  height: 14px;
+  border-radius: 50% 50% 50% 50% / 70% 70% 30% 30%;
+  pointer-events: none;
+  z-index: 10;
+  transform-origin: 50% 100%;
+  animation: petalBloom 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes petalBloom {
+  0% {
+    transform: translate(-50%, -100%) rotate(var(--angle)) scale(0) translateY(0);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -100%) rotate(var(--angle)) scale(1) translateY(-20px);
+    opacity: 0;
+  }
 }
 </style>

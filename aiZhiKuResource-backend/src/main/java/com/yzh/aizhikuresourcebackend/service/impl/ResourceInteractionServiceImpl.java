@@ -34,6 +34,8 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
@@ -377,7 +379,7 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
         queryWrapper.eq(ResourceInteraction::getTargetType, targetType)
                 .eq(ResourceInteraction::getTargetId, targetId)
                 .eq(ResourceInteraction::getInteractionType, InteractionTypeEnum.LIKE.getValue())
-                .select(ResourceInteraction::getId, ResourceInteraction::getUserId)
+                .select(ResourceInteraction::getId, ResourceInteraction::getUserId, ResourceInteraction::getCreateTime)
                 .orderByDesc(ResourceInteraction::getCreateTime);
 
         // 3. 执行查询
@@ -415,6 +417,10 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
                             vo.setId(Long.parseLong(map.get("id").toString()));
                             Long likerUserId = Long.parseLong(map.get("userId").toString());
                             vo.setUserId(likerUserId);
+                            Object createTimeObj = map.get("createTime");
+                            if (createTimeObj instanceof LocalDateTime ldt) {
+                                vo.setCreateTime(Date.from(ldt.atZone(ZoneId.systemDefault()).toInstant()));
+                            }
                             // 填充用户信息
                             if (userInfoMap.containsKey(likerUserId)) {
                                 BeanUtils.copyProperties(userInfoMap.get(likerUserId), vo);
@@ -439,15 +445,23 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
 
         // todo 综合热度 后续实现
 
-        // 主要展示 资源作者名称 和 单个资源的互动计数
+        // 填充资源基础信息
+        vo.setTargetType(targetType);
+        vo.setTargetId(targetId);
+        ResourceInfo resourceInfo = resourceRouter.getResourceInfo(targetType, targetId);
+        if (resourceInfo != null) {
+            vo.setTargetTitle(resourceInfo.getTitle());
+            vo.setTargetThumbnail(resourceInfo.getThumbnail());
+            vo.setUserId(resourceInfo.getAuthorId());
+            User user = userService.getById(resourceInfo.getAuthorId());
+            if (user != null) {
+                vo.setAuthorName(user.getUserName());
+            }
+        }
 
+        // 互动计数
         vo.setLikeCount(getCountFromRedisOrDb(targetType, targetId, InteractionTypeEnum.LIKE.getValue(), 0).get(0));
         vo.setFavoriteCount(getCountFromRedisOrDb(targetType, targetId, InteractionTypeEnum.FAVORITE.getValue(), 0).get(0));
-
-        ResourceInfo resourceInfo = resourceRouter.getResourceInfo(targetType, targetId);
-        User user = userService.getById(resourceInfo.getAuthorId());
-        ThrowUtils.throwIf(user == null, ErrorCode.NOT_FOUND_ERROR, "用户不存在");
-        vo.setAuthorName(user.getUserName());
 
         // 最近七天的 新增点赞
         vo.setRecentLikeCount(getCountFromRedisOrDb(targetType, targetId, InteractionTypeEnum.LIKE.getValue(), 7).get(1));
@@ -467,12 +481,39 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
     public Page<ResourceInteractionStatsVO> getResourceStatsPage(InteractionQueryRequest request) {
         // 1. 构建查询条件
         QueryWrapper<ResourceInteraction> queryWrapper = getQueryWrapper(request);
-        Page<ResourceInteraction> page = this.page(new Page<>(request.getCurrent(), request.getPageSize()), queryWrapper);
 
-        // 2. 得到资源互动列表
-        List<ResourceInteraction> interactionList = page.getRecords();
+        // 2. 资源列表里面，有重复的内容（看看改成根据资源id去重）
+        // SQL : SELECT targetType, targetId FROM resource_interaction GROUP BY targetType, targetId ORDER BY MAX(createTime) DESC
+        queryWrapper
+                .select("targetType", "targetId")  // 只查分组字段，避免 only_full_group_by 报错
+                .groupBy("targetType", "targetId") // 聚合资源，保证唯一
+                .orderByDesc("MAX(createTime)");    // 按照最新互动时间倒序排列
 
-        // 3. 列表里面不传 其他信息，其他信息根据 id 查询详细信息
+        // 原方案：直接分页查询（未去重，同一资源会出现多行）
+        // Page<ResourceInteraction> page = this.page(new Page<>(request.getCurrent(), request.getPageSize()), queryWrapper);
+        // 3. 手动分页 （因为 Group By 后的 this.page() 的count 会多算）
+        int current = request.getCurrent();
+        int pageSize = request.getPageSize();
+
+        // 3.1 原方案：selectCount + GROUP BY → 报错 TooManyResultsException（selectCount 返回多行）
+        // Long totalCount = this.baseMapper.selectCount(
+        //         getQueryWrapper(request).groupBy("targetType", "targetId")
+        // );
+
+        // 完整的 分页 sql 语句： SELECT * FROM resource_interaction GROUP BY targetType, targetId LIMIT 10 OFFSET 0
+        // queryWrapper.last("LIMIT " + pageSize + " OFFSET " + (current - 1) * pageSize);
+        // List<ResourceInteraction> interactionList = this.baseMapper.selectList(queryWrapper);
+
+        // 3.2 新方案：查全部分组结果，Java 层分页
+        List<ResourceInteraction> allGrouped = this.list(queryWrapper);
+        long totalCount = allGrouped.size();
+
+        // 4. 从分组结果中取当前页
+        int fromIndex = (current - 1) * pageSize;
+        int toIndex = Math.min(fromIndex + pageSize, allGrouped.size());
+        List<ResourceInteraction> interactionList = (fromIndex < allGrouped.size()) ? allGrouped.subList(fromIndex, toIndex) : List.of();
+
+        // 5. 列表里面不传 其他信息，其他信息根据 id 查询详细信息
         // 按 targetType 分组批量查询
         Map<String, Set<Long>> groupAdminMap = interactionList.stream()
                         .collect(Collectors.groupingBy(
@@ -483,12 +524,15 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
         groupAdminMap.forEach((type, ids) ->
                 infoMap.put(type, resourceRouter.getResourceInfoBatch(type, ids))
         );
-        // 然后填充 VO
+
+        // 6. 然后填充 VO
         List<ResourceInteractionStatsVO> interactionStatsVOS
                 = interactionList.stream()
                 .map(ri -> {
                     ResourceInteractionStatsVO vo = new ResourceInteractionStatsVO();
-                    BeanUtils.copyProperties(ri, vo);
+                    // 原方案：BeanUtils.copyProperties(ri, vo); — GROUP BY 后其他字段值不确定，只使用 targetType 和 targetId
+                    vo.setTargetType(ri.getTargetType());
+                    vo.setTargetId(ri.getTargetId());
                     ResourceInfo resourceInfo =
                             infoMap.getOrDefault(
                                             ri.getTargetType(),
@@ -497,21 +541,20 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
                                     .get(ri.getTargetId());
                     if (resourceInfo != null) {
                         vo.setTargetTitle(resourceInfo.getTitle());
-
                         vo.setTargetThumbnail(resourceInfo.getThumbnail());
+                        vo.setUserId(resourceInfo.getAuthorId());
                     }
-                    // 主要展示 资源作者名称 和 单个资源的互动计数
-
-                    vo.setLikeCount(getCountFromRedisOrDb(request.getTargetType(), request.getTargetId(), InteractionTypeEnum.LIKE.getValue(), 0).get(0));
-                    vo.setFavoriteCount(getCountFromRedisOrDb(request.getTargetType(), request.getTargetId(), InteractionTypeEnum.FAVORITE.getValue(), 0).get(0));
+                    // 使用每行自身的 targetType/targetId 查询互动计数（而非请求级参数）
+                    vo.setLikeCount(getCountFromRedisOrDb(ri.getTargetType(), ri.getTargetId(), InteractionTypeEnum.LIKE.getValue(), 0).get(0));
+                    vo.setFavoriteCount(getCountFromRedisOrDb(ri.getTargetType(), ri.getTargetId(), InteractionTypeEnum.FAVORITE.getValue(), 0).get(0));
                     // 最近七天的 新增点赞
-                    vo.setRecentLikeCount(getCountFromRedisOrDb(request.getTargetType(), request.getTargetId(), InteractionTypeEnum.LIKE.getValue(), 7).get(1));
-                    vo.setRecentFavoriteCount(getCountFromRedisOrDb(request.getTargetType(), request.getTargetId(), InteractionTypeEnum.FAVORITE.getValue(), 7).get(1));
+                    vo.setRecentLikeCount(getCountFromRedisOrDb(ri.getTargetType(), ri.getTargetId(), InteractionTypeEnum.LIKE.getValue(), 7).get(1));
+                    vo.setRecentFavoriteCount(getCountFromRedisOrDb(ri.getTargetType(), ri.getTargetId(), InteractionTypeEnum.FAVORITE.getValue(), 7).get(1));
                     return vo;
                 }).toList();
 
-        // 4. 返回响应
-        Page<ResourceInteractionStatsVO> voPage = new Page<>(request.getCurrent(), request.getPageSize(), page.getTotal());
+        // 7. 返回响应
+        Page<ResourceInteractionStatsVO> voPage = new Page<>(request.getCurrent(), request.getPageSize(), totalCount);
         voPage.setRecords(interactionStatsVOS);
         return voPage;
     }
@@ -748,34 +791,47 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
      */
     private List<Integer> getCountFromRedisOrDb(String targetType, Long targetId, String type, int days) {
         String key = "aiZhiKu:resource:" + type + ":count:" + targetType + ":" + targetId;
-        String keySeven = "aiZhiKu:resource:" + type + ":count:" + targetType + ":" + targetId + ":Seven";
         String val1 = stringRedisTemplate.opsForValue().get(key);
-        String val2 = stringRedisTemplate.opsForValue().get(keySeven);
-        if (val1 != null && val2 != null) {
-            return Arrays.asList(Integer.parseInt(val1), Integer.parseInt(val2)); // Redis 有值，直接返回
-        }
-        int nextSeven = 0;
+
+        int dbCount;
+        int recentCount = 0;
+
+        // 查总数
         LambdaQueryWrapper<ResourceInteraction> eq = new LambdaQueryWrapper<ResourceInteraction>()
                 .eq(ResourceInteraction::getTargetType, targetType)
                 .eq(ResourceInteraction::getTargetId, targetId)
                 .eq(ResourceInteraction::getInteractionType, type);
-        int dbCount = Math.toIntExact(this.count(eq)); // 获取数据库中的计数
-        // Redis 无值，回源 DB
-        if (days > 0) {
-            // 最近7天新增的计数
-            Calendar calendar = Calendar.getInstance();
-            calendar.add(Calendar.DAY_OF_YEAR, -days);
-            Date sevenDaysAgo = calendar.getTime();
-            eq.ge(ResourceInteraction::getCreateTime, sevenDaysAgo);
-            nextSeven = Math.toIntExact(this.count(eq));
-            log.info("资源互动计数回源 DB: targetType={}, targetId={}, type={}, dbCount={}, recent7DaysCount={}", targetType, targetId, type, dbCount, nextSeven);
-        }
-        // 写回 Redis
-        // todo 考虑过期时间
-        stringRedisTemplate.opsForValue().set(key, String.valueOf(dbCount),2, TimeUnit.HOURS);
-        stringRedisTemplate.opsForValue().set(keySeven, String.valueOf(nextSeven),2, TimeUnit.HOURS);
 
-        return Arrays.asList(dbCount, nextSeven);
+        if (val1 != null) {
+            dbCount = Integer.parseInt(val1);
+        } else {
+            dbCount = Math.toIntExact(this.count(eq));
+            stringRedisTemplate.opsForValue().set(key, String.valueOf(dbCount), 2, TimeUnit.HOURS);
+        }
+
+        // 查最近N天
+        if (days > 0) {
+            String keyRecent = "aiZhiKu:resource:" + type + ":count:" + targetType + ":" + targetId + ":recent" + days;
+            String val2 = stringRedisTemplate.opsForValue().get(keyRecent);
+            if (val2 != null) {
+                recentCount = Integer.parseInt(val2);
+            } else {
+                Calendar calendar = Calendar.getInstance();
+                calendar.add(Calendar.DAY_OF_YEAR, -days);
+                Date since = calendar.getTime();
+                LambdaQueryWrapper<ResourceInteraction> recentEq = new LambdaQueryWrapper<ResourceInteraction>()
+                        .eq(ResourceInteraction::getTargetType, targetType)
+                        .eq(ResourceInteraction::getTargetId, targetId)
+                        .eq(ResourceInteraction::getInteractionType, type)
+                        .ge(ResourceInteraction::getCreateTime, since);
+                recentCount = Math.toIntExact(this.count(recentEq));
+                stringRedisTemplate.opsForValue().set(keyRecent, String.valueOf(recentCount), 2, TimeUnit.HOURS);
+                log.info("资源互动计数回源 DB: targetType={}, targetId={}, type={}, dbCount={}, recent{}DaysCount={}",
+                        targetType, targetId, type, dbCount, days, recentCount);
+            }
+        }
+
+        return Arrays.asList(dbCount, recentCount);
     }
 }
 

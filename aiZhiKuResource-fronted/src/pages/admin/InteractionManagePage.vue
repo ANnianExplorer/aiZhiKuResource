@@ -52,6 +52,32 @@
 
       <!-- 资源统计 Tab -->
       <a-tab-pane key="stats" tab="资源统计">
+        <!-- 单资源统计查询 -->
+        <div class="single-stats-section">
+          <a-form layout="inline" :model="singleStatsParams" @finish="fetchSingleStats">
+            <a-form-item label="资源类型">
+              <a-select
+                v-model:value="singleStatsParams.targetType"
+                placeholder="选择类型"
+                style="min-width: 120px"
+              >
+                <a-select-option value="picture">图片</a-select-option>
+                <a-select-option value="document">文档</a-select-option>
+                <a-select-option value="video">视频</a-select-option>
+              </a-select>
+            </a-form-item>
+            <a-form-item label="资源ID">
+              <a-input v-model:value="singleStatsParams.targetId" placeholder="输入资源ID" allow-clear style="width: 160px" />
+            </a-form-item>
+            <a-form-item>
+              <a-button type="primary" html-type="submit" :loading="singleStatsLoading">查询统计</a-button>
+            </a-form-item>
+          </a-form>
+        </div>
+
+        <a-divider style="margin: 16px 0" />
+
+        <!-- 资源统计列表 -->
         <a-form layout="inline" :model="statsParams" @finish="fetchStats">
           <a-form-item label="资源类型">
             <a-select
@@ -66,7 +92,7 @@
             </a-select>
           </a-form-item>
           <a-form-item>
-            <a-button type="primary" html-type="submit">查询</a-button>
+            <a-button type="primary" html-type="submit">查询列表</a-button>
           </a-form-item>
         </a-form>
       </a-tab-pane>
@@ -150,9 +176,6 @@
           <template v-if="column.dataIndex === 'targetType'">
             <a-tag>{{ targetTypeMap[record.targetType] || record.targetType }}</a-tag>
           </template>
-          <template v-if="column.dataIndex === 'userAvatar'">
-            <a-avatar :src="record.userAvatar" :size="32" />
-          </template>
           <template v-if="column.dataIndex === 'createTime'">
             {{ formatTime(record.createTime) }}
           </template>
@@ -221,15 +244,100 @@
         :scroll="{ x: 'max-content' }"
       />
     </div>
+
+    <!-- 单资源统计弹窗 -->
+    <a-modal
+      v-model:open="showStatsModal"
+      title="资源互动统计详情"
+      :footer="null"
+      width="640px"
+      @cancel="singleStats = null"
+    >
+      <template v-if="singleStats">
+        <!-- 基本信息 -->
+        <div class="stats-modal-section">
+          <div class="stats-modal-section-title">基本信息</div>
+          <div class="stats-modal-grid">
+            <div class="stats-modal-item">
+              <span class="stats-modal-label">资源ID</span>
+              <span class="stats-modal-value">{{ singleStats.targetId }}</span>
+            </div>
+            <div class="stats-modal-item">
+              <span class="stats-modal-label">资源类型</span>
+              <span class="stats-modal-value">
+                <a-tag>{{ targetTypeMap[singleStats.targetType] || singleStats.targetType }}</a-tag>
+              </span>
+            </div>
+            <div class="stats-modal-item">
+              <span class="stats-modal-label">资源标题</span>
+              <span class="stats-modal-value">{{ singleStats.targetTitle || '-' }}</span>
+            </div>
+            <div class="stats-modal-item">
+              <span class="stats-modal-label">作者ID</span>
+              <span class="stats-modal-value">{{ singleStats.userId || '-' }}</span>
+            </div>
+          </div>
+          <div v-if="singleStats.targetThumbnail" class="stats-modal-thumbnail">
+            <a-image :src="singleStats.targetThumbnail" :width="120" />
+          </div>
+        </div>
+
+        <!-- 互动计数 -->
+        <div class="stats-modal-section">
+          <div class="stats-modal-section-title">互动计数</div>
+          <div class="stats-modal-counters">
+            <div class="stats-counter-card">
+              <LikeOutlined class="counter-icon" />
+              <span class="counter-value">{{ singleStats.likeCount ?? 0 }}</span>
+              <span class="counter-label">点赞</span>
+            </div>
+            <div class="stats-counter-card">
+              <StarOutlined class="counter-icon" />
+              <span class="counter-value">{{ singleStats.favoriteCount ?? 0 }}</span>
+              <span class="counter-label">收藏</span>
+            </div>
+            <div class="stats-counter-card">
+              <MessageOutlined class="counter-icon" />
+              <span class="counter-value">{{ singleStats.commentCount ?? 0 }}</span>
+              <span class="counter-label">评论</span>
+            </div>
+            <div class="stats-counter-card hot">
+              <FireOutlined class="counter-icon" />
+              <span class="counter-value">{{ singleStats.hotScore ?? 0 }}</span>
+              <span class="counter-label">热度分</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 近期趋势 -->
+        <div class="stats-modal-section">
+          <div class="stats-modal-section-title">近 7 天趋势</div>
+          <div class="stats-modal-counters">
+            <div class="stats-counter-card trend">
+              <RiseOutlined class="counter-icon" />
+              <span class="counter-value">{{ singleStats.recentLikeCount ?? 0 }}</span>
+              <span class="counter-label">新增点赞</span>
+            </div>
+            <div class="stats-counter-card trend">
+              <RiseOutlined class="counter-icon" />
+              <span class="counter-value">{{ singleStats.recentFavoriteCount ?? 0 }}</span>
+              <span class="counter-label">新增收藏</span>
+            </div>
+          </div>
+        </div>
+      </template>
+    </a-modal>
   </div>
 </template>
 
 <script lang="ts" setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { message } from 'ant-design-vue'
+import { LikeOutlined, StarOutlined, MessageOutlined, FireOutlined, RiseOutlined } from '@ant-design/icons-vue'
 import dayjs from 'dayjs'
 import {
   getInteractionList,
+  getResourceStats,
   getResourceStatsPage,
   getTopResources,
   getInteractionTrend,
@@ -264,9 +372,7 @@ const recordParams = reactive<API.InteractionQueryRequest>({
 
 const recordColumns = [
   { title: 'ID', dataIndex: 'id', width: 80 },
-  { title: '头像', dataIndex: 'userAvatar', width: 60 },
   { title: '用户ID', dataIndex: 'userId', width: 90 },
-  { title: '用户名', dataIndex: 'userName', width: 120 },
   { title: '资源类型', dataIndex: 'targetType', width: 90 },
   { title: '资源ID', dataIndex: 'targetId', width: 90 },
   { title: '互动类型', dataIndex: 'interactionType', width: 90 },
@@ -301,6 +407,42 @@ const handleRecordTableChange = (page: any) => {
 }
 
 // ==================== 资源统计 ====================
+// 单资源查询
+const showStatsModal = ref(false)
+const singleStatsParams = reactive({
+  targetType: 'picture' as string | undefined,
+  targetId: '' as string,
+})
+const singleStats = ref<API.ResourceInteractionStatsVO | null>(null)
+const singleStatsLoading = ref(false)
+
+const fetchSingleStats = async () => {
+  if (!singleStatsParams.targetType || !singleStatsParams.targetId.trim()) {
+    message.warning('请选择资源类型并输入资源ID')
+    return
+  }
+  singleStatsLoading.value = true
+  try {
+    const res = await getResourceStats({
+      targetType: singleStatsParams.targetType,
+      targetId: singleStatsParams.targetId.trim(),
+    } as any)
+    if (res.data.code === 0 && res.data.data) {
+      singleStats.value = res.data.data
+      showStatsModal.value = true
+    } else {
+      singleStats.value = null
+      message.error('查询失败，' + res.data.message)
+    }
+  } catch (e: any) {
+    singleStats.value = null
+    message.error('查询失败：' + e.message)
+  } finally {
+    singleStatsLoading.value = false
+  }
+}
+
+// 列表查询
 const statsList = ref<API.ResourceInteractionStatsVO[]>([])
 const statsTotal = ref(0)
 const statsParams = reactive({
@@ -314,7 +456,7 @@ const statsColumns = [
   { title: '资源类型', dataIndex: 'targetType', width: 90 },
   { title: '资源ID', dataIndex: 'targetId', width: 90 },
   { title: '资源标题', dataIndex: 'targetTitle', width: 200, ellipsis: true },
-  { title: '作者', dataIndex: 'authorName', width: 120 },
+  { title: '作者ID', dataIndex: 'userId', width: 100 },
   { title: '点赞数', dataIndex: 'likeCount', width: 90, sorter: true },
   { title: '收藏数', dataIndex: 'favoriteCount', width: 90, sorter: true },
   { title: '评论数', dataIndex: 'commentCount', width: 90, sorter: true },
@@ -366,7 +508,7 @@ const topColumns = [
   { title: '资源类型', dataIndex: 'targetType', width: 90 },
   { title: '资源ID', dataIndex: 'targetId', width: 90 },
   { title: '资源标题', dataIndex: 'targetTitle', width: 200, ellipsis: true },
-  { title: '作者', dataIndex: 'authorName', width: 120 },
+  { title: '作者ID', dataIndex: 'userId', width: 100 },
   { title: '点赞', dataIndex: 'likeCount', width: 80 },
   { title: '收藏', dataIndex: 'favoriteCount', width: 80 },
   { title: '评论', dataIndex: 'commentCount', width: 80 },
@@ -484,5 +626,128 @@ onMounted(() => {
   color: #fff;
   background: var(--az-accent-strong);
   box-shadow: 0 4px 12px rgba(95, 127, 109, 0.3);
+}
+
+.single-stats-section {
+  margin-bottom: 4px;
+}
+
+/* ===== 资源统计弹窗 ===== */
+.stats-modal-section {
+  margin-bottom: 20px;
+}
+
+.stats-modal-section:last-child {
+  margin-bottom: 0;
+}
+
+.stats-modal-section-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--az-text-primary);
+  margin-bottom: 12px;
+  padding-left: 10px;
+  border-left: 3px solid var(--az-accent-strong);
+}
+
+.stats-modal-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.stats-modal-item {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.02);
+}
+
+.stats-modal-label {
+  display: block;
+  font-size: 11px;
+  color: var(--az-text-tertiary);
+  margin-bottom: 4px;
+}
+
+.stats-modal-value {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--az-text-primary);
+  word-break: break-all;
+}
+
+.stats-modal-thumbnail {
+  margin-top: 12px;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.stats-modal-counters {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.stats-counter-card {
+  flex: 1;
+  min-width: 100px;
+  padding: 16px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.6);
+  border: 1px solid var(--az-border-subtle);
+  text-align: center;
+  transition: transform 0.2s ease;
+}
+
+.stats-counter-card:hover {
+  transform: translateY(-2px);
+}
+
+.counter-icon {
+  display: block;
+  font-size: 20px;
+  margin-bottom: 8px;
+  color: var(--az-text-tertiary);
+}
+
+.counter-value {
+  display: block;
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--az-text-primary);
+  letter-spacing: -0.02em;
+}
+
+.counter-label {
+  display: block;
+  font-size: 11px;
+  color: var(--az-text-tertiary);
+  margin-top: 4px;
+}
+
+.stats-counter-card.hot {
+  border-color: rgba(255, 100, 50, 0.2);
+  background: rgba(255, 100, 50, 0.05);
+}
+
+.stats-counter-card.hot .counter-value {
+  color: #e85d3a;
+}
+
+.stats-counter-card.hot .counter-icon {
+  color: #e85d3a;
+}
+
+.stats-counter-card.trend {
+  border-color: rgba(95, 127, 109, 0.2);
+  background: rgba(95, 127, 109, 0.05);
+}
+
+.stats-counter-card.trend .counter-value {
+  color: var(--az-accent-strong);
+}
+
+.stats-counter-card.trend .counter-icon {
+  color: var(--az-accent-strong);
 }
 </style>

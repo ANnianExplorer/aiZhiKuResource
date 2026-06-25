@@ -53,6 +53,7 @@ import {
   CloudUploadOutlined,
   CommentOutlined,
   FileImageOutlined,
+  HeartOutlined,
   TagsOutlined,
   RobotOutlined,
   TeamOutlined,
@@ -104,6 +105,13 @@ const modules = [
     group: 'Analyze',
     path: '/admin/spaceAnalyze',
     icon: BarChartOutlined,
+  },
+  {
+    title: '互动管理',
+    desc: '管理点赞、收藏等互动数据和统计分析。',
+    group: 'Analyze',
+    path: '/admin/interactionManage',
+    icon: HeartOutlined,
   },
   {
     title: '成员管理',
