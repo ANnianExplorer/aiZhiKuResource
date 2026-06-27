@@ -61,6 +61,12 @@ declare namespace API {
     message?: string
   }
 
+  type BaseResponseCommentVO = {
+    code?: number
+    data?: CommentVO
+    message?: string
+  }
+
   type BaseResponseCreateOutPaintingTaskResponse = {
     code?: number
     data?: CreateOutPaintingTaskResponse
@@ -220,6 +226,12 @@ declare namespace API {
   type BaseResponsePageCategoryVO = {
     code?: number
     data?: PageCategoryVO
+    message?: string
+  }
+
+  type BaseResponsePageCommentVO = {
+    code?: number
+    data?: PageCommentVO
     message?: string
   }
 
@@ -444,6 +456,74 @@ declare namespace API {
 
   type checkLoginStatusParams = {
     sceneId: string
+  }
+
+  type CommentAddRequest = {
+    targetType: string
+    targetId: number
+    content: string
+    contentFormat?: string
+    images?: string[]
+    parentId?: number
+    replyToUserId?: number
+    replyToCommentId?: number
+  }
+
+  type CommentDeleteRequest = {
+    id?: number
+  }
+
+  type CommentLikeRequest = {
+    commentId: number
+  }
+
+  type CommentQueryRequest = {
+    current?: number
+    pageSize?: number
+    sortField?: string
+    sortOrder?: string
+    id?: number
+    parentId?: number
+    content?: string
+    targetType: string
+    targetId: number
+    commentUserId?: number
+    status?: number
+    createTime?: string
+  }
+
+  type CommentUpdateRequest = {
+    id?: number
+    content: string
+  }
+
+  type CommentVO = {
+    id?: number
+    targetType?: string
+    targetId?: number
+    userId?: number
+    userName?: string
+    userAvatar?: string
+    content?: string
+    contentFormat?: string
+    images?: string[]
+    parentId?: number
+    rootId?: number
+    replyToUserId?: number
+    replyToUserName?: string
+    replyToCommentId?: number
+    depth?: number
+    likeCount?: number
+    replyCount?: number
+    isTop?: number
+    isFeatured?: number
+    liked?: boolean
+    isEdited?: number
+    editCount?: number
+    editTime?: string
+    targetTitle?: string
+    targetThumbnail?: string
+    createTime?: string
   }
 
   type CreateOutPaintingTaskResponse = {
@@ -700,6 +780,20 @@ declare namespace API {
     orders?: OrderItem[]
     optimizeCountSql?: PageCategoryVO
     searchCount?: PageCategoryVO
+    optimizeJoinOfCountSql?: boolean
+    maxLimit?: number
+    countId?: string
+    pages?: number
+  }
+
+  type PageCommentVO = {
+    records?: CommentVO[]
+    total?: number
+    size?: number
+    current?: number
+    orders?: OrderItem[]
+    optimizeCountSql?: PageCommentVO
+    searchCount?: PageCommentVO
     optimizeJoinOfCountSql?: boolean
     maxLimit?: number
     countId?: string

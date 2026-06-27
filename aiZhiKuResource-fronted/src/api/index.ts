@@ -12,6 +12,8 @@ import * as spaceController from './spaceController'
 import * as spaceAnalyzeController from './spaceAnalyzeController'
 import * as pictureController from './pictureController'
 import * as resourceInteractionController from './resourceInteractionController'
+import * as commentLikeController from './commentLikeController'
+import * as commentController from './commentController'
 import * as categoryController from './categoryController'
 import * as adminUserController from './adminUserController'
 import * as adminResourceInteractionController from './adminResourceInteractionController'
@@ -26,6 +28,8 @@ export default {
   spaceAnalyzeController,
   pictureController,
   resourceInteractionController,
+  commentLikeController,
+  commentController,
   categoryController,
   adminUserController,
   adminResourceInteractionController,

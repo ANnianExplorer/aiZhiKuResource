@@ -118,7 +118,7 @@
 
     <section class="detail-extension">
       <div class="extension-left">
-        <CommentPanel />
+        <CommentPanel v-if="picture.id" target-type="picture" :target-id="picture.id" />
         <RelatedResourceSection />
       </div>
       <div class="extension-right">

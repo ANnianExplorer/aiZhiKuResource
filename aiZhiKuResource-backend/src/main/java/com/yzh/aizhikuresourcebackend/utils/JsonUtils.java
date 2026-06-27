@@ -3,6 +3,8 @@ package com.yzh.aizhikuresourcebackend.utils;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -24,5 +26,13 @@ public class JsonUtils {
     public static Map<String, Object> parseMap(String json) {
         try { return MAPPER.readValue(json, new TypeReference<>() {}); }
         catch (JsonProcessingException e) { throw new RuntimeException(e); }
+    }
+
+    public static <T> List<T> parseArray(String json, Class<T> elementClass) {
+        try {
+            return MAPPER.readValue(json, MAPPER.getTypeFactory().constructCollectionType(List.class, elementClass));
+        } catch (JsonProcessingException e) {
+            throw new RuntimeException(e);
+        }
     }
 }

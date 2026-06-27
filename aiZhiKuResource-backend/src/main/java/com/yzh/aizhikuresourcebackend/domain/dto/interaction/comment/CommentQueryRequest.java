@@ -7,6 +7,7 @@ import lombok.Data;
 import lombok.EqualsAndHashCode;
 
 import java.io.Serializable;
+import java.util.Date;
 
 /**
  * 评论列表查询请求
@@ -26,9 +27,8 @@ public class CommentQueryRequest extends PageRequest implements Serializable {
     private Long parentId;
 
     /**
-     * 评论内容
+     * 评论内容（模糊搜索，可选）
      */
-    @NotBlank(message = "评论内容不能为空")
     private String content;
 
     /**
@@ -42,5 +42,20 @@ public class CommentQueryRequest extends PageRequest implements Serializable {
      */
     @NotNull(message = "资源ID不能为空")
     private Long targetId;
+
+    /**
+     * 评论用户ID
+     */
+    private Long commentUserId;
+
+    /**
+     * 状态
+     */
+    private Integer status;
+
+    /**
+     * 创建时间
+     */
+    private Date createTime;
 
 }

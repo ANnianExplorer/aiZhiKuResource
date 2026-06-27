@@ -1,5 +1,6 @@
 package com.yzh.aizhikuresourcebackend.service;
 
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.CommentAddRequest;
@@ -88,4 +89,6 @@ public interface CommentService extends IService<Comment> {
      * 定时计算 hotScore
      */
     void updateHotScore();
+
+    QueryWrapper<Comment> getQueryWrapper(CommentQueryRequest request);
 }
