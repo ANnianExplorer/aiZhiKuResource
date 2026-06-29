@@ -72,6 +72,7 @@ public class CommentAdminVO implements Serializable {
 
     /** ── 资源上下文 ── */
     private String targetTitle;
+    private String targetThumbnail;
 
     /** ── 时间 ── */
     private Date createTime;

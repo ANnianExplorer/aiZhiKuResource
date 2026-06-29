@@ -3,10 +3,10 @@
   <div id="adminLayout">
     <aside class="admin-sider az-glass">
       <RouterLink to="/admin/dashboard" class="admin-brand">
-        <span class="brand-mark">AZ</span>
+        <span class="brand-mark">A Z</span>
         <span>
           <strong>aiZhiKu Admin</strong>
-          <small>Resource Console</small>
+          <small>Console</small>
         </span>
       </RouterLink>
 
@@ -25,6 +25,19 @@
           </button>
         </div>
       </nav>
+
+      <div class="admin-sider-bottom">
+        <button
+          v-for="item in bottomItems"
+          :key="item.path"
+          class="menu-item"
+          :class="{ disabled: item.disabled }"
+          @click="handleMenuClick(item)"
+        >
+          <component :is="item.icon" />
+          <span>{{ item.label }}</span>
+        </button>
+      </div>
     </aside>
 
     <section class="admin-main">
@@ -67,6 +80,7 @@ import {
   CloudUploadOutlined,
   CommentOutlined,
   DashboardOutlined,
+  MessageOutlined,
   FileImageOutlined,
   RobotOutlined,
   SettingOutlined,
@@ -115,17 +129,14 @@ const menuGroups = [
     label: '互动管理',
     children: [
       { path: '/admin/interactionManage', label: '互动数据', icon: CommentOutlined },
+      { path: '/admin/commentManage', label: '评论管理', icon: MessageOutlined },
     ],
   },
-  {
-    key: 'future',
-    label: '后续能力',
-    children: [
-      { path: '/admin/commentManage', label: '评论管理', icon: CommentOutlined, disabled: true },
-      { path: '/admin/aiAudit', label: 'AI 审核', icon: RobotOutlined, disabled: true },
-      { path: '/admin/systemMonitor', label: '系统监控', icon: SettingOutlined, disabled: true },
-    ],
-  },
+]
+
+const bottomItems = [
+  { path: '/admin/aiAudit', label: 'AI 审核', icon: RobotOutlined, disabled: true },
+  { path: '/admin/systemMonitor', label: '系统监控', icon: SettingOutlined, disabled: true },
 ]
 
 const currentTitle = computed(() => (route.meta?.title as string) || '后台管理')
@@ -172,7 +183,7 @@ watch(
 #adminLayout {
   min-height: 100vh;
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
+  grid-template-columns: 210px minmax(0, 1fr);
   gap: 18px;
   padding: 18px;
   color: var(--az-text-primary);
@@ -232,6 +243,17 @@ watch(
   flex: 1;
   overflow-y: auto;
   padding-top: 16px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.admin-menu::-webkit-scrollbar {
+  display: none;
+}
+
+.admin-sider-bottom {
+  padding-top: 12px;
+  border-top: 1px solid var(--az-border-subtle);
 }
 
 .menu-group {

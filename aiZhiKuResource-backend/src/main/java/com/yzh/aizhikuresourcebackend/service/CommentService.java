@@ -3,12 +3,10 @@ package com.yzh.aizhikuresourcebackend.service;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.IService;
-import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.CommentAddRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.CommentDeleteRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.CommentQueryRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.CommentUpdateRequest;
+import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.*;
 import com.yzh.aizhikuresourcebackend.domain.entity.Comment;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.comment.CommentVO;
+import com.yzh.aizhikuresourcebackend.domain.vo.interaction.comment.MyCommentVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.comment.admin.CommentAdminVO;
 import jakarta.servlet.http.HttpServletRequest;
 
@@ -56,7 +54,8 @@ public interface CommentService extends IService<Comment> {
      * @param userId 用户ID（可选），用于标识当前用户，以便返回是否点赞等个性化信息
      * @return 回复列表，包含评论内容、评论者信息、点赞数、是否点赞等信息
      */
-    Page<CommentVO> getReplies(CommentQueryRequest request, Long userId);
+    // getTopReplies 已经 实现了
+    // Page<CommentVO> getReplies(CommentQueryRequest request, Long userId);
 
     /**
      * 我的评论列表 — 用户端
@@ -64,7 +63,7 @@ public interface CommentService extends IService<Comment> {
      * @param request 评论查询请求对象，包含分页信息等
      * @return 评论列表，包含评论内容、评论者信息、点赞数、是否点赞等信息
      */
-    Page<CommentVO> getMyComments(Long userId, CommentQueryRequest request);
+    Page<MyCommentVO> getMyComments(Long userId, MyCommentQueryRequest request);
 
     // ── 管理端 ──
     /**
@@ -76,8 +75,10 @@ public interface CommentService extends IService<Comment> {
 
     /**
      * 审核评论
+     * @param userId 用户ID
+     * @param request 评论审核请求对象，包含评论ID、审核状态等信息
      */
-    void reviewComment(Long commentId, Integer status, String reviewMessage, Long reviewerId);
+    void reviewComment(Long userId, CommentReviewRequest request);
 
     // ── 定时任务 ──
     /**

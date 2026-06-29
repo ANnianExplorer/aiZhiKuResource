@@ -25,11 +25,13 @@ import AdminDashboardPage from '@/pages/admin/AdminDashboardPage.vue'
 import CategoryManagePage from '@/pages/admin/CategoryManagePage.vue'
 import MyLikesPage from '@/pages/interaction/MyLikesPage.vue'
 import MyFavoritesPage from '@/pages/interaction/MyFavoritesPage.vue'
+import MyCommentsPage from '@/pages/interaction/MyCommentsPage.vue'
 import InteractionManagePage from '@/pages/admin/InteractionManagePage.vue'
+import CommentManagePage from '@/pages/admin/CommentManagePage.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
-/*  routes: [
+  /*  routes: [
     {
       path: '/',
       name: 'home',
@@ -131,6 +133,15 @@ const router = createRouter({
       meta: {
         access: ACCESS_ENUM.ADMIN,
         title: '互动管理',
+      },
+    },
+    {
+      path: '/admin/commentManage',
+      name: '评论管理',
+      component: CommentManagePage,
+      meta: {
+        access: ACCESS_ENUM.ADMIN,
+        title: '评论管理',
       },
     },
     {
@@ -255,6 +266,14 @@ const router = createRouter({
       path: '/my/favorites',
       name: '我的收藏',
       component: MyFavoritesPage,
+      meta: {
+        access: ACCESS_ENUM.USER,
+      },
+    },
+    {
+      path: '/my/comments',
+      name: '我的评论',
+      component: MyCommentsPage,
       meta: {
         access: ACCESS_ENUM.USER,
       },

@@ -55,3 +55,18 @@ export async function getComments(body: API.CommentQueryRequest, options?: { [ke
     ...(options || {}),
   })
 }
+
+/** 此处后端没有提供注释 POST /comment/user/myList */
+export async function getMyComments(
+  body: API.MyCommentQueryRequest,
+  options?: { [key: string]: any }
+) {
+  return request<API.BaseResponsePageMyCommentVO>('/comment/user/myList', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    data: body,
+    ...(options || {}),
+  })
+}

@@ -239,7 +239,7 @@
   </div>
 </template>
 <script lang="ts" setup>
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { computed, onMounted, reactive, ref } from 'vue'
 import {
   deletePicture,
@@ -259,6 +259,7 @@ import { getUserById } from '@/api/adminUserController'
 import PictureUpload from '@/components/picture/upload/PictureUpload.vue'
 import UrlPictureUpload from '@/components/picture/upload/URLPictureUpload.vue'
 
+const route = useRoute()
 const router = useRouter()
 
 // ========== 分类树（用于 Popover 详情） ==========
@@ -457,6 +458,11 @@ const fetchData = async () => {
 
 // 页面加载时获取数据，请求一次
 onMounted(() => {
+  // 从评论管理跳转过来时，自动填入资源ID搜索
+  const queryId = route.query.id
+  if (queryId) {
+    searchParams.id = queryId
+  }
   fetchData()
   getTagAndCategoryList()
   loadCategoryTree()

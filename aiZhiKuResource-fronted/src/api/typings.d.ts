@@ -229,6 +229,12 @@ declare namespace API {
     message?: string
   }
 
+  type BaseResponsePageCommentAdminVO = {
+    code?: number
+    data?: PageCommentAdminVO
+    message?: string
+  }
+
   type BaseResponsePageCommentVO = {
     code?: number
     data?: PageCommentVO
@@ -238,6 +244,12 @@ declare namespace API {
   type BaseResponsePageLikerVO = {
     code?: number
     data?: PageLikerVO
+    message?: string
+  }
+
+  type BaseResponsePageMyCommentVO = {
+    code?: number
+    data?: PageMyCommentVO
     message?: string
   }
 
@@ -469,6 +481,41 @@ declare namespace API {
     replyToCommentId?: number
   }
 
+  type CommentAdminVO = {
+    id?: number
+    targetType?: string
+    targetId?: number
+    userId?: number
+    userName?: string
+    userAvatar?: string
+    content?: string
+    contentFormat?: string
+    images?: string[]
+    parentId?: number
+    rootId?: number
+    replyToUserId?: number
+    replyToUserName?: string
+    depth?: number
+    likeCount?: number
+    replyCount?: number
+    status?: number
+    reviewMessage?: string
+    reviewerId?: number
+    reviewerName?: string
+    reviewTime?: string
+    reportCount?: number
+    source?: string
+    ip?: string
+    isTop?: number
+    isFeatured?: number
+    isEdited?: number
+    editCount?: number
+    hotScore?: number
+    targetTitle?: string
+    targetThumbnail?: string
+    createTime?: string
+  }
+
   type CommentDeleteRequest = {
     id?: number
   }
@@ -484,12 +531,24 @@ declare namespace API {
     sortOrder?: string
     id?: number
     parentId?: number
+    rootId?: number
     content?: string
     targetType: string
     targetId: number
     commentUserId?: number
+    startTime?: string
+    endTime?: string
     status?: number
-    createTime?: string
+    reviewMessage?: string
+    reviewerId?: number
+    reviewerName?: string
+    reviewTime?: string
+  }
+
+  type CommentReviewRequest = {
+    commentId?: number
+    status?: number
+    reviewMessage?: string
   }
 
   type CommentUpdateRequest = {
@@ -711,6 +770,40 @@ declare namespace API {
     status?: string
   }
 
+  type MyCommentQueryRequest = {
+    current?: number
+    pageSize?: number
+    sortField?: string
+    sortOrder?: string
+    targetType?: string
+    startTime?: string
+    endTime?: string
+  }
+
+  type MyCommentVO = {
+    id?: number
+    targetType?: string
+    targetId?: number
+    userId?: number
+    content?: string
+    contentFormat?: string
+    images?: string[]
+    parentId?: number
+    rootId?: number
+    replyToUserId?: number
+    replyToUserName?: string
+    replyToCommentId?: number
+    depth?: number
+    likeCount?: number
+    replyCount?: number
+    isTop?: number
+    isFeatured?: number
+    liked?: boolean
+    status?: number
+    reviewMessage?: string
+    createTime?: string
+  }
+
   type MyFavoriteQueryRequest = {
     current?: number
     pageSize?: number
@@ -787,6 +880,20 @@ declare namespace API {
     pages?: number
   }
 
+  type PageCommentAdminVO = {
+    records?: CommentAdminVO[]
+    total?: number
+    size?: number
+    current?: number
+    orders?: OrderItem[]
+    optimizeCountSql?: PageCommentAdminVO
+    searchCount?: PageCommentAdminVO
+    optimizeJoinOfCountSql?: boolean
+    maxLimit?: number
+    countId?: string
+    pages?: number
+  }
+
   type PageCommentVO = {
     records?: CommentVO[]
     total?: number
@@ -809,6 +916,20 @@ declare namespace API {
     orders?: OrderItem[]
     optimizeCountSql?: PageLikerVO
     searchCount?: PageLikerVO
+    optimizeJoinOfCountSql?: boolean
+    maxLimit?: number
+    countId?: string
+    pages?: number
+  }
+
+  type PageMyCommentVO = {
+    records?: MyCommentVO[]
+    total?: number
+    size?: number
+    current?: number
+    orders?: OrderItem[]
+    optimizeCountSql?: PageMyCommentVO
+    searchCount?: PageMyCommentVO
     optimizeJoinOfCountSql?: boolean
     maxLimit?: number
     countId?: string

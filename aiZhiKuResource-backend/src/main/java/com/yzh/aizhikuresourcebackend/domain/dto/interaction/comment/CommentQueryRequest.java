@@ -1,8 +1,6 @@
 package com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment;
 
 import com.yzh.aizhikuresourcebackend.common.PageRequest;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 
@@ -27,6 +25,11 @@ public class CommentQueryRequest extends PageRequest implements Serializable {
     private Long parentId;
 
     /**
+     * 根评论ID（查整棵回复树的所有后代）
+     */
+    private Long rootId;
+
+    /**
      * 评论内容（模糊搜索，可选）
      */
     private String content;
@@ -34,13 +37,11 @@ public class CommentQueryRequest extends PageRequest implements Serializable {
     /**
      * 资源类型
      */
-    @NotBlank(message = "资源类型不能为空")
     private String targetType;
 
     /**
      * 资源ID
      */
-    @NotNull(message = "资源ID不能为空")
     private Long targetId;
 
     /**
@@ -49,13 +50,19 @@ public class CommentQueryRequest extends PageRequest implements Serializable {
     private Long commentUserId;
 
     /**
-     * 状态
-     */
-    private Integer status;
-
-    /**
      * 创建时间
      */
-    private Date createTime;
+    private Date startTime;
+
+    private Date endTime;
+
+    /**
+     * 审核
+     */
+    private Integer status;          // 0=待审核 1=已通过 2=已拒绝 3=已隐藏
+    private String reviewMessage;
+    private Long reviewerId;
+    private String reviewerName;
+    private Date reviewTime;
 
 }

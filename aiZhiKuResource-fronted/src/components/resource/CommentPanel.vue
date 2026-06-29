@@ -44,9 +44,17 @@
               <div class="comment-body">
                 <div class="comment-meta">
                   <span class="comment-author">{{ comment.userName || '匿名用户' }}</span>
-                  <a-tag v-if="comment.userId === Number(targetId)" color="blue" :bordered="false" size="small">作者</a-tag>
+                  <a-tag
+                    v-if="comment.userId === Number(targetId)"
+                    color="blue"
+                    :bordered="false"
+                    size="small"
+                    >作者</a-tag
+                  >
                   <span class="comment-time">{{ formatTime(comment.createTime) }}</span>
-                  <a-tag v-if="comment.isEdited" size="small" :bordered="false" class="edited-tag">已编辑</a-tag>
+                  <a-tag v-if="comment.isEdited" size="small" :bordered="false" class="edited-tag"
+                    >已编辑</a-tag
+                  >
                 </div>
 
                 <!-- 回复目标提示 -->
@@ -63,7 +71,13 @@
                   <a-textarea v-model:value="editText" :rows="2" :maxlength="2000" show-count />
                   <div class="edit-actions">
                     <a-button size="small" @click="editingId = null">取消</a-button>
-                    <a-button type="primary" size="small" :disabled="!editText.trim()" :loading="editLoading" @click="handleEditComment(comment.id!)">
+                    <a-button
+                      type="primary"
+                      size="small"
+                      :disabled="!editText.trim()"
+                      :loading="editLoading"
+                      @click="handleEditComment(comment.id!)"
+                    >
                       保存
                     </a-button>
                   </div>
@@ -72,7 +86,12 @@
                 <!-- 评论图片 -->
                 <div v-if="comment.images?.length" class="comment-images">
                   <a-image-preview-group>
-                    <a-image v-for="(img, idx) in comment.images" :key="idx" :src="img" :width="80" />
+                    <a-image
+                      v-for="(img, idx) in comment.images"
+                      :key="idx"
+                      :src="img"
+                      :width="80"
+                    />
                   </a-image-preview-group>
                 </div>
 
@@ -82,16 +101,16 @@
                     <MessageOutlined />
                     <span>回复</span>
                   </button>
-                  <button class="action-link" :class="{ 'liked': comment.liked }" @click="handleLikeComment(comment)">
+                  <button
+                    class="action-link"
+                    :class="{ liked: comment.liked }"
+                    @click="handleLikeComment(comment)"
+                  >
                     <LikeOutlined />
                     <span>{{ comment.likeCount ?? 0 }}</span>
                   </button>
                   <template v-if="isOwner(comment.userId)">
-                    <button
-                      v-if="canEdit(comment)"
-                      class="action-link"
-                      @click="startEdit(comment)"
-                    >
+                    <button v-if="canEdit(comment)" class="action-link" @click="startEdit(comment)">
                       <EditOutlined />
                       <span>编辑</span>
                     </button>
@@ -144,7 +163,9 @@
                     展开 {{ comment.replyCount }} 条回复
                   </div>
 
-                  <template v-if="expandedComments.has(comment.id!) || (comment.replyCount ?? 0) <= 2">
+                  <template
+                    v-if="expandedComments.has(comment.id!) || (comment.replyCount ?? 0) <= 2"
+                  >
                     <div
                       v-for="reply in repliesMap[comment.id!] || []"
                       :key="reply.id"
@@ -163,10 +184,21 @@
                           {{ reply.content }}
                         </div>
                         <div v-else class="edit-area">
-                          <a-textarea v-model:value="editText" :rows="2" :maxlength="2000" show-count />
+                          <a-textarea
+                            v-model:value="editText"
+                            :rows="2"
+                            :maxlength="2000"
+                            show-count
+                          />
                           <div class="edit-actions">
                             <a-button size="small" @click="editingId = null">取消</a-button>
-                            <a-button type="primary" size="small" :disabled="!editText.trim()" :loading="editLoading" @click="handleEditComment(reply.id!)">
+                            <a-button
+                              type="primary"
+                              size="small"
+                              :disabled="!editText.trim()"
+                              :loading="editLoading"
+                              @click="handleEditComment(reply.id!)"
+                            >
                               保存
                             </a-button>
                           </div>
@@ -176,12 +208,20 @@
                             <MessageOutlined />
                             <span>回复</span>
                           </button>
-                          <button class="action-link" :class="{ 'liked': reply.liked }" @click="handleLikeComment(reply)">
+                          <button
+                            class="action-link"
+                            :class="{ liked: reply.liked }"
+                            @click="handleLikeComment(reply)"
+                          >
                             <LikeOutlined />
                             <span>{{ reply.likeCount ?? 0 }}</span>
                           </button>
                           <template v-if="isOwner(reply.userId)">
-                            <button v-if="canEdit(reply)" class="action-link" @click="startEdit(reply)">
+                            <button
+                              v-if="canEdit(reply)"
+                              class="action-link"
+                              @click="startEdit(reply)"
+                            >
                               <EditOutlined />
                               <span>编辑</span>
                             </button>
@@ -225,7 +265,10 @@
                     </div>
 
                     <!-- 子回复分页器 -->
-                    <div v-if="expandedComments.has(comment.id!) && (comment.replyCount ?? 0) > 2" class="reply-pagination">
+                    <div
+                      v-if="expandedComments.has(comment.id!) && (comment.replyCount ?? 0) > 2"
+                      class="reply-pagination"
+                    >
                       <a-spin :spinning="!!repliesLoading[comment.id!]">
                         <div class="reply-pagination-inner">
                           <a-button
@@ -236,12 +279,18 @@
                             上一页
                           </a-button>
                           <span class="reply-page-info">
-                            {{ repliesCurrent[comment.id!] || 1 }} / {{ Math.ceil((repliesTotal[comment.id!] || 0) / repliesPageSize) || 1 }}
-                            <span class="reply-total">共 {{ repliesTotal[comment.id!] || 0 }} 条</span>
+                            {{ repliesCurrent[comment.id!] || 1 }} /
+                            {{ Math.ceil((repliesTotal[comment.id!] || 0) / repliesPageSize) || 1 }}
+                            <span class="reply-total"
+                              >共 {{ repliesTotal[comment.id!] || 0 }} 条</span
+                            >
                           </span>
                           <a-button
                             size="small"
-                            :disabled="(repliesCurrent[comment.id!] || 1) >= Math.ceil((repliesTotal[comment.id!] || 0) / repliesPageSize)"
+                            :disabled="
+                              (repliesCurrent[comment.id!] || 1) >=
+                              Math.ceil((repliesTotal[comment.id!] || 0) / repliesPageSize)
+                            "
                             @click="loadReplies(comment, (repliesCurrent[comment.id!] || 1) + 1)"
                           >
                             下一页
@@ -340,7 +389,9 @@ const repliesPageSize = 5
 
 // ===== 工具 =====
 const isOwner = (userId?: number) => {
-  return userId && loginUserStore.loginUser.id && Number(userId) === Number(loginUserStore.loginUser.id)
+  return (
+    userId && loginUserStore.loginUser.id && Number(userId) === Number(loginUserStore.loginUser.id)
+  )
 }
 
 const canEdit = (comment: API.CommentVO) => {
@@ -419,11 +470,13 @@ const handleSubmitReply = async (parentComment: API.CommentVO, replyTo?: API.Com
   replyLoading.value = true
   try {
     const target = replyTo || replyTarget.value!
+    // parentId: 回复谁就挂在谁下面（顶级评论 or 子回复），后端 depth>2 会自动平铺
+    const parentId = replyTo ? replyTo.id : parentComment.id
     const res = await addComment({
       targetType: props.targetType,
       targetId: props.targetId as any,
       content: replyText.value.trim(),
-      parentId: parentComment.id,
+      parentId,
       replyToUserId: target.userId,
       replyToCommentId: target.id,
     })
@@ -431,7 +484,10 @@ const handleSubmitReply = async (parentComment: API.CommentVO, replyTo?: API.Com
       message.success('回复成功')
       replyText.value = ''
       replyTarget.value = null
-      // 更新父评论的回复数
+      // 更新被回复评论 + 顶级评论的回复数
+      if (replyTo) {
+        replyTo.replyCount = (replyTo.replyCount ?? 0) + 1
+      }
       parentComment.replyCount = (parentComment.replyCount ?? 0) + 1
       // 刷新回复列表（回到第1页）
       await loadReplies(parentComment, 1)
@@ -516,7 +572,7 @@ const loadReplies = async (comment: API.CommentVO, page = 1) => {
     const res = await getComments({
       targetType: props.targetType,
       targetId: props.targetId as any,
-      parentId: comment.id,
+      rootId: comment.id,
       current: page,
       pageSize: repliesPageSize,
     } as any)

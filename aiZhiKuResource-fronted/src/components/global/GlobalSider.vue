@@ -52,6 +52,7 @@
 <script lang="ts" setup>
 import { ref, watchEffect } from 'vue'
 import {
+  CommentOutlined,
   HeartOutlined,
   PictureOutlined,
   StarOutlined,
@@ -84,6 +85,11 @@ const fixedMenuItems = [
     key: '/my/favorites',
     label: '我的收藏',
     icon: StarOutlined,
+  },
+  {
+    key: '/my/comments',
+    label: '我的评论',
+    icon: CommentOutlined,
   },
   {
     key: '/add_space?type=' + SPACE_TYPE_ENUM.TEAM,

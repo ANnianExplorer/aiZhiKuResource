@@ -14,6 +14,7 @@ import * as pictureController from './pictureController'
 import * as resourceInteractionController from './resourceInteractionController'
 import * as commentLikeController from './commentLikeController'
 import * as commentController from './commentController'
+import * as adminCommentController from './adminCommentController'
 import * as categoryController from './categoryController'
 import * as adminUserController from './adminUserController'
 import * as adminResourceInteractionController from './adminResourceInteractionController'
@@ -30,6 +31,7 @@ export default {
   resourceInteractionController,
   commentLikeController,
   commentController,
+  adminCommentController,
   categoryController,
   adminUserController,
   adminResourceInteractionController,

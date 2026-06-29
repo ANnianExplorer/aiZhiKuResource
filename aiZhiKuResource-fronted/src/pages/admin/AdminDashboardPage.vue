@@ -122,9 +122,9 @@ const modules = [
   },
   {
     title: '评论管理',
-    desc: '统一处理评论、举报和互动审核。',
-    group: 'Future',
-    disabled: true,
+    desc: '统一处理评论审核、拒绝和隐藏。',
+    group: 'Content',
+    path: '/admin/commentManage',
     icon: CommentOutlined,
   },
   {

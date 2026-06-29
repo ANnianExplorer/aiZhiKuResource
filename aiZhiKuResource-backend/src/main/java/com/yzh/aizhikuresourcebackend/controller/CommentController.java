@@ -4,11 +4,9 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yzh.aizhikuresourcebackend.common.BaseResponse;
 import com.yzh.aizhikuresourcebackend.common.ResultUtils;
 import com.yzh.aizhikuresourcebackend.config.auth.UserContext;
-import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.CommentAddRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.CommentDeleteRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.CommentQueryRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.CommentUpdateRequest;
+import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.*;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.comment.CommentVO;
+import com.yzh.aizhikuresourcebackend.domain.vo.interaction.comment.MyCommentVO;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.service.CommentService;
@@ -71,6 +69,16 @@ public class CommentController {
     public BaseResponse<Page<CommentVO>> getComments(@RequestBody CommentQueryRequest request) {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
         Page<CommentVO> commentPage = commentService.getComments(request, UserContext.getUserId());
+        return ResultUtils.success(commentPage);
+    }
+
+    /**
+     * 获取我的评论列表
+     */
+    @PostMapping("/myList")
+    public BaseResponse<Page<MyCommentVO>> getMyComments(@RequestBody MyCommentQueryRequest request) {
+        ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
+        Page<MyCommentVO> commentPage = commentService.getMyComments(UserContext.getUserId(), request);
         return ResultUtils.success(commentPage);
     }
 }

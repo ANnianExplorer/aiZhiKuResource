@@ -6,15 +6,13 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
-import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.CommentAddRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.CommentDeleteRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.CommentQueryRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.CommentUpdateRequest;
+import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.*;
 import com.yzh.aizhikuresourcebackend.domain.entity.Comment;
 import com.yzh.aizhikuresourcebackend.domain.entity.ResourceInfo;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.enums.UserEnums;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.comment.CommentVO;
+import com.yzh.aizhikuresourcebackend.domain.vo.interaction.comment.MyCommentVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.comment.admin.CommentAdminVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.user.UserVO;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
@@ -145,7 +143,6 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
         comment.setUserAgent(httpRequest.getHeader("User-Agent"));
 
         // 默认状态
-        comment.setStatus(1); // todo 目前 还没有审核功能 暂时默认是审核通过的，后续引入了审核功能和通知功能就会改正
         comment.setLikeCount(0);
         comment.setReplyCount(0);
         comment.setIsTop(0);
@@ -154,6 +151,9 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
         comment.setEditCount(0);
         comment.setReportCount(0);
         comment.setHotScore(0L);
+
+        // 审核
+        comment.setStatus(1); // todo 目前 还没有审核功能 暂时默认是审核通过的，后续引入了审核功能和通知功能就会改正
 
         boolean save = this.save(comment);
         ThrowUtils.throwIf(!save, ErrorCode.SYSTEM_ERROR, "保存评论失败");
@@ -171,6 +171,7 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
      * @param request 更新评论请求对象，包含评论ID、内容等信息
      */
     @Override
+    @Transactional
     public void updateComment(Long userId, CommentUpdateRequest request) {
         // 校验参数
         Long commentId = request.getId();
@@ -271,6 +272,7 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
     @Override
     public Page<CommentVO> getComments(CommentQueryRequest request, Long userId) {
         Long parentId = request.getParentId();
+        Long rootId = request.getRootId();
         String content = request.getContent();
         String targetType = request.getTargetType();
         Long targetId = request.getTargetId();
@@ -288,9 +290,14 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
         LambdaQueryWrapper<Comment> queryWrapper = new LambdaQueryWrapper<>();
         queryWrapper.eq(Comment::getTargetType, targetType)
                 .eq(Comment::getTargetId, targetId)
-                // parentId 为空查顶级评论（IS NULL），不为空查指定父级的子评论
+                // rootId 不为空：查整棵回复树的所有后代
+                // parentId 不为空：查指定父级的直接子评论（兼容旧逻辑）
+                // 都为空：查顶级评论（parentId IS NULL）
                 .and(wrapper -> {
-                    if (parentId != null) {
+                    if (rootId != null) {
+                        wrapper.eq(Comment::getRootId, rootId)
+                                .isNotNull(Comment::getParentId);
+                    } else if (parentId != null) {
                         wrapper.eq(Comment::getParentId, parentId);
                     } else {
                         wrapper.isNull(Comment::getParentId);
@@ -339,7 +346,7 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
 
         // 6. 子评论查询时，批量填充 replyToUserName（被回复用户名称）
         Map<Long, String> replyToUserNameMap = new HashMap<>();
-        if (parentId != null) {
+        if (parentId != null || rootId != null) {
             // 6.1 批量查询被回复用户id
             Set<Long> replyToUserIds = commentList.stream()
                     .map(Comment::getReplyToUserId)
@@ -376,7 +383,7 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
                             int dbCount = comment.getLikeCount() != null ? comment.getLikeCount() : 0;
                             int redisDelta = redisLikeDeltas.getOrDefault(comment.getId(), 0);
                             commentVO.setLikeCount(Math.max(0, dbCount + redisDelta));
-                            if (parentId != null) {
+                            if (parentId != null || rootId != null) {
                                 // 子评论：填充被回复用户名称，不查孙回复
                                 String replyToName = finalReplyToNameMap.get(comment.getReplyToUserId());
                                 if (replyToName != null) {
@@ -393,24 +400,146 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
         return commentVOPage;
     }
 
+//    @Override
+//    public Page<CommentVO> getReplies(CommentQueryRequest request, Long userId) {
+//        return null;
+//    }
+
+    /**
+     * 获取当前用户的评论
+     *
+     * @param userId  用户ID
+     * @param request 评论查询请求对象，包含分页信息等
+     * @return 评论分页结果
+     */
     @Override
-    public Page<CommentVO> getReplies(CommentQueryRequest request, Long userId) {
-        return null;
+    public Page<MyCommentVO> getMyComments(Long userId, MyCommentQueryRequest request) {
+        // 1. 查询当前用户的评论（targetType、startTime、endTime 可选）
+        LambdaQueryWrapper<Comment> queryWrapper = new LambdaQueryWrapper<>();
+        queryWrapper.eq(Comment::getUserId, userId)
+                .eq(StrUtil.isNotBlank(request.getTargetType()), Comment::getTargetType, request.getTargetType())
+                .ge(request.getStartTime() != null, Comment::getCreateTime, request.getStartTime())
+                .le(request.getEndTime() != null, Comment::getCreateTime, request.getEndTime())
+                .orderByDesc(Comment::getCreateTime);
+        Page<Comment> page = baseMapper.selectPage(new Page<>(request.getCurrent(), request.getPageSize()), queryWrapper);
+        List<Comment> commentList = page.getRecords();
+        if (commentList.isEmpty()) {
+            return new Page<>(request.getCurrent(), request.getPageSize(), 0);
+        }
+
+        // 2. 批量查询回复目标用户名称
+        Set<Long> replyToUserIds = commentList.stream()
+                .map(Comment::getReplyToUserId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, String> replyToNameMap = new HashMap<>();
+        if (!replyToUserIds.isEmpty()) {
+            replyToNameMap = userService.listByIds(replyToUserIds)
+                    .stream().collect(Collectors.toMap(User::getId, User::getUserName));
+        }
+
+        // 3. 转为 VO
+        Page<MyCommentVO> commentVOPage = new Page<>(request.getCurrent(), request.getPageSize(), page.getTotal());
+        final Map<Long, String> finalReplyToNameMap = replyToNameMap;
+        commentVOPage.setRecords(
+                commentList.stream().map(comment -> {
+                    MyCommentVO vo = new MyCommentVO();
+                    BeanUtils.copyProperties(comment, vo);
+                    if (comment.getReplyToUserId() != null) {
+                        vo.setReplyToUserName(finalReplyToNameMap.get(comment.getReplyToUserId()));
+                    }
+                    return vo;
+                }).collect(Collectors.toList())
+        );
+        return commentVOPage;
     }
 
-    @Override
-    public Page<CommentVO> getMyComments(Long userId, CommentQueryRequest request) {
-        return null;
-    }
+    // ======================== 管理端 ==============================
 
+    /**
+     * 获取评论列表（管理端）
+     *
+     * @param request 评论查询请求对象，包含资源ID、分页信息、审核状态等过滤条件
+     * @return 评论分页结果
+     */
     @Override
     public Page<CommentAdminVO> getCommentsForAdmin(CommentQueryRequest request) {
-        return null;
+        QueryWrapper<Comment> queryWrapper = getQueryWrapper(request);
+        Page<Comment> page = baseMapper.selectPage(new Page<>(request.getCurrent(), request.getPageSize()), queryWrapper);
+
+        List<Comment> commentList = page.getRecords();
+        if (commentList.isEmpty()) return new Page<>(request.getCurrent(), request.getPageSize(), 0);
+
+        // 1. 批量查询用户信息
+        Set<Long> userIds = commentList.stream().map(Comment::getUserId).collect(Collectors.toSet());
+        Map<Long, UserVO> userMap = userService.listByIds(userIds)
+                .stream()
+                .map(user -> {
+                    UserVO vo = new UserVO();
+                    BeanUtils.copyProperties(user, vo);
+                    return vo;
+                })
+                .collect(Collectors.toMap(UserVO::getId, vo -> vo));
+        // 2. 查询资源信息
+        Set<Long> targetIds = commentList.stream().map(Comment::getTargetId).collect(Collectors.toSet());
+        if (targetIds.isEmpty()) return new Page<>(request.getCurrent(), request.getPageSize(), 0);
+        Map<Long, ResourceInfo> resourceMap = resourceRouter.getResourceInfoBatch(request.getTargetType(), targetIds);
+
+        // 3. 转为 VO
+        Page<CommentAdminVO> commentVOPage = new Page<>(request.getCurrent(), request.getPageSize(), page.getTotal());
+        commentVOPage.setRecords(
+                commentList.stream().map(comment -> {
+                    CommentAdminVO commentVO = new CommentAdminVO();
+                    BeanUtils.copyProperties(comment, commentVO);
+                    if (userMap.containsKey(comment.getUserId())) {
+                        UserVO userVO = userMap.get(comment.getUserId());
+                        commentVO.setUserName(userVO.getUserName());
+                        commentVO.setUserAvatar(userVO.getUserAvatar());
+                    }
+                    if (resourceMap.containsKey(comment.getTargetId())) {
+                        ResourceInfo resourceInfo = resourceMap.get(comment.getTargetId());
+                        commentVO.setTargetTitle(resourceInfo.getTitle());
+                        commentVO.setTargetThumbnail(resourceInfo.getThumbnail());
+                    }
+                    return commentVO;
+                }).collect(Collectors.toList())
+        );
+
+        return commentVOPage;
     }
 
+    /**
+     * 审核评论（管理端）
+     *
+     * @param userId  用户ID
+     * @param request 评论审核请求对象，包含评论ID、审核状态、审核信息等
+     */
+    @Transactional
     @Override
-    public void reviewComment(Long commentId, Integer status, String reviewMessage, Long reviewerId) {
+    public void reviewComment(Long userId, CommentReviewRequest request) {
+        Long commentId = request.getCommentId();
+        Integer status = request.getStatus();
+        String reviewMessage = request.getReviewMessage();
+        ThrowUtils.throwIf(commentId == null || status == null, ErrorCode.PARAMS_ERROR);
+        ThrowUtils.throwIf(reviewMessage == null, ErrorCode.PARAMS_ERROR, "审核信息不能为空");
 
+        // 1. 获取评论
+        Comment comment = this.getById(commentId);
+        ThrowUtils.throwIf(comment == null, ErrorCode.NOT_FOUND_ERROR, "评论不存在");
+
+        // 2. 校验权限
+        ThrowUtils.throwIf(!userId.equals(comment.getUserId()) && !userService.isAdmin(userService.getById(userId)), ErrorCode.NO_AUTH_ERROR);
+
+        // 3. 更新评论审核状态
+        comment.setStatus(status);
+        comment.setReviewMessage(reviewMessage);
+        comment.setReviewerId(userId);
+        comment.setReviewTime(new Date());
+
+        // 4. 更新
+        boolean update = this.updateById(comment);
+        ThrowUtils.throwIf(!update, ErrorCode.OPERATION_ERROR, "审核失败");
+
+        // 5. 同步回复数
+        this.syncReplyCount();
     }
 
     @Override
@@ -431,13 +560,20 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
         QueryWrapper<Comment> queryWrapper = new QueryWrapper<>();
         if (request == null) return queryWrapper;
         queryWrapper.eq(ObjectUtil.isNotEmpty(request.getId()), "id", request.getId());
-        queryWrapper.eq(StrUtil.isNotBlank(request.getContent()), "content", request.getContent());
+        queryWrapper.like(StrUtil.isNotBlank(request.getContent()), "content", request.getContent());
         queryWrapper.eq(ObjectUtil.isNotEmpty(request.getParentId()), "parentId", request.getParentId());
+        queryWrapper.eq(ObjectUtil.isNotEmpty(request.getRootId()), "rootId", request.getRootId());
         queryWrapper.eq(StrUtil.isNotBlank(request.getTargetType()), "targetType", request.getTargetType());
         queryWrapper.eq(ObjectUtil.isNotEmpty(request.getTargetId()), "targetId", request.getTargetId());
         queryWrapper.eq(ObjectUtil.isNotEmpty(request.getCommentUserId()), "userId", request.getCommentUserId());
+        queryWrapper.ge(ObjectUtil.isNotEmpty(request.getStartTime()), "createTime", request.getStartTime());
+        queryWrapper.lt(ObjectUtil.isNotEmpty(request.getEndTime()), "createTime", request.getEndTime());
+
+        // 审核
         queryWrapper.eq(ObjectUtil.isNotEmpty(request.getStatus()), "status", request.getStatus());
-        queryWrapper.ge(ObjectUtil.isNotEmpty(request.getCreateTime()), "createTime", request.getCreateTime());
+        queryWrapper.eq(StrUtil.isNotBlank(request.getReviewMessage()), "reviewMessage", request.getReviewMessage());
+        queryWrapper.eq(ObjectUtil.isNotEmpty(request.getReviewerId()), "reviewerId", request.getReviewerId());
+        queryWrapper.eq(StrUtil.isNotBlank(request.getReviewerName()), "reviewerName", request.getReviewerName());
 
         // 动态排序
         String sortField = request.getSortField();
@@ -452,14 +588,15 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
      * 获取一批顶级评论的子评论
      *
      * @param parentId 父级评论ID
-     * @param limit  数量限制
-     * @param userId 用户ID
+     * @param limit    数量限制
+     * @param userId   用户ID
      * @return 子评论
      */
     private List<CommentVO> getTopReplies(Long parentId, int limit, Long userId) {
         List<Comment> replies = this.list(
                 new LambdaQueryWrapper<Comment>()
-                        .eq(Comment::getParentId, parentId)
+                        .eq(Comment::getRootId, parentId)
+                        .isNotNull(Comment::getParentId)
                         .eq(Comment::getStatus, 1)
                         .orderByAsc(Comment::getCreateTime)
                         .last("LIMIT " + limit)
@@ -472,7 +609,11 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
                 .map(Comment::getReplyToUserId).filter(Objects::nonNull).collect(Collectors.toSet());
         replyUserIds.addAll(replyToUserIds);
         Map<Long, UserVO> userMap = userService.listByIds(replyUserIds).stream()
-                .map(user -> { UserVO vo = new UserVO(); BeanUtils.copyProperties(user, vo); return vo; })
+                .map(user -> {
+                    UserVO vo = new UserVO();
+                    BeanUtils.copyProperties(user, vo);
+                    return vo;
+                })
                 .collect(Collectors.toMap(UserVO::getId, vo -> vo));
 
         // 批量查点赞状态和 Redis 增量
