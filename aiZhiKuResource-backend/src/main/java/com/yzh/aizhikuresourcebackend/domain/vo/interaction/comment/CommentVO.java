@@ -1,5 +1,7 @@
 package com.yzh.aizhikuresourcebackend.domain.vo.interaction.comment;
 
+import io.swagger.v3.oas.annotations.media.ArraySchema;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 import java.io.Serializable;
@@ -65,6 +67,7 @@ public class CommentVO implements Serializable {
     private Date createTime;
 
     /** ── 子回复（顶级评论附带前 N 条） ── */
+    @ArraySchema(schema = @Schema(ref = "#/components/schemas/CommentVO"))
     private List<CommentVO> replies;
 
     private static final long serialVersionUID = 1L;

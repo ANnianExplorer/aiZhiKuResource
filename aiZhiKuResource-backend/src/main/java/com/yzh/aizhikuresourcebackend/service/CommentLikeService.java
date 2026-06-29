@@ -5,6 +5,9 @@ import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.CommentLike
 import com.yzh.aizhikuresourcebackend.domain.entity.CommentLike;
 import jakarta.servlet.http.HttpServletRequest;
 
+import java.util.Map;
+import java.util.Set;
+
 /**
 * @author yzh
 * @description 针对表【comment_like(评论点赞表（物理删除）)】的数据库操作Service
@@ -20,4 +23,20 @@ public interface CommentLikeService extends IService<CommentLike> {
      */
     boolean toggleCommentLike(Long userId, CommentLikeRequest request, HttpServletRequest httpRequest);
 
+    /**
+     * 批量获取评论点赞状态
+     *
+     * @param userId 用户ID
+     * @param commentIds 评论ID列表
+     * @return 评论点赞状态列表，true表示已点赞，false表示未点赞
+     */
+    Set<Long> batchGetCommentLikeSatus(Long userId, Set<Long> commentIds);
+
+    /**
+     * 批量获取评论点赞数增值
+     *
+     * @param commentIds 评论ID列表
+     * @return 评论点赞数差值列表，key为评论ID，value为点赞数差值
+     */
+    Map<Long, Integer> batchGetRedisLikeDeltas(Set<Long> commentIds);
 }

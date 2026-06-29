@@ -1,6 +1,5 @@
 package com.yzh.aizhikuresourcebackend.service.impl;
 
-import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -12,7 +11,6 @@ import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.CommentDele
 import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.CommentQueryRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.CommentUpdateRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.Comment;
-import com.yzh.aizhikuresourcebackend.domain.entity.CommentLike;
 import com.yzh.aizhikuresourcebackend.domain.entity.ResourceInfo;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.enums.UserEnums;
@@ -82,7 +80,7 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
         Long targetId = request.getTargetId();
         String content = request.getContent();
         String contentFormat = request.getContentFormat();
-        List<String> images = request.getImages(); // 允许为空，暂时不支持评论是图片
+        //List<String> images = request.getImages(); // 允许为空，暂时不支持评论是图片
         Long parentId = request.getParentId();
         Long replyToUserId = request.getReplyToUserId();
         Long replyToCommentId = request.getReplyToCommentId();
@@ -277,7 +275,6 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
         String targetType = request.getTargetType();
         Long targetId = request.getTargetId();
         Long commentUserId = request.getCommentUserId();
-        Integer status = request.getStatus();
 
         // 1. 校验资源
         ThrowUtils.throwIf(targetType == null || targetId == null, ErrorCode.PARAMS_ERROR, "资源类型和资源ID不能为空");
@@ -308,11 +305,16 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
         // 4. 分页查询
         Page<Comment> page = this.page(new Page<>(request.getCurrent(), request.getPageSize()), queryWrapper);
 
-        // 5. 批量查询评论点赞状态
+        // 5. 批量查询评论
         List<Comment> commentList = page.getRecords();
+
+        // 5.1 批量查询评论用户id
         Set<Long> commentUserIds = commentList.stream()
                 .map(Comment::getUserId)
                 .collect(Collectors.toSet());
+
+        // 5.2 封装 Map<Long, UserVO>，key 为 userId，value 为 UserVO
+        // 记录 评论用户信息到 Map 中，方便后续填充评论用户信息
         Map<Long, UserVO> userVOMap;
         if (!commentUserIds.isEmpty()) {
             userVOMap = userService.listByIds(commentUserIds)
@@ -326,33 +328,64 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
         } else {
             userVOMap = new HashMap<>();
         }
+        // 5.3 批量查询评论id，获取当前用户对这些评论的点赞状态
         Set<Long> commentIds = commentList
                 .stream()
                 .map(Comment::getId)
                 .collect(Collectors.toSet());
-        Set<Long> commentLikeIds = batchGetCommentLikeSatus(userId, commentIds);
-        // 批量读取 Redis 中的点赞增量
-        Map<Long, Integer> redisLikeDeltas = batchGetRedisLikeDeltas(commentIds);
+        Set<Long> commentLikeIds = commentLikeService.batchGetCommentLikeSatus(userId, commentIds);
+        // 5.4 批量读取 Redis 中的点赞增量
+        Map<Long, Integer> redisLikeDeltas = commentLikeService.batchGetRedisLikeDeltas(commentIds);
 
+        // 6. 子评论查询时，批量填充 replyToUserName（被回复用户名称）
+        Map<Long, String> replyToUserNameMap = new HashMap<>();
+        if (parentId != null) {
+            // 6.1 批量查询被回复用户id
+            Set<Long> replyToUserIds = commentList.stream()
+                    .map(Comment::getReplyToUserId)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toSet());
+            if (!replyToUserIds.isEmpty()) {
+                // 6.2 批量查询被回复用户名称
+                replyToUserNameMap = userService.listByIds(replyToUserIds)
+                        .stream()
+                        .collect(Collectors.toMap(User::getId, User::getUserName));
+            }
+        }
+
+        // 7. 构建 VO
         Page<CommentVO> commentVOPage = new Page<>(request.getCurrent(), request.getPageSize(), page.getTotal());
+        final Map<Long, String> finalReplyToNameMap = replyToUserNameMap;
         commentVOPage.setRecords(
                 commentList
                         .stream()
                         .map(comment -> {
+                            // 填充评论信息
                             CommentVO commentVO = convertToVO(comment);
                             commentVO.setTargetTitle(resourceInfo.getTitle());
                             commentVO.setTargetThumbnail(resourceInfo.getThumbnail());
                             if (userVOMap.containsKey(comment.getUserId())) {
+                                // 填充评论用户信息
                                 UserVO userVO = userVOMap.get(comment.getUserId());
                                 commentVO.setUserName(userVO.getUserName());
                                 commentVO.setUserAvatar(userVO.getUserAvatar());
                             }
+                            // 填充点赞状态和点赞数
                             commentVO.setLiked(commentLikeIds.contains(comment.getId()));
                             // 合并 DB 基础值 + Redis 增量
                             int dbCount = comment.getLikeCount() != null ? comment.getLikeCount() : 0;
                             int redisDelta = redisLikeDeltas.getOrDefault(comment.getId(), 0);
                             commentVO.setLikeCount(Math.max(0, dbCount + redisDelta));
-                            commentVO.setReplies(getTopReplies(comment.getId(), 3, userId));
+                            if (parentId != null) {
+                                // 子评论：填充被回复用户名称，不查孙回复
+                                String replyToName = finalReplyToNameMap.get(comment.getReplyToUserId());
+                                if (replyToName != null) {
+                                    commentVO.setReplyToUserName(replyToName);
+                                }
+                            } else {
+                                // 顶级评论：填充初始子回复
+                                commentVO.setReplies(getTopReplies(comment.getId(), 3, userId));
+                            }
                             return commentVO;
                         })
                         .collect(Collectors.toList())
@@ -416,49 +449,6 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
     // ===== 内部方法 =====
 
     /**
-     * 批量查当前用户对一批评论的点赞状态
-     *
-     * @param userId     用户ID
-     * @param commentIds 评论ID
-     * @return 评论点赞状态
-     */
-    private Set<Long> batchGetCommentLikeSatus(Long userId, Set<Long> commentIds) {
-        if (userId == null || CollUtil.isEmpty(commentIds)) return Collections.emptySet();
-        LambdaQueryWrapper<CommentLike> queryWrapper = new LambdaQueryWrapper<>();
-        queryWrapper.eq(CommentLike::getUserId, userId)
-                .in(CommentLike::getCommentId, commentIds);
-        List<CommentLike> commentLikes = commentLikeService.list(queryWrapper);
-        return commentLikes.stream()
-                .map(CommentLike::getCommentId)
-                .collect(Collectors.toSet());
-    }
-
-    /**
-     * 批量获取 Redis 中评论点赞的增量（相对于 DB 的差值）
-     */
-    private Map<Long, Integer> batchGetRedisLikeDeltas(Set<Long> commentIds) {
-        if (CollUtil.isEmpty(commentIds)) return Collections.emptyMap();
-        List<String> keys = commentIds.stream()
-                .map(id -> "aiZhiKu:comment:like:count:" + id)
-                .toList();
-        List<String> values = stringRedisTemplate.opsForValue().multiGet(keys);
-        Map<Long, Integer> result = new HashMap<>();
-        Long[] idArray = commentIds.toArray(new Long[0]);
-        if (values != null) {
-            for (int i = 0; i < idArray.length; i++) {
-                String val = (i < values.size()) ? values.get(i) : null;
-                if (val != null) {
-                    try {
-                        result.put(idArray[i], Integer.parseInt(val));
-                    } catch (NumberFormatException ignored) {
-                    }
-                }
-            }
-        }
-        return result;
-    }
-
-    /**
      * 获取一批顶级评论的子评论
      *
      * @param parentId 父级评论ID
@@ -476,16 +466,19 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
         );
         if (replies.isEmpty()) return List.of();
 
-        // 批量查用户信息
+        // 批量查用户信息（包括被回复用户）
         Set<Long> replyUserIds = replies.stream().map(Comment::getUserId).collect(Collectors.toSet());
+        Set<Long> replyToUserIds = replies.stream()
+                .map(Comment::getReplyToUserId).filter(Objects::nonNull).collect(Collectors.toSet());
+        replyUserIds.addAll(replyToUserIds);
         Map<Long, UserVO> userMap = userService.listByIds(replyUserIds).stream()
                 .map(user -> { UserVO vo = new UserVO(); BeanUtils.copyProperties(user, vo); return vo; })
                 .collect(Collectors.toMap(UserVO::getId, vo -> vo));
 
         // 批量查点赞状态和 Redis 增量
         Set<Long> replyIds = replies.stream().map(Comment::getId).collect(Collectors.toSet());
-        Map<Long, Integer> redisDeltas = batchGetRedisLikeDeltas(replyIds);
-        Set<Long> likedIds = batchGetCommentLikeSatus(userId, replyIds);
+        Map<Long, Integer> redisDeltas = commentLikeService.batchGetRedisLikeDeltas(replyIds);
+        Set<Long> likedIds = commentLikeService.batchGetCommentLikeSatus(userId, replyIds);
 
         return replies.stream()
                 .map(reply -> {
@@ -495,6 +488,13 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
                     if (user != null) {
                         vo.setUserName(user.getUserName());
                         vo.setUserAvatar(user.getUserAvatar());
+                    }
+                    // 被回复用户名称
+                    if (reply.getReplyToUserId() != null) {
+                        UserVO replyToUser = userMap.get(reply.getReplyToUserId());
+                        if (replyToUser != null) {
+                            vo.setReplyToUserName(replyToUser.getUserName());
+                        }
                     }
                     // 点赞计数
                     int dbCount = reply.getLikeCount() != null ? reply.getLikeCount() : 0;

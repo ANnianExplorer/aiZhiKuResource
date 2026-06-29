@@ -1,5 +1,6 @@
 package com.yzh.aizhikuresourcebackend.service.impl;
 
+import cn.hutool.core.collection.CollUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.CommentLikeRequest;
@@ -16,6 +17,9 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.*;
+import java.util.stream.Collectors;
 
 /**
 * @author yzh
@@ -66,6 +70,51 @@ public class CommentLikeServiceImpl extends ServiceImpl<CommentLikeMapper, Comme
             // commentMessageService.sendLikeNotification(userId, commentId);
             return true;
         }
+    }
+
+    /**
+     * 批量查当前用户对一批评论的点赞状态
+     *
+     * @param userId     用户ID
+     * @param commentIds 评论ID
+     * @return 评论点赞状态
+     */
+    @Override
+    public Set<Long> batchGetCommentLikeSatus(Long userId, Set<Long> commentIds) {
+        if (userId == null || CollUtil.isEmpty(commentIds)) return Collections.emptySet();
+        LambdaQueryWrapper<CommentLike> queryWrapper = new LambdaQueryWrapper<>();
+        queryWrapper.eq(CommentLike::getUserId, userId)
+                .in(CommentLike::getCommentId, commentIds);
+        List<CommentLike> commentLikes = this.list(queryWrapper);
+        return commentLikes.stream()
+                .map(CommentLike::getCommentId)
+                .collect(Collectors.toSet());
+    }
+
+    /**
+     * 批量获取 Redis 中评论点赞的增量（相对于 DB 的差值）
+     */
+    @Override
+    public Map<Long, Integer> batchGetRedisLikeDeltas(Set<Long> commentIds) {
+        if (CollUtil.isEmpty(commentIds)) return Collections.emptyMap();
+        List<String> keys = commentIds.stream()
+                .map(id -> "aiZhiKu:comment:like:count:" + id)
+                .toList();
+        List<String> values = stringRedisTemplate.opsForValue().multiGet(keys);
+        Map<Long, Integer> result = new HashMap<>();
+        Long[] idArray = commentIds.toArray(new Long[0]);
+        if (values != null) {
+            for (int i = 0; i < idArray.length; i++) {
+                String val = (i < values.size()) ? values.get(i) : null;
+                if (val != null) {
+                    try {
+                        result.put(idArray[i], Integer.parseInt(val));
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+        }
+        return result;
     }
 
     /**

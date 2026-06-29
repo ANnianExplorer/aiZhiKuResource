@@ -524,6 +524,7 @@ declare namespace API {
     targetTitle?: string
     targetThumbnail?: string
     createTime?: string
+    replies?: CommentVO[]
   }
 
   type CreateOutPaintingTaskResponse = {

@@ -224,14 +224,34 @@
                       </div>
                     </div>
 
-                    <div v-if="(comment.replyCount ?? 0) > (repliesMap[comment.id!]?.length || 0)" class="load-more-replies">
-                      <a-button type="link" size="small" :loading="repliesLoading[comment.id!]" @click="loadMoreReplies(comment)">
-                        加载更多回复
-                      </a-button>
-                    </div>
-                    <div v-if="(comment.replyCount ?? 0) > 2" class="collapse-replies" @click="collapseReplies(comment.id!)">
-                      <UpOutlined />
-                      收起回复
+                    <!-- 子回复分页器 -->
+                    <div v-if="expandedComments.has(comment.id!) && (comment.replyCount ?? 0) > 2" class="reply-pagination">
+                      <a-spin :spinning="!!repliesLoading[comment.id!]">
+                        <div class="reply-pagination-inner">
+                          <a-button
+                            size="small"
+                            :disabled="(repliesCurrent[comment.id!] || 1) <= 1"
+                            @click="loadReplies(comment, (repliesCurrent[comment.id!] || 1) - 1)"
+                          >
+                            上一页
+                          </a-button>
+                          <span class="reply-page-info">
+                            {{ repliesCurrent[comment.id!] || 1 }} / {{ Math.ceil((repliesTotal[comment.id!] || 0) / repliesPageSize) || 1 }}
+                            <span class="reply-total">共 {{ repliesTotal[comment.id!] || 0 }} 条</span>
+                          </span>
+                          <a-button
+                            size="small"
+                            :disabled="(repliesCurrent[comment.id!] || 1) >= Math.ceil((repliesTotal[comment.id!] || 0) / repliesPageSize)"
+                            @click="loadReplies(comment, (repliesCurrent[comment.id!] || 1) + 1)"
+                          >
+                            下一页
+                          </a-button>
+                        </div>
+                      </a-spin>
+                      <div class="collapse-replies" @click="collapseReplies(comment.id!)">
+                        <UpOutlined />
+                        收起回复
+                      </div>
                     </div>
                   </template>
                 </div>
@@ -314,7 +334,9 @@ const editLoading = ref(false)
 const expandedComments = ref<Set<number>>(new Set())
 const repliesMap = reactive<Record<number, API.CommentVO[]>>({})
 const repliesCurrent = reactive<Record<number, number>>({})
+const repliesTotal = reactive<Record<number, number>>({})
 const repliesLoading = reactive<Record<number, boolean>>({})
+const repliesPageSize = 5
 
 // ===== 工具 =====
 const isOwner = (userId?: number) => {
@@ -409,17 +431,10 @@ const handleSubmitReply = async (parentComment: API.CommentVO, replyTo?: API.Com
       message.success('回复成功')
       replyText.value = ''
       replyTarget.value = null
-      // 刷新回复列表
-      if (expandedComments.value.has(parentComment.id!)) {
-        repliesCurrent[parentComment.id!] = 1
-        repliesMap[parentComment.id!] = []
-        await loadReplies(parentComment, true)
-      } else {
-        expandedComments.value.add(parentComment.id!)
-        await loadReplies(parentComment, true)
-      }
       // 更新父评论的回复数
       parentComment.replyCount = (parentComment.replyCount ?? 0) + 1
+      // 刷新回复列表（回到第1页）
+      await loadReplies(parentComment, 1)
     } else {
       message.error('回复失败，' + res.data.message)
     }
@@ -492,41 +507,28 @@ const handleLikeComment = async (comment: API.CommentVO) => {
 }
 
 // ===== 子回复 =====
-const loadReplies = async (comment: API.CommentVO, reset = false) => {
+const loadReplies = async (comment: API.CommentVO, page = 1) => {
   if (!comment.id) return
   expandedComments.value.add(comment.id)
-  if (reset || !repliesMap[comment.id]) {
-    repliesCurrent[comment.id] = 1
-    repliesMap[comment.id] = []
-  }
+  repliesCurrent[comment.id] = page
   repliesLoading[comment.id] = true
   try {
     const res = await getComments({
       targetType: props.targetType,
       targetId: props.targetId as any,
       parentId: comment.id,
-      current: repliesCurrent[comment.id],
-      pageSize: 5,
+      current: page,
+      pageSize: repliesPageSize,
     } as any)
     if (res.data.code === 0 && res.data.data) {
-      const newRecords = res.data.data.records ?? []
-      if (reset || repliesCurrent[comment.id] === 1) {
-        repliesMap[comment.id] = newRecords
-      } else {
-        repliesMap[comment.id] = [...(repliesMap[comment.id] || []), ...newRecords]
-      }
+      repliesMap[comment.id] = res.data.data.records ?? []
+      repliesTotal[comment.id] = res.data.data.total ?? 0
     }
   } catch {
     // ignore
   } finally {
     repliesLoading[comment.id] = false
   }
-}
-
-const loadMoreReplies = async (comment: API.CommentVO) => {
-  if (!comment.id) return
-  repliesCurrent[comment.id] = (repliesCurrent[comment.id] || 1) + 1
-  await loadReplies(comment)
 }
 
 const collapseReplies = (commentId: number) => {
@@ -798,6 +800,31 @@ onMounted(() => {
 
 .load-more-replies {
   padding: 4px 0;
+}
+
+/* ===== 子回复分页器 ===== */
+.reply-pagination {
+  padding: 8px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.reply-pagination-inner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.reply-page-info {
+  font-size: 12px;
+  color: var(--az-text-secondary);
+}
+
+.reply-total {
+  color: var(--az-text-tertiary);
+  margin-left: 4px;
 }
 
 /* ===== 分页 ===== */
