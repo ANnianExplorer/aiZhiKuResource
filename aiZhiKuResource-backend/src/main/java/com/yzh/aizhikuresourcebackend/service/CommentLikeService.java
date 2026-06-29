@@ -39,4 +39,9 @@ public interface CommentLikeService extends IService<CommentLike> {
      * @return 评论点赞数差值列表，key为评论ID，value为点赞数差值
      */
     Map<Long, Integer> batchGetRedisLikeDeltas(Set<Long> commentIds);
+
+    /**
+     * 同步评论点赞数到数据库
+     */
+    void syncCommentLikeCountToDB();
 }

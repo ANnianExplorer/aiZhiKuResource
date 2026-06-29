@@ -4,6 +4,14 @@
       <h2>评论管理</h2>
       <a-space>
         <span class="total-text">共 {{ total }} 条</span>
+        <a-button style="color: #1677ff; border-color: #1677ff" @click="handleSyncReplyCount">
+          <template #icon><SyncOutlined :spin="syncLoading" /></template>
+          同步回复数
+        </a-button>
+        <a-button style="color: #fa8c16; border-color: #fa8c16" @click="handleSyncLikeCount">
+          <template #icon><SyncOutlined :spin="likeSyncLoading" /></template>
+          同步点赞数
+        </a-button>
       </a-space>
     </a-flex>
 
@@ -205,12 +213,20 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
-import { getComments1 as adminGetComments, deleteComment1 as adminReviewComment } from '@/api/adminCommentController'
+import {
+  getComments1 as adminGetComments,
+  deleteComment1 as adminReviewComment,
+  syncReplyCount,
+  updateLikeCount,
+} from '@/api/adminCommentController'
+import { SyncOutlined } from '@ant-design/icons-vue'
 import dayjs from 'dayjs'
 import type { Dayjs } from 'dayjs'
 
 const router = useRouter()
 const loading = ref(false)
+const syncLoading = ref(false)
+const likeSyncLoading = ref(false)
 const dataList = ref<API.CommentAdminVO[]>([])
 const total = ref(0)
 const dateRange = ref<[Dayjs, Dayjs] | null>(null)
@@ -285,6 +301,40 @@ const buildParams = () => {
   } else {
     queryParams.startTime = undefined
     queryParams.endTime = undefined
+  }
+}
+
+const handleSyncReplyCount = async () => {
+  syncLoading.value = true
+  try {
+    const res = await syncReplyCount()
+    if (res.data.code === 0) {
+      message.success('回复数同步完成')
+      fetchData()
+    } else {
+      message.error('同步失败，' + res.data.message)
+    }
+  } catch (e: any) {
+    message.error('同步失败：' + e.message)
+  } finally {
+    syncLoading.value = false
+  }
+}
+
+const handleSyncLikeCount = async () => {
+  likeSyncLoading.value = true
+  try {
+    const res = await updateLikeCount()
+    if (res.data.code === 0) {
+      message.success('点赞数同步完成')
+      fetchData()
+    } else {
+      message.error('同步失败，' + res.data.message)
+    }
+  } catch (e: any) {
+    message.error('同步失败：' + e.message)
+  } finally {
+    likeSyncLoading.value = false
   }
 }
 

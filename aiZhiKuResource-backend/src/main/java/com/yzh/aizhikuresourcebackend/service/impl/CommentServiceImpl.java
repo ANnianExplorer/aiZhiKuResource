@@ -1,5 +1,6 @@
 package com.yzh.aizhikuresourcebackend.service.impl;
 
+import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
@@ -29,8 +30,10 @@ import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -58,6 +61,7 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
     private StringRedisTemplate stringRedisTemplate;
 
     @Resource
+    @Lazy
     private CommentLikeService commentLikeService;
 
     /**
@@ -542,11 +546,47 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
         this.syncReplyCount();
     }
 
+    /**
+     * 同步回复数（管理端）
+     */
     @Override
+    @Scheduled(fixedRate = 86400000) // 1天
+    @Transactional
     public void syncReplyCount() {
+        List<Comment> commentList = this.list();
+        if (commentList.isEmpty()) return;
+        List<Comment> updateCountComentList = new ArrayList<>();
+        List<Map<String, Object>> countMaps = this.baseMapper.selectMaps(
+                new QueryWrapper<Comment>()
+                        .select("parentId", "count(*) as total")
+                        .isNotNull("parentId")
+                        .groupBy("parentId")
+        );
+        Map<Long, Long> replyCountMap = countMaps.stream()
+                .filter(m -> m.get("parentId") != null)
+                .collect(Collectors.toMap(
+                        m -> Long.parseLong(m.get("parentId").toString()),
+                        m -> Long.parseLong(m.get("total").toString())
+                ));
 
+        commentList.forEach(comment -> {
+            Long newReplyCount = replyCountMap.getOrDefault(comment.getId(), 0L);
+            if (newReplyCount != comment.getReplyCount().longValue()) {
+                updateCountComentList.add(comment);
+                comment.setReplyCount(newReplyCount.intValue());
+            }
+        });
+        if (CollUtil.isNotEmpty(updateCountComentList)) {
+            try {
+                this.updateBatchById(updateCountComentList);
+                log.info("更新回复数成功：{}", updateCountComentList);
+            } catch (Exception e) {
+                log.error("更新回复数失败：{}", updateCountComentList);
+            }
+        }
     }
 
+    // todo 后续统一做
     @Override
     public void updateHotScore() {
 

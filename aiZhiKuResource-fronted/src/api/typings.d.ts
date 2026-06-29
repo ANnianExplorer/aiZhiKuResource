@@ -533,8 +533,8 @@ declare namespace API {
     parentId?: number
     rootId?: number
     content?: string
-    targetType: string
-    targetId: number
+    targetType?: string
+    targetId?: number
     commentUserId?: number
     startTime?: string
     endTime?: string

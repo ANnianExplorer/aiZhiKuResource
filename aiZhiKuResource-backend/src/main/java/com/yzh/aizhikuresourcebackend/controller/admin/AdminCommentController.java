@@ -9,6 +9,7 @@ import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.CommentRevi
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.comment.admin.CommentAdminVO;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
+import com.yzh.aizhikuresourcebackend.service.CommentLikeService;
 import com.yzh.aizhikuresourcebackend.service.CommentService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -31,6 +32,9 @@ public class AdminCommentController {
     @Resource
     private CommentService commentService;
 
+    @Resource
+    private CommentLikeService commentLikeService;
+
     /**
      * 审核评论
      */
@@ -49,5 +53,23 @@ public class AdminCommentController {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
         Page<CommentAdminVO> commentPage = commentService.getCommentsForAdmin(request);
         return ResultUtils.success(commentPage);
+    }
+
+    /**
+     * 同步评论回复数
+     */
+    @PostMapping("/syncReplyCount")
+    public BaseResponse<Boolean> syncReplyCount() {
+        commentService.syncReplyCount();
+        return ResultUtils.success(true);
+    }
+
+    /**
+     * 更新评论 点赞 数
+     */
+    @PostMapping("/updateLikeCount")
+    public BaseResponse<Boolean> updateLikeCount() {
+        commentLikeService.syncCommentLikeCountToDB();
+        return ResultUtils.success(true);
     }
 }

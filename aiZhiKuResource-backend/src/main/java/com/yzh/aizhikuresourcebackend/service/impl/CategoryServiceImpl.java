@@ -568,6 +568,7 @@ public class CategoryServiceImpl extends ServiceImpl<CategoryMapper, Category> i
      */
     @Scheduled(fixedRate = 3600000)
     @Override
+    @Transactional
     public void syncResourceCount() {
         List<Category> categories = this.list();
         List<Category> toUpdate = new ArrayList<>();
