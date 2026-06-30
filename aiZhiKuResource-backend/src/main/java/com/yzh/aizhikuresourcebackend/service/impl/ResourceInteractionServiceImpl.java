@@ -20,6 +20,7 @@ import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.manager.ResourceRouter;
+import com.yzh.aizhikuresourcebackend.manager.cache.CommonCacheManager;
 import com.yzh.aizhikuresourcebackend.mapper.ResourceInteractionMapper;
 import com.yzh.aizhikuresourcebackend.service.FavoriteFolderService;
 import com.yzh.aizhikuresourcebackend.service.PictureService;
@@ -29,10 +30,13 @@ import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.yzh.aizhikuresourcebackend.manager.cache.CommonCacheManager.CacheLevel;
+
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.*;
@@ -61,10 +65,14 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
     private FavoriteFolderService favoriteFolderService;
 
     @Resource
-    private StringRedisTemplate stringRedisTemplate; // 后续整合 门面模式得 RedisCacheManager
+    private CommonCacheManager commonCacheManager;
 
     @Resource
     private ResourceRouter resourceRouter;
+
+    // TTL 常量
+    private static final long LIKE_COUNT_CACHE_HOURS = 2L;   // 2 小时快照
+    private static final Duration INTERACTION_DELTA_TTL = Duration.ofHours(2);
 
     /**
      * 点赞/取消点赞
@@ -210,9 +218,8 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
 
         // 3. 获取 总计数 情况，需要注意的是，这里的计数是一个热点数据，直接从 Redis 读取，如果 Redis 无值，则回源 DB，并且写回 Redis，避免每次都访问 DB
         // 计数从 Redis 读取，Redis 无值时回源 DB
-        CountResult recode = getCountFromRedisOrDb(targetType, targetId, InteractionTypeEnum.LIKE.getValue(), 0);
-        status.setLikeCount(recode.total);
-        status.setFavoriteCount(recode.total);
+        status.setLikeCount(getCountFromRedisOrDb(targetType, targetId, InteractionTypeEnum.LIKE.getValue(), 0).total);
+        status.setFavoriteCount(getCountFromRedisOrDb(targetType, targetId, InteractionTypeEnum.FAVORITE.getValue(), 0).total);
 
         return status;
     }
@@ -653,8 +660,12 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
         return voPage;
     }
     // ====== 刷新 计数 相关 ======
+    @Scheduled(fixedRate = 43200000) // 每 24 小时执行一次
+    @Transactional
     @Override
     public void syncInteractionCount() {
+//        Map<String, Integer> likeMap = commonCacheManager.drainCounters(CommonCacheManager.CACHE_COMMENT_LIKE_DELTA);
+//        Map<String, Integer> favorite = commonCacheManager.drainCounters(CommonCacheManager.CACHE_RESOURCE_FAVORITE_COUNT);
 
     }
 
@@ -726,20 +737,37 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
                 .eq(ResourceInteraction::getInteractionType, type.getValue()));
     }
 
+    // ── incrementCount / decrementCount 改为 invalidate ──────────
+    // 之前的bug：`CACHE_RESOURCE_LIKE_COUNT` 空间同时被快照读（`getCounter`）和计数写（`increment`）使用。INCR 无法知道 key 过期前的真实基数。
+    // 逻辑：点赞写入 DB 后，让 Redis 快照失效；
+    //   下次读取 getCountFromRedisOrDb 时 Redis miss → 从 DB 重建正确总量
+    //   代价：点赞后首次读 count 多一次 DB 查询（SELECT COUNT，极轻量，完全可接受）
+
     /**
      * Redis 计数递增，key 格式：aiZhiKu:resource:{type}:count:{targetType}:{targetId}
      */
     private void incrementCount(String targetType, Long targetId, String type) {
-        String key = "aiZhiKu:resource:" + type + ":count:" + targetType + ":" + targetId;
-        stringRedisTemplate.opsForValue().increment(key);
+        String key = targetType + ":" + targetId;
+        String cacheName = (InteractionTypeEnum.LIKE.getValue()).equals(type)
+                ? CommonCacheManager.CACHE_RESOURCE_LIKE_COUNT
+                : CommonCacheManager.CACHE_RESOURCE_FAVORITE_COUNT;
+//        commonCacheManager.increment(cacheName, key,
+//                INTERACTION_DELTA_TTL.toMinutes(), TimeUnit.MINUTES);
+        // 快照失效，下次读取自动从 DB 重建，彻底消除快照与 INCR 的数据错误
+        commonCacheManager.invalidate(cacheName, key, CacheLevel.DISTRIBUTED);
     }
 
     /**
      * Redis 计数递减，key 格式：aiZhiKu:resource:{type}:count:{targetType}:{targetId}
      */
     private void decrementCount(String targetType, Long targetId, String type) {
-        String key = "aiZhiKu:resource:" + type + ":count:" + targetType + ":" + targetId;
-        stringRedisTemplate.opsForValue().decrement(key);
+        String key = targetType + ":" + targetId;
+        String cacheName = (InteractionTypeEnum.LIKE.getValue()).equals(type)
+                ? CommonCacheManager.CACHE_RESOURCE_LIKE_COUNT
+                : CommonCacheManager.CACHE_RESOURCE_FAVORITE_COUNT;
+//        commonCacheManager.decrement(cacheName, key,
+//                INTERACTION_DELTA_TTL.toMinutes(), TimeUnit.MINUTES);
+        commonCacheManager.invalidate(cacheName, key, CacheLevel.DISTRIBUTED);
     }
 
     /**
@@ -799,32 +827,65 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
     /**
      * 从 Redis 读取计数，Redis 无值时回源 DB
      */
+    // ── getCountFromRedisOrDb（快照型，直接接入 get()） ─────────
+    // 原来：手动 GET → miss → DB → SET，还混用 delta/snapshot 语义
+    // 现在：Cache-Aside 语义清晰，门面统一管理
     private CountResult getCountFromRedisOrDb(String targetType, Long targetId, String type, int days) {
-        String key = "aiZhiKu:resource:" + type + ":count:" + targetType + ":" + targetId;
-        String val1 = stringRedisTemplate.opsForValue().get(key);
 
-        int dbCount;
-        int recentCount = 0;
+        String cacheName = (InteractionTypeEnum.LIKE.getValue()).equals(type)
+                ? CommonCacheManager.CACHE_RESOURCE_LIKE_COUNT
+                : CommonCacheManager.CACHE_RESOURCE_FAVORITE_COUNT;
 
-        // 查总数
-        LambdaQueryWrapper<ResourceInteraction> eq = new LambdaQueryWrapper<ResourceInteraction>()
-                .eq(ResourceInteraction::getTargetType, targetType)
-                .eq(ResourceInteraction::getTargetId, targetId)
-                .eq(ResourceInteraction::getInteractionType, type);
+        // ── 总量：Redis 优先，miss 才回源 DB ────────────────────
+        String totalKey = targetType + ":" + targetId;
+        Integer total = commonCacheManager.getCounter(cacheName, totalKey);
 
-        if (val1 != null) {
-            dbCount = Integer.parseInt(val1);
-        } else {
-            dbCount = Math.toIntExact(this.count(eq));
-            stringRedisTemplate.opsForValue().set(key, String.valueOf(dbCount), 2, TimeUnit.HOURS);
+        /**
+         * 当然还可以直接使用 门面的 get()，put()
+         * Integer total = commonCacheManager.get(
+         *     cacheName,
+         *     totalKey,
+         *     () -> Math.toIntExact(this.count(eq)),   // loader：DB 查总量
+         *     CacheLevel.DISTRIBUTED,
+         *     120   // 2 小时 = 120 分钟
+         * );
+         */
+
+        if (total == null) {
+            // redis 没有缓存，回源 DB
+            LambdaQueryWrapper<ResourceInteraction> eq = new LambdaQueryWrapper<ResourceInteraction>()
+                    .eq(ResourceInteraction::getTargetType, targetType)
+                    .eq(ResourceInteraction::getTargetId, targetId)
+                    .eq(ResourceInteraction::getInteractionType, type);
+            total = Math.toIntExact(this.count(eq));
+            /**
+             * commonCacheManager.put(
+             *   cacheName,
+             *   totalKey,
+             *   total,
+             *   CacheLevel.DISTRIBUTED,
+             *   120
+             * )
+             */
+            commonCacheManager.setCounter(cacheName, totalKey, total, LIKE_COUNT_CACHE_HOURS, TimeUnit.HOURS);
         }
 
+        int recent = 0;
         // 查最近N天
         if (days > 0) {
-            String keyRecent = "aiZhiKu:resource:" + type + ":count:" + targetType + ":" + targetId + ":recent" + days;
-            String val2 = stringRedisTemplate.opsForValue().get(keyRecent);
-            if (val2 != null) {
-                recentCount = Integer.parseInt(val2);
+            String recentKey = targetType + ":" + targetId + ":recent" + days;
+            /**
+             * Integer cachedRecent = commonCacheManager.get(
+             *     cacheName,
+             *     recentKey,
+             *     () -> Math.toIntExact(this.count(recentEq)),
+             *     CacheLevel.DISTRIBUTED,
+             *     120
+             * );
+             */
+            Integer cachedRecent = commonCacheManager.getCounter(cacheName, recentKey);
+            if (cachedRecent != null) {
+                recent = cachedRecent;
             } else {
                 Calendar calendar = Calendar.getInstance();
                 calendar.add(Calendar.DAY_OF_YEAR, -days);
@@ -834,13 +895,11 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
                         .eq(ResourceInteraction::getTargetId, targetId)
                         .eq(ResourceInteraction::getInteractionType, type)
                         .ge(ResourceInteraction::getCreateTime, since);
-                recentCount = Math.toIntExact(this.count(recentEq));
-                stringRedisTemplate.opsForValue().set(keyRecent, String.valueOf(recentCount), 2, TimeUnit.HOURS);
-                log.info("资源互动计数回源 DB: targetType={}, targetId={}, type={}, dbCount={}, recent{}DaysCount={}",
-                        targetType, targetId, type, dbCount, days, recentCount);
+                recent = Math.toIntExact(this.count(recentEq));
+                commonCacheManager.setCounter(cacheName, recentKey, recent, LIKE_COUNT_CACHE_HOURS, TimeUnit.HOURS);
             }
         }
-        return new CountResult(dbCount, recentCount);
+        return new CountResult(total, recent);
     }
 
     /**

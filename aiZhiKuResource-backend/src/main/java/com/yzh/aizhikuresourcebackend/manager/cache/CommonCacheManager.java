@@ -5,6 +5,9 @@ import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 /**
@@ -83,6 +86,17 @@ public class CommonCacheManager {
 
     /** 用户端分类树缓存空间 */
     public static final String CACHE_CATEGORY_USER_TREE = "categoryUserTree";
+
+    // ==================== 缓存空间常量（新增互动/评论业务） ====================
+
+    /** 评论点赞 delta 计数空间（key = commentId，value = 相对 DB 的增量） */
+    public static final String CACHE_COMMENT_LIKE_DELTA = "comment:like:delta";
+
+    /** 资源点赞总量快照空间（key = targetType:targetId，value = 总量） */
+    public static final String CACHE_RESOURCE_LIKE_COUNT = "resource:like:count";
+
+    /** 资源收藏总量快照空间 */
+    public static final String CACHE_RESOURCE_FAVORITE_COUNT = "resource:favorite:count";
 
     // ==================== 缓存策略枚举 ====================
 
@@ -307,5 +321,67 @@ public class CommonCacheManager {
             redisCacheManager.put(cacheName, key, JSONUtil.toJsonStr(loaded), expireMinutes);
         }
         return loaded;
+    }
+
+
+    // ==================== 计数器 API 仅 DISTRIBUTED 有效 ====================
+
+    /**
+     * 原子自增计数器（计数器型 Redis 操作，仅 DISTRIBUTED 有效）
+     *
+     * @param cacheName 缓存空间名称
+     * @param key       计数 key（如评论 ID 的字符串形式）
+     * @param ttl       过期时间
+     * @param unit      时间单位
+     */
+    public void increment(String cacheName, String key, long ttl, TimeUnit unit) {
+        redisCacheManager.increment(cacheName, key, ttl, unit);
+    }
+
+    /**
+     * 原子自减计数器
+     */
+    public void decrement(String cacheName, String key, long ttl, TimeUnit unit) {
+        redisCacheManager.decrement(cacheName, key, ttl, unit);
+    }
+
+    /**
+     * 获取单个计数器值
+     *
+     * @return 计数值，key 不存在时返回 null
+     */
+    public Integer getCounter(String cacheName, String key) {
+        return redisCacheManager.getCounter(cacheName, key);
+    }
+
+    /**
+     * 批量获取计数器（保序，用于 batchGetRedisLikeDeltas 等场景）
+     *
+     * @param cacheName 缓存空间名称
+     * @param keys      key 列表（有序）
+     * @return Map<key, 计数值>，不存在的 key 不包含在 map 中
+     */
+    public Map<String, Integer> batchGetCounters(String cacheName, List<String> keys) {
+        return redisCacheManager.batchGetCounters(cacheName, keys);
+    }
+
+    /**
+     * 写入计数器快照（用于 DB 同步后回写 Redis）
+     */
+    public void setCounter(String cacheName, String key, int value, long ttl, TimeUnit unit) {
+        redisCacheManager.setCounter(cacheName, key, value, ttl, unit);
+    }
+
+    /**
+     * 排水操作：扫描并原子清空指定缓存空间内所有计数器，返回业务 key → 计数值映射
+     * <p>
+     * 内部使用 SCAN 游标（非阻塞）+ Lua 脚本（MGET+DEL 原子）实现。
+     * 调用方拿到 Map 后负责写 DB。
+     *
+     * @param cacheName 缓存空间名称（如 CACHE_COMMENT_LIKE_DELTA）
+     * @return Map<业务key, 计数值>，空间为空时返回空 Map
+     */
+    public Map<String, Integer> drainCounters(String cacheName) {
+        return redisCacheManager.drainCounters(cacheName);
     }
 }

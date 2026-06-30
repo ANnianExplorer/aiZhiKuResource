@@ -4,10 +4,15 @@ import cn.hutool.core.util.RandomUtil;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.jetbrains.annotations.NotNull;
+import org.springframework.data.redis.core.Cursor;
+import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
+import java.util.*;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -57,32 +62,13 @@ import java.util.concurrent.TimeUnit;
  * </pre>
  *
  * @author yzh
- * @since 2026/6/22
  * @see CaffeineCacheManager 本地缓存
  * @see CommonCacheManager 通用缓存门面
+ * @since 2026/6/22
  */
 @Component
 @Slf4j
 public class RedisCacheManager {
-
-    /**
-     * Spring Redis 模板类，封装了 Redis 的基本操作
-     * <p>
-     * StringRedisTemplate vs RedisTemplate：
-     * - StringRedisTemplate：key 和 value 都是 String，序列化简单
-     * - RedisTemplate：支持自定义序列化器（JSON/JDK 等）
-     * - 这里选择 StringRedisTemplate，因为缓存值由调用方自行序列化为 JSON
-     */
-    @Resource
-    private StringRedisTemplate stringRedisTemplate;
-
-    /**
-     * Redis String 类型操作对象
-     * <p>
-     * 提供 set/get/incr 等基本操作，通过 @PostConstruct 初始化，
-     * 避免构造函数注入时 Redis 连接未就绪的问题。
-     */
-    private ValueOperations<String, String> valueOperations;
 
     /**
      * 缓存 key 前缀
@@ -91,7 +77,6 @@ public class RedisCacheManager {
      * 命名规范：项目名:业务模块:具体key
      */
     private static final String KEY_PREFIX = "aiZhiKu:";
-
     /**
      * 是否启用随机过期偏移（防止缓存雪崩）
      * <p>
@@ -102,7 +87,6 @@ public class RedisCacheManager {
      * 实际过期时间 = 600 + random(0, 300) = 600~900 秒
      */
     private static final boolean RANDOM_EXPIRE_OFFSET = true;
-
     /**
      * 随机偏移范围（秒）
      * <p>
@@ -111,6 +95,23 @@ public class RedisCacheManager {
      * - 低并发场景：减小偏移范围，过期更均匀
      */
     private static final int RANDOM_OFFSET_MAX_SECONDS = 300;
+    /**
+     * Spring Redis 模板类，封装了 Redis 的基本操作
+     * <p>
+     * StringRedisTemplate vs RedisTemplate：
+     * - StringRedisTemplate：key 和 value 都是 String，序列化简单
+     * - RedisTemplate：支持自定义序列化器（JSON/JDK 等）
+     * - 这里选择 StringRedisTemplate，因为缓存值由调用方自行序列化为 JSON
+     */
+    @Resource
+    private StringRedisTemplate stringRedisTemplate;
+    /**
+     * Redis String 类型操作对象
+     * <p>
+     * 提供 set/get/incr 等基本操作，通过 @PostConstruct 初始化，
+     * 避免构造函数注入时 Redis 连接未就绪的问题。
+     */
+    private ValueOperations<String, String> valueOperations;
 
     /**
      * 初始化 ValueOperations
@@ -230,5 +231,152 @@ public class RedisCacheManager {
      */
     private String buildKey(String cacheName, String key) {
         return KEY_PREFIX + cacheName + ":" + key;
+    }
+
+    // ==================== 计数器操作（用于点赞 delta、互动计数） ====================
+
+    /**
+     * 原子自增，同时刷新 TTL
+     * <p>
+     * 使用场景：点赞 +1，每次操作都刷新过期时间，防止热门评论 key 过期丢失 delta
+     *
+     * @param cacheName 缓存空间名称
+     * @param key       缓存 key（如评论 ID）
+     * @param ttl       过期时间
+     * @param unit      时间单位
+     */
+    public void increment(String cacheName, String key, long ttl, TimeUnit unit) {
+        String redisKey = buildKey(cacheName, key);
+        stringRedisTemplate.opsForValue().increment(redisKey);
+        stringRedisTemplate.expire(redisKey, ttl, unit);
+    }
+
+    /**
+     * 原子自减，同时刷新 TTL
+     */
+    public void decrement(String cacheName, String key, long ttl, TimeUnit unit) {
+        String redisKey = buildKey(cacheName, key);
+        stringRedisTemplate.opsForValue().decrement(redisKey);
+        stringRedisTemplate.expire(redisKey, ttl, unit);
+    }
+
+    /**
+     * 获取 单个 计数器值
+     */
+    public Integer getCounter(String cacheName, String key) {
+        String redisKey = buildKey(cacheName, key);
+        String val = valueOperations.get(redisKey);
+        return val == null ? null : Integer.parseInt(val);
+    }
+    /**
+     * 批量获取计数器（保序）
+     * <p>
+     * 使用场景：批量读取评论点赞 delta，一次 MGET 替代 N 次 GET
+     * 关键：参数用 List 而非 Set，保证 keys 与返回 values 的下标一一对应
+     *
+     * @param cacheName 缓存空间名称
+     * @param keys      key 列表（有序，与返回值下标对应）
+     * @return Map<key, 计数值>，key 不存在时不出现在 map 中
+     */
+    public Map<String, Integer> batchGetCounters(String cacheName, List<String> keys) {
+        if (keys == null || keys.isEmpty()) return Collections.emptyMap();
+        // 遍历得到 redisKeys
+        List<String> redisKeys = keys.stream()
+                .map(key -> buildKey(cacheName, key))
+                .toList();
+        List<String> values = stringRedisTemplate.opsForValue().multiGet(redisKeys);
+        HashMap<String, Integer> hashMap = new HashMap<>();
+        if (values != null) {
+            for (int i = 0; i < keys.size(); i++) {
+                String val = values.get(i);
+                if (val != null) {
+                    hashMap.put(keys.get(i), Integer.parseInt(val));
+                }
+            }
+        }
+        return hashMap;
+    }
+
+    /**
+     * 设置计数器值（用于从 DB 同步回 Redis 的快照写入）
+     */
+    public void setCounter(String cacheName, String key, int value, long ttl, TimeUnit unit) {
+        String redisKey = buildKey(cacheName, key);
+        long expireSeconds = unit.toSeconds(ttl);
+
+        // 复用 put() 的随机偏移逻辑，防止批量写入后 key 同时失效引发雪崩
+        if (RANDOM_EXPIRE_OFFSET) {
+            expireSeconds += RandomUtil.randomInt(0, RANDOM_OFFSET_MAX_SECONDS);
+        }
+
+        valueOperations.set(redisKey, String.valueOf(value), expireSeconds, TimeUnit.SECONDS);
+    }
+    /**
+     * 排水操作：扫描缓存空间内所有 key，原子读取计数值后批量删除
+     * <p>
+     * 专为定时同步任务设计（如 syncCommentLikeCountToDB）：
+     * 1. SCAN 游标分批扫描该空间下全部 key（非阻塞，替代 O(N) 阻塞的 KEYS 命令）
+     * 2. Lua 脚本原子执行 MGET + DEL：两步合并为单个 Redis 命令，
+     *    消除 "MGET 之后、DEL 之前 新 INCR 写入被误删" 的时间窗口竞态
+     * 3. 返回 Map<业务key, 计数值>，供调用方写 DB
+     * <p>
+     * 该方法仅适合在定时任务（低频调用）中使用，不可在请求链路中调用。
+     *
+     * @param cacheName 缓存空间名称
+     * @return Map<业务key（不含前缀）, 计数值>，若空间内无 key 返回空 Map
+     */
+    public Map<String, Integer> drainCounters(String cacheName) {
+        String pattern = buildKey(cacheName, "*");
+
+        // Step 1: SCAN 游标收集所有 key（非阻塞，count=200 控制每批扫描量）
+        List<String> keyList = new ArrayList<>();
+        ScanOptions options = ScanOptions.scanOptions().match(pattern).count(200).build();
+        try (Cursor<String> cursor = stringRedisTemplate.scan(options)) {
+            cursor.forEachRemaining(keyList::add);
+        }
+        if (keyList.isEmpty()) return Collections.emptyMap();
+
+        // Step 2: Lua 脚本原子执行 MGET + DEL
+        //   Redis 保证同一 Lua 脚本内所有命令原子执行，
+        //   MGET 读到值后 DEL 立即删除，不存在中间窗口
+        DefaultRedisScript<List<Object>> script = getListDefaultRedisScript();
+
+        // execute 对 List 返回类型不会返回 null（Lua 空表 → 空 List），直接使用
+        List<Object> values = stringRedisTemplate.execute(script, keyList);
+
+        // Step 3: 组装结果，去除 Redis key 前缀还原业务 key
+        Map<String, Integer> result = new HashMap<>();
+        String prefix = buildKey(cacheName, ""); // "aiZhiKu:{cacheName}:"
+        for (int i = 0; i < keyList.size(); i++) {
+            Object val = values.get(i);
+            if (val == null) continue;
+            try {
+                String businessKey = keyList.get(i).substring(prefix.length());
+                result.put(businessKey, Integer.parseInt(val.toString()));
+            } catch (NumberFormatException e) {
+                log.error("drainCounters 解析失败: key={}", keyList.get(i));
+            }
+        }
+
+        log.info("drainCounters: 空间={}, 排水 {} 个 key", cacheName, result.size());
+        return result;
+    }
+
+    /**
+     * 获取 Lua 脚本
+     */
+    @NotNull
+    private static DefaultRedisScript<List<Object>> getListDefaultRedisScript() {
+        String luaScript = "local vals = redis.call('MGET', unpack(KEYS)) " +
+                        "redis.call('DEL', unpack(KEYS)) " +
+                        "return vals";
+
+        // DefaultRedisScript 指定泛型，避免原始类型警告；Class 强转为具体泛型类型
+        DefaultRedisScript<List<Object>> script = new DefaultRedisScript<>();
+        script.setScriptText(luaScript);
+        @SuppressWarnings("unchecked")
+        Class<List<Object>> listType = (Class<List<Object>>) (Class<?>) List.class;
+        script.setResultType(listType);
+        return script;
     }
 }

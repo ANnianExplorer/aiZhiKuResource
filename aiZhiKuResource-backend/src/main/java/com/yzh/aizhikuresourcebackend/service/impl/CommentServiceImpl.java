@@ -292,7 +292,7 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
         }
         try {
             // 事务处理
-            this.removeBatchByIds(commentList.stream().map(Comment::getId).toList());
+            this.removeBatchByIds(commentList);
         } catch (DataAccessException e) {
             log.error("删除子评论失败: {}", e.getMessage());
             throw new BusinessException(ErrorCode.SYSTEM_ERROR, "删除子评论失败");
