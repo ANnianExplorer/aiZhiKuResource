@@ -13,6 +13,7 @@ import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.service.ResourceInteractionService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
+import com.yzh.aizhikuresourcebackend.utils.IpUtils;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.*;
@@ -45,7 +46,9 @@ public class ResourceInteractionController {
     public BaseResponse<Boolean> toggleLike(@RequestBody InteractionLikeRequest request, HttpServletRequest httpRequest) {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
         Long userId = UserContext.getUserId();
-        boolean result = resourceInteractionService.toggleLike(userId, request, httpRequest);
+        String ip = IpUtils.getClientIp(httpRequest);
+        String userAgent = httpRequest.getHeader("User-Agent");
+        boolean result = resourceInteractionService.toggleLike(userId, request, ip, userAgent);
         return ResultUtils.success(result);
     }
 
@@ -61,7 +64,9 @@ public class ResourceInteractionController {
                                                 HttpServletRequest httpRequest) {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
         Long userId = UserContext.getUserId();
-        boolean result = resourceInteractionService.toggleFavorite(userId, request, httpRequest);
+        String ip = IpUtils.getClientIp(httpRequest);
+        String userAgent = httpRequest.getHeader("User-Agent");
+        boolean result = resourceInteractionService.toggleFavorite(userId, request, ip, userAgent);
         return ResultUtils.success(result);
     }
 

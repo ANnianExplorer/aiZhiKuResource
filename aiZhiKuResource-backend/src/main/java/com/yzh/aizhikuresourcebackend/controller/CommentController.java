@@ -10,6 +10,7 @@ import com.yzh.aizhikuresourcebackend.domain.vo.interaction.comment.MyCommentVO;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.service.CommentService;
+import com.yzh.aizhikuresourcebackend.utils.IpUtils;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
@@ -36,9 +37,11 @@ public class CommentController {
      * 新增评论
      */
     @PostMapping("/add")
-    public BaseResponse<CommentVO> addComment(@RequestBody CommentAddRequest request, HttpServletRequest httpServletRequest) {
+    public BaseResponse<CommentVO> addComment(@RequestBody CommentAddRequest request, HttpServletRequest httpRequest) {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
-        CommentVO commentVO = commentService.addComment(UserContext.getUserId(), request, httpServletRequest);
+        String ip = IpUtils.getClientIp(httpRequest);
+        String userAgent = httpRequest.getHeader("User-Agent");
+        CommentVO commentVO = commentService.addComment(UserContext.getUserId(), request, ip, userAgent);
         return ResultUtils.success(commentVO);
     }
 

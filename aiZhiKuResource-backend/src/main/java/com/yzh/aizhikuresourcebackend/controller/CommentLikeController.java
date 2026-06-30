@@ -7,6 +7,7 @@ import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.CommentLike
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.service.CommentLikeService;
+import com.yzh.aizhikuresourcebackend.utils.IpUtils;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
@@ -33,9 +34,11 @@ public class CommentLikeController {
      * 新增评论
      */
     @PostMapping("/like")
-    public BaseResponse<Boolean> toggleCommentLike(@RequestBody CommentLikeRequest request, HttpServletRequest httpServletRequest) {
+    public BaseResponse<Boolean> toggleCommentLike(@RequestBody CommentLikeRequest request, HttpServletRequest httpRequest) {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
-        boolean liked = commentLikeService.toggleCommentLike(UserContext.getUserId(), request, httpServletRequest);
+        String ip = IpUtils.getClientIp(httpRequest);
+        String userAgent = httpRequest.getHeader("User-Agent");
+        boolean liked = commentLikeService.toggleCommentLike(UserContext.getUserId(), request, ip, userAgent);
         return ResultUtils.success(liked);
     }
 

@@ -109,7 +109,7 @@
             />
             <div class="resource-info">
               <a @click="goToResource(record)" class="resource-link">
-                {{ record.targetTitle || (targetTypeMap[record.targetType] || record.targetType) + ' #' + record.targetId }}
+                {{ record.targetTitle || (RESOURCE_TYPE_LABEL[record.targetType] || record.targetType) + ' #' + record.targetId }}
               </a>
               <span class="resource-id">{{ record.targetType }} #{{ record.targetId }}</span>
             </div>
@@ -127,14 +127,14 @@
           <a-popover trigger="hover" placement="topLeft">
             <template #content>
               <div class="review-detail">
-                <div><strong>状态：</strong>{{ statusTextMap[record.status] }}</div>
+                <div><strong>状态：</strong>{{ COMMENT_STATUS_LABEL[record.status] }}</div>
                 <div v-if="record.reviewerName"><strong>审核人：</strong>{{ record.reviewerName }}</div>
                 <div v-if="record.reviewMessage"><strong>审核信息：</strong>{{ record.reviewMessage }}</div>
                 <div v-if="record.reviewTime"><strong>审核时间：</strong>{{ formatDateTime(record.reviewTime) }}</div>
               </div>
             </template>
-            <a-tag :color="statusColorMap[record.status]" style="cursor: pointer">
-              {{ statusTextMap[record.status] }}
+            <a-tag :color="COMMENT_STATUS_COLOR[record.status]" style="cursor: pointer">
+              {{ COMMENT_STATUS_LABEL[record.status] }}
             </a-tag>
           </a-popover>
           <div v-if="record.reviewMessage" class="review-msg-cell">
@@ -215,11 +215,16 @@ import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import {
   getComments1 as adminGetComments,
-  deleteComment1 as adminReviewComment,
+  reviewComment as adminReviewComment,
   syncReplyCount,
   updateLikeCount,
 } from '@/api/adminCommentController'
 import { SyncOutlined } from '@ant-design/icons-vue'
+import {
+  COMMENT_STATUS_COLOR,
+  COMMENT_STATUS_LABEL,
+  RESOURCE_TYPE_LABEL,
+} from '@/constants/comment'
 import dayjs from 'dayjs'
 import type { Dayjs } from 'dayjs'
 
@@ -234,10 +239,11 @@ const activeTab = ref('picture')
 const fallbackImg =
   'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAiIGhlaWdodD0iNDAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjZjVmNWY1Ii8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGRvbWluYW50LWJhc2VsaW5lPSJtaWRkbGUiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZpbGw9IiNjY2MiIGZvbnQtc2l6ZT0iMTAiPm5vPC90ZXh0Pjwvc3ZnPg=='
 
-const targetTypeMap: Record<string, string> = { picture: '图片', document: '文档', video: '视频' }
-const adminPathMap: Record<string, string> = { picture: '/admin/pictureManage', document: '/admin/pictureManage', video: '/admin/pictureManage' }
-const statusTextMap: Record<number, string> = { 0: '待审核', 1: '已通过', 2: '已拒绝', 3: '已隐藏' }
-const statusColorMap: Record<number, string> = { 0: 'orange', 1: 'green', 2: 'red', 3: 'default' }
+const adminPathMap: Record<string, string> = {
+  picture: '/admin/pictureManage',
+  document: '/admin/pictureManage',
+  video: '/admin/pictureManage',
+}
 
 const queryParams = reactive({
   current: 1,

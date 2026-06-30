@@ -3,7 +3,6 @@ package com.yzh.aizhikuresourcebackend.service;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.CommentLikeRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.CommentLike;
-import jakarta.servlet.http.HttpServletRequest;
 
 import java.util.Map;
 import java.util.Set;
@@ -21,7 +20,7 @@ public interface CommentLikeService extends IService<CommentLike> {
      * @param request 点赞请求对象，包含评论ID
      * @return 点赞成功返回true，取消点赞成功返回false
      */
-    boolean toggleCommentLike(Long userId, CommentLikeRequest request, HttpServletRequest httpRequest);
+    boolean toggleCommentLike(Long userId, CommentLikeRequest request, String ip, String userAgent);
 
     /**
      * 批量获取评论点赞状态

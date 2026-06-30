@@ -17,15 +17,21 @@ AI 智库资源网站，一个面向个人与团队的资源管理、共享与�
 - 空间资源分析
 - 以图搜图
 - AI 扩图
+- 资源分类树管理
 - 独立管理员平台
-- 资源详情页互动与 AI 解析入口占位
+- 评论系统（发表/回复/审核/点赞，子回复分页，rootId 树查询）
+- 互动系统（资源点赞/收藏，收藏夹管理，互动数据统计）
+- 我的互动（我的点赞/收藏/评论历史）
+- 管理端互动管理（互动记录/资源统计/评论审核）
 
 后续计划扩展：
 
 - 文档、视频、模板、素材包等多类型资源
-- 评论、点赞、收藏、浏览量、下载量
+- 浏览量、下载量统计
 - AI 资源解析、AI 审核、智能标签
 - 团队审核流与资源共享审批
+- 评论通知（comment_message 表已设计）
+- 举报处理（report 表已设计）
 - 后台统计监控与运营数据看板
 
 ## 项目截图
@@ -82,11 +88,12 @@ AI 智库资源网站，一个面向个人与团队的资源管理、共享与�
 - Sa-Token
 - Knife4j / OpenAPI 3
 - Tencent Cloud COS
+- Aliyun SMS
 - Hutool
 - Jsoup
 - Caffeine
 - Disruptor
-- WebSocket 依赖预留
+- WebSocket
 
 ## 项目架构
 
@@ -106,15 +113,16 @@ aiZhiKuResource-fronted/src
 ├── access/              # 路由权限控制
 ├── api/                 # OpenAPI 生成的接口请求
 ├── assets/              # 静态资源
-├── components/          # 通用组件、资源组件、图片组件
-├── constants/           # 常量与枚举
+├── components/          # 通用组件、资源组件、图片组件、评论面板
+├── constants/           # 常量与枚举（picture/space/credential/wechat）
 ├── layouts/             # 用户端布局和管理员平台布局
 ├── pages/               # 页面
-│   ├── admin/           # 管理员平台页面
+│   ├── admin/           # 管理员平台页面（登录/控制台/图片管理/互动管理/评论管理/分类管理）
 │   ├── analyze/         # 空间分析页面
+│   ├── interaction/     # 互动页面（我的点赞/我的收藏/我的评论）
 │   ├── picture/         # 图片上传、详情等页面
 │   ├── space/           # 空间相关页面
-│   └── user/            # 登录注册页面
+│   └── user/            # 登录注册 + 绑定手机/邮箱/微信
 ├── router/              # 路由配置
 ├── stores/              # Pinia 状态
 ├── styles/              # 全局主题样式
@@ -153,6 +161,15 @@ aiZhiKuResource-backend/src/main/java/com/yzh/aizhikuresourcebackend
 - `SpaceController`：空间创建、编辑、删除、查询、空间权限列表
 - `SpaceUserController`：团队空间成员管理
 - `SpaceAnalyzeController`：空间容量、分类、标签、用户上传行为、排行分析
+- `CategoryController`：资源分类树 CRUD、状态管理、资源数同步
+- `ResourceInteractionController`：点赞/收藏 toggle、互动状态查询、我的点赞/收藏、点赞用户列表
+- `FavoriteFolderController`：收藏夹 CRUD
+- `CommentController`：评论发表/编辑/删除、评论列表、我的评论
+- `CommentLikeController`：评论点赞/取消
+- `AdminResourceInteractionController`：管理端互动记录/资源统计/趋势/排行
+- `AdminCommentController`：管理端评论列表/审核/同步回复数/同步点赞数
+- `WechatController`：微信公众号 QR 登录、事件回调
+- `UserBindController`：手机/邮箱/微信绑定与解绑
 - `AdminUserController`：管理员用户管理
 - `FileController`：后台文件相关能力
 
@@ -190,16 +207,17 @@ aiZhiKuResource-backend/src/main/java/com/yzh/aizhikuresourcebackend
 
 ### 独立管理员平台
 
-- `/admin/login` 管理员登录页
+- `/admin/login` 管理员登录页（独立于用户登录）
 - `/admin/dashboard` 管理员控制台
 - 用户管理
-- 图片管理
-- 空间管理
+- 图片管理（支持按 ID 搜索跳转）
+- 空间管理 + 空间分析
+- 分类管理（树形分类 CRUD、状态开关、资源数同步）
 - 批量创建图片
-- 空间分析入口
-- 待开发模块入口：评论管理、AI 审核、系统监控等
+- 互动管理：互动数据（互动记录/资源统计）、评论管理（审核/同步工具）
+- 待开发模块入口：AI 审核、系统监控
 
-管理员平台复用现有登录接口，登录后校验 `userRole === admin`。
+管理员平台有独立登录页，登录后校验 `userRole === admin`。
 
 ### AI 与智能能力
 
@@ -211,17 +229,19 @@ aiZhiKuResource-backend/src/main/java/com/yzh/aizhikuresourcebackend
 - AI 审核入口
 - 智能标签与摘要入口
 
-### 资源互动入口
+### 资源互动
 
-当前已完成前端骨架：
+已完整实现前后端：
 
-- 点赞
-- 收藏
-- 评论
-- 相关资源
-- AI 解析
-
-这些功能目前是 UI 和组件边界，真实接口将在后续阶段接入。
+- 资源点赞/取消（Redis 计数 + 定时同步 DB）
+- 资源收藏/取消（收藏夹分组管理）
+- 评论发表/编辑/删除（逻辑删除，15 分钟内可编辑）
+- 评论回复（支持三层深度，rootId 树查询，子回复分页）
+- 评论点赞（Redis delta 模式 + CASE WHEN 批量同步）
+- @回复显示（replyToUserName 批量填充）
+- 我的互动历史（我的点赞/收藏/评论，支持筛选）
+- 管理端互动管理（互动记录/资源统计/评论审核/同步工具）
+- 互动操作栏组件 `InteractionBar`（点赞 + 收藏 + 评论 + 分享，自主管理状态）
 
 ## 资源网站 UI 改造
 
@@ -344,23 +364,31 @@ npm run build-only
 /my_space                 我的空间
 /space/:id                空间详情
 /search_picture           以图搜图结果
+/my/likes                 我的点赞
+/my/favorites             我的收藏
+/my/comments              我的评论
 /admin/login              管理员登录
 /admin/dashboard          管理员控制台
 /admin/userManage         用户管理
 /admin/pictureManage      图片管理
 /admin/spaceManage        空间管理
+/admin/spaceAnalyze       空间分析
+/admin/categoryManage     分类管理
+/admin/interactionManage  互动管理
+/admin/commentManage      评论管理
 ```
 
 ## 后续规划
 
-- 接入真实评论、点赞、收藏接口
 - 接入浏览量、下载量统计
 - 扩展文档、视频、模板、素材包等资源类型
 - 完善 AI 资源解析与 AI 审核
+- 评论通知系统（comment_message 表已设计）
+- 举报处理流程（report 表已设计）
 - 完善团队资源共享审批流
-- 管理员平台接入真实统计看板
+- 管理员平台接入真实统计看板（趋势图表/热门排行已有 Stub）
 - 优化后台管理页移动端体验
 
 ## 项目说明
 
-当前项目正处于从“图片资源管理系统”向“AI 智库资源网站”演进的阶段。图片是当前最完整的资源类型，前端和架构已经为多类型资源、资源互动、AI 能力和后台治理预留扩展空间。
+当前项目正处于从”图片资源管理系统”向”AI 智库资源网站”演进的阶段。图片是当前最完整的资源类型，互动功能（点赞/收藏/评论）已完整实现前后端，前端和架构已为多类型资源、AI 能力和后台治理预留扩展空间。

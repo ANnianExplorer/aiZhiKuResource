@@ -5,31 +5,14 @@
       <span class="comment-count">{{ total }} 条评论</span>
     </div>
 
-    <!-- 评论输入框 -->
-    <div class="comment-input-area">
-      <a-avatar :size="36" :src="loginUserStore.loginUser.userAvatar" />
-      <div class="input-wrapper">
-        <a-textarea
-          v-model:value="commentText"
-          placeholder="说点什么..."
-          :rows="2"
-          :maxlength="2000"
-          show-count
-        />
-        <div class="input-actions">
-          <span class="input-hint">{{ commentText.length }}/2000</span>
-          <a-button
-            type="primary"
-            size="small"
-            :disabled="!commentText.trim()"
-            :loading="submitting"
-            @click="handleSubmitComment"
-          >
-            发表评论
-          </a-button>
-        </div>
-      </div>
-    </div>
+    <!-- 顶部评论输入框 -->
+    <CommentInputBox
+      v-model="commentText"
+      placeholder="说点什么..."
+      :loading="submitting"
+      submit-label="发表评论"
+      @submit="handleSubmitComment"
+    />
 
     <a-divider style="margin: 16px 0" />
 
@@ -38,122 +21,27 @@
       <a-spin :spinning="loading" tip="加载中...">
         <template v-if="commentList.length">
           <div v-for="comment in commentList" :key="comment.id" class="comment-item">
-            <!-- 主评论 -->
-            <div class="comment-main">
-              <a-avatar :size="36" :src="comment.userAvatar" />
-              <div class="comment-body">
-                <div class="comment-meta">
-                  <span class="comment-author">{{ comment.userName || '匿名用户' }}</span>
-                  <a-tag
-                    v-if="comment.userId === Number(targetId)"
-                    color="blue"
-                    :bordered="false"
-                    size="small"
-                    >作者</a-tag
-                  >
-                  <span class="comment-time">{{ formatTime(comment.createTime) }}</span>
-                  <a-tag v-if="comment.isEdited" size="small" :bordered="false" class="edited-tag"
-                    >已编辑</a-tag
-                  >
-                </div>
-
-                <!-- 回复目标提示 -->
-                <div v-if="comment.replyToUserName" class="reply-hint">
-                  回复 <span class="reply-target">@{{ comment.replyToUserName }}</span>
-                </div>
-
-                <!-- 评论内容 -->
-                <div v-if="editingId !== comment.id" class="comment-content">
-                  {{ comment.content }}
-                </div>
-                <!-- 编辑模式 -->
-                <div v-else class="edit-area">
-                  <a-textarea v-model:value="editText" :rows="2" :maxlength="2000" show-count />
-                  <div class="edit-actions">
-                    <a-button size="small" @click="editingId = null">取消</a-button>
-                    <a-button
-                      type="primary"
-                      size="small"
-                      :disabled="!editText.trim()"
-                      :loading="editLoading"
-                      @click="handleEditComment(comment.id!)"
-                    >
-                      保存
-                    </a-button>
-                  </div>
-                </div>
-
-                <!-- 评论图片 -->
-                <div v-if="comment.images?.length" class="comment-images">
-                  <a-image-preview-group>
-                    <a-image
-                      v-for="(img, idx) in comment.images"
-                      :key="idx"
-                      :src="img"
-                      :width="80"
-                    />
-                  </a-image-preview-group>
-                </div>
-
-                <!-- 操作栏 -->
-                <div class="comment-actions">
-                  <button class="action-link" @click="startReply(comment)">
-                    <MessageOutlined />
-                    <span>回复</span>
-                  </button>
-                  <button
-                    class="action-link"
-                    :class="{ liked: comment.liked }"
-                    @click="handleLikeComment(comment)"
-                  >
-                    <LikeOutlined />
-                    <span>{{ comment.likeCount ?? 0 }}</span>
-                  </button>
-                  <template v-if="isOwner(comment.userId)">
-                    <button v-if="canEdit(comment)" class="action-link" @click="startEdit(comment)">
-                      <EditOutlined />
-                      <span>编辑</span>
-                    </button>
-                    <a-popconfirm
-                      title="确定删除这条评论吗？"
-                      ok-text="确定"
-                      cancel-text="取消"
-                      @confirm="handleDeleteComment(comment.id!)"
-                    >
-                      <button class="action-link danger">
-                        <DeleteOutlined />
-                        <span>删除</span>
-                      </button>
-                    </a-popconfirm>
-                  </template>
-                </div>
-
-                <!-- 回复输入框 -->
-                <div v-if="replyTarget?.id === comment.id" class="reply-input-area">
-                  <a-textarea
-                    v-model:value="replyText"
-                    :placeholder="`回复 @${comment.userName}...`"
-                    :rows="2"
-                    :maxlength="2000"
-                    show-count
-                  />
-                  <div class="reply-actions">
-                    <a-button size="small" @click="replyTarget = null; replyText = ''">取消</a-button>
-                    <a-button
-                      type="primary"
-                      size="small"
-                      :disabled="!replyText.trim()"
-                      :loading="replyLoading"
-                      @click="handleSubmitReply(comment)"
-                    >
-                      回复
-                    </a-button>
-                  </div>
-                </div>
-
-                <!-- 子回复列表 -->
-                <div v-if="(comment.replyCount ?? 0) > 0" class="replies-section">
-                  <!-- replyCount <= 2 时自动展示初始回复，> 2 时需要手动展开 -->
+            <CommentItem
+              :comment="comment"
+              :author-id="targetId"
+              :editing-id="editingId"
+              v-model:edit-text="editText"
+              :edit-loading="editLoading"
+              :reply-target="replyTarget"
+              v-model:reply-text="replyText"
+              :reply-loading="replyLoading"
+              @reply="startReply"
+              @like="handleLikeComment"
+              @start-edit="startEdit"
+              @confirm-edit="handleEditComment"
+              @cancel-edit="editingId = null"
+              @delete="handleDeleteComment"
+              @submit-reply="handleSubmitReply"
+              @cancel-reply="replyTarget = null; replyText = ''"
+            >
+              <!-- 子回复区域 -->
+              <template v-if="(comment.replyCount ?? 0) > 0" #replies>
+                <div class="replies-section">
                   <div
                     v-if="!expandedComments.has(comment.id!) && (comment.replyCount ?? 0) > 2"
                     class="expand-replies"
@@ -163,105 +51,31 @@
                     展开 {{ comment.replyCount }} 条回复
                   </div>
 
-                  <template
-                    v-if="expandedComments.has(comment.id!) || (comment.replyCount ?? 0) <= 2"
-                  >
+                  <template v-if="expandedComments.has(comment.id!) || (comment.replyCount ?? 0) <= 2">
                     <div
                       v-for="reply in repliesMap[comment.id!] || []"
                       :key="reply.id"
                       class="comment-item reply-item"
                     >
-                      <a-avatar :size="28" :src="reply.userAvatar" />
-                      <div class="comment-body">
-                        <div class="comment-meta">
-                          <span class="comment-author">{{ reply.userName || '匿名用户' }}</span>
-                          <span v-if="reply.replyToUserName" class="reply-inline">
-                            回复 <span class="reply-target">@{{ reply.replyToUserName }}</span>
-                          </span>
-                          <span class="comment-time">{{ formatTime(reply.createTime) }}</span>
-                        </div>
-                        <div v-if="editingId !== reply.id" class="comment-content">
-                          {{ reply.content }}
-                        </div>
-                        <div v-else class="edit-area">
-                          <a-textarea
-                            v-model:value="editText"
-                            :rows="2"
-                            :maxlength="2000"
-                            show-count
-                          />
-                          <div class="edit-actions">
-                            <a-button size="small" @click="editingId = null">取消</a-button>
-                            <a-button
-                              type="primary"
-                              size="small"
-                              :disabled="!editText.trim()"
-                              :loading="editLoading"
-                              @click="handleEditComment(reply.id!)"
-                            >
-                              保存
-                            </a-button>
-                          </div>
-                        </div>
-                        <div class="comment-actions">
-                          <button class="action-link" @click="startReply(comment, reply)">
-                            <MessageOutlined />
-                            <span>回复</span>
-                          </button>
-                          <button
-                            class="action-link"
-                            :class="{ liked: reply.liked }"
-                            @click="handleLikeComment(reply)"
-                          >
-                            <LikeOutlined />
-                            <span>{{ reply.likeCount ?? 0 }}</span>
-                          </button>
-                          <template v-if="isOwner(reply.userId)">
-                            <button
-                              v-if="canEdit(reply)"
-                              class="action-link"
-                              @click="startEdit(reply)"
-                            >
-                              <EditOutlined />
-                              <span>编辑</span>
-                            </button>
-                            <a-popconfirm
-                              title="确定删除这条评论吗？"
-                              ok-text="确定"
-                              cancel-text="取消"
-                              @confirm="handleDeleteComment(reply.id!)"
-                            >
-                              <button class="action-link danger">
-                                <DeleteOutlined />
-                                <span>删除</span>
-                              </button>
-                            </a-popconfirm>
-                          </template>
-                        </div>
-
-                        <!-- 子回复的回复输入框 -->
-                        <div v-if="replyTarget?.id === reply.id" class="reply-input-area">
-                          <a-textarea
-                            v-model:value="replyText"
-                            :placeholder="`回复 @${reply.userName}...`"
-                            :rows="2"
-                            :maxlength="2000"
-                            show-count
-                          />
-                          <div class="reply-actions">
-                            <a-button size="small" @click="replyTarget = null; replyText = ''">取消</a-button>
-                            <a-button
-                              type="primary"
-                              size="small"
-                              :disabled="!replyText.trim()"
-                              :loading="replyLoading"
-                              @click="handleSubmitReply(comment, reply)"
-                            >
-                              回复
-                            </a-button>
-                          </div>
-                        </div>
-                      </div>
+                      <CommentItem
+                        :comment="reply"
+                        :is-reply="true"
+                        :parent-comment="comment"
+                        :editing-id="editingId"
+                        v-model:edit-text="editText"
+                        :edit-loading="editLoading"
+                        :reply-target="replyTarget"
+                        v-model:reply-text="replyText"
+                        :reply-loading="replyLoading"
+                        @reply="startReply"
+                        @like="handleLikeComment"
+                        @start-edit="startEdit"
+                        @confirm-edit="handleEditComment"
+                        @cancel-edit="editingId = null"
+                        @delete="handleDeleteComment"
+                        @submit-reply="handleSubmitReply"
+                        @cancel-reply="replyTarget = null; replyText = ''"
+                      />
                     </div>
 
                     <!-- 子回复分页器 -->
@@ -281,9 +95,7 @@
                           <span class="reply-page-info">
                             {{ repliesCurrent[comment.id!] || 1 }} /
                             {{ Math.ceil((repliesTotal[comment.id!] || 0) / repliesPageSize) || 1 }}
-                            <span class="reply-total"
-                              >共 {{ repliesTotal[comment.id!] || 0 }} 条</span
-                            >
+                            <span class="reply-total">共 {{ repliesTotal[comment.id!] || 0 }} 条</span>
                           </span>
                           <a-button
                             size="small"
@@ -304,11 +116,11 @@
                     </div>
                   </template>
                 </div>
-              </div>
-            </div>
+              </template>
+            </CommentItem>
           </div>
 
-          <!-- 分页 -->
+          <!-- 顶级评论分页 -->
           <div v-if="total > pageSize" class="pagination-wrapper">
             <a-pagination
               v-model:current="current"
@@ -319,6 +131,7 @@
             />
           </div>
         </template>
+
         <div v-else-if="!loading" class="empty-state">
           <div class="empty-icon">
             <CommentOutlined />
@@ -332,26 +145,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { message } from 'ant-design-vue'
-import {
-  CommentOutlined,
-  DeleteOutlined,
-  DownOutlined,
-  EditOutlined,
-  LikeOutlined,
-  MessageOutlined,
-  UpOutlined,
-} from '@ant-design/icons-vue'
+import { CommentOutlined, DownOutlined, UpOutlined } from '@ant-design/icons-vue'
 import { useLoginUserStore } from '@/stores/useLoginUserStore'
 import { addComment, deleteComment, editComment, getComments } from '@/api/commentController'
 import { toggleCommentLike } from '@/api/commentLikeController'
-import dayjs from 'dayjs'
-import relativeTime from 'dayjs/plugin/relativeTime'
-import 'dayjs/locale/zh-cn'
-
-dayjs.extend(relativeTime)
-dayjs.locale('zh-cn')
+import CommentInputBox from './CommentInputBox.vue'
+import CommentItem from './CommentItem.vue'
 
 const props = defineProps<{
   targetType: string
@@ -387,24 +188,7 @@ const repliesTotal = reactive<Record<number, number>>({})
 const repliesLoading = reactive<Record<number, boolean>>({})
 const repliesPageSize = 5
 
-// ===== 工具 =====
-const isOwner = (userId?: number) => {
-  return (
-    userId && loginUserStore.loginUser.id && Number(userId) === Number(loginUserStore.loginUser.id)
-  )
-}
-
-const canEdit = (comment: API.CommentVO) => {
-  if (!comment.createTime) return false
-  return dayjs().diff(dayjs(comment.createTime), 'minute') <= 2
-}
-
-const formatTime = (time?: string) => {
-  if (!time) return ''
-  return dayjs(time).fromNow()
-}
-
-// ===== 获取评论列表 =====
+// ===== 评论列表 =====
 const fetchComments = async () => {
   loading.value = true
   try {
@@ -417,7 +201,6 @@ const fetchComments = async () => {
     if (res.data.code === 0 && res.data.data) {
       commentList.value = res.data.data.records ?? []
       total.value = res.data.data.total ?? 0
-      // 将后端返回的初始回复填入 repliesMap（replyCount <= 2 的评论直接展示）
       for (const c of commentList.value) {
         if (c.id && c.replies?.length) {
           repliesMap[c.id] = c.replies
@@ -460,8 +243,8 @@ const handleSubmitComment = async () => {
 }
 
 // ===== 回复 =====
-const startReply = (comment: API.CommentVO, replyTo?: API.CommentVO) => {
-  replyTarget.value = replyTo || comment
+const startReply = (primaryComment: API.CommentVO, replyTo?: API.CommentVO) => {
+  replyTarget.value = replyTo || primaryComment
   replyText.value = ''
 }
 
@@ -470,7 +253,6 @@ const handleSubmitReply = async (parentComment: API.CommentVO, replyTo?: API.Com
   replyLoading.value = true
   try {
     const target = replyTo || replyTarget.value!
-    // parentId: 回复谁就挂在谁下面（顶级评论 or 子回复），后端 depth>2 会自动平铺
     const parentId = replyTo ? replyTo.id : parentComment.id
     const res = await addComment({
       targetType: props.targetType,
@@ -484,12 +266,8 @@ const handleSubmitReply = async (parentComment: API.CommentVO, replyTo?: API.Com
       message.success('回复成功')
       replyText.value = ''
       replyTarget.value = null
-      // 更新被回复评论 + 顶级评论的回复数
-      if (replyTo) {
-        replyTo.replyCount = (replyTo.replyCount ?? 0) + 1
-      }
+      if (replyTo) replyTo.replyCount = (replyTo.replyCount ?? 0) + 1
       parentComment.replyCount = (parentComment.replyCount ?? 0) + 1
-      // 刷新回复列表（回到第1页）
       await loadReplies(parentComment, 1)
     } else {
       message.error('回复失败，' + res.data.message)
@@ -501,63 +279,128 @@ const handleSubmitReply = async (parentComment: API.CommentVO, replyTo?: API.Com
   }
 }
 
-// ===== 编辑 =====
+// ===== 编辑（乐观更新） =====
 const startEdit = (comment: API.CommentVO) => {
   editingId.value = comment.id!
   editText.value = comment.content || ''
 }
 
+const findComment = (commentId: number): API.CommentVO | undefined => {
+  const inList = commentList.value.find((c) => c.id === commentId)
+  if (inList) return inList
+  for (const replies of Object.values(repliesMap)) {
+    const inReplies = replies.find((r) => r.id === commentId)
+    if (inReplies) return inReplies
+  }
+  return undefined
+}
+
 const handleEditComment = async (commentId: number) => {
-  if (!editText.value.trim()) return
+  const newContent = editText.value.trim()
+  if (!newContent) return
+  const target = findComment(commentId)
+  if (!target) return
+
+  const prevContent = target.content
+  const prevIsEdited = target.isEdited
+  target.content = newContent
+  target.isEdited = true
+  editingId.value = null
+  editText.value = ''
+
   editLoading.value = true
   try {
-    const res = await editComment({
-      id: commentId,
-      content: editText.value.trim(),
-    })
-    if (res.data.code === 0) {
-      message.success('编辑成功')
-      editingId.value = null
-      editText.value = ''
-      fetchComments()
-    } else {
+    const res = await editComment({ id: commentId, content: newContent })
+    if (res.data.code !== 0) {
+      target.content = prevContent
+      target.isEdited = prevIsEdited
+      editingId.value = commentId
+      editText.value = newContent
       message.error('编辑失败，' + res.data.message)
+    } else {
+      message.success('编辑成功')
     }
   } catch (e: any) {
+    target.content = prevContent
+    target.isEdited = prevIsEdited
+    editingId.value = commentId
+    editText.value = newContent
     message.error('编辑失败：' + e.message)
   } finally {
     editLoading.value = false
   }
 }
 
-// ===== 删除 =====
+// ===== 删除（乐观更新） =====
 const handleDeleteComment = async (commentId: number) => {
-  try {
-    const res = await deleteComment({ id: commentId })
-    if (res.data.code === 0) {
-      message.success('删除成功')
-      fetchComments()
-    } else {
-      message.error('删除失败，' + res.data.message)
+  const rootIdx = commentList.value.findIndex((c) => c.id === commentId)
+  if (rootIdx !== -1) {
+    const [removed] = commentList.value.splice(rootIdx, 1)
+    total.value = Math.max(0, total.value - 1)
+    try {
+      const res = await deleteComment({ id: commentId })
+      if (res.data.code === 0) {
+        message.success('删除成功')
+      } else {
+        commentList.value.splice(rootIdx, 0, removed)
+        total.value += 1
+        message.error('删除失败，' + res.data.message)
+      }
+    } catch (e: any) {
+      commentList.value.splice(rootIdx, 0, removed)
+      total.value += 1
+      message.error('删除失败：' + e.message)
     }
-  } catch (e: any) {
-    message.error('删除失败：' + e.message)
+    return
+  }
+
+  for (const [rootIdStr, replies] of Object.entries(repliesMap)) {
+    const replyIdx = replies.findIndex((r) => r.id === commentId)
+    if (replyIdx !== -1) {
+      const rootId = Number(rootIdStr)
+      const [removed] = replies.splice(replyIdx, 1)
+      const parent = commentList.value.find((c) => c.id === rootId)
+      if (parent) parent.replyCount = Math.max(0, (parent.replyCount ?? 1) - 1)
+      try {
+        const res = await deleteComment({ id: commentId })
+        if (res.data.code === 0) {
+          message.success('删除成功')
+        } else {
+          replies.splice(replyIdx, 0, removed)
+          if (parent) parent.replyCount = (parent.replyCount ?? 0) + 1
+          message.error('删除失败，' + res.data.message)
+        }
+      } catch (e: any) {
+        replies.splice(replyIdx, 0, removed)
+        if (parent) parent.replyCount = (parent.replyCount ?? 0) + 1
+        message.error('删除失败：' + e.message)
+      }
+      return
+    }
   }
 }
 
-// ===== 点赞 =====
+// ===== 点赞（乐观更新） =====
 const handleLikeComment = async (comment: API.CommentVO) => {
   if (!comment.id) return
+  if (!loginUserStore.loginUser.id) {
+    message.warning('请先登录')
+    return
+  }
+  const prevLiked = comment.liked
+  const prevCount = comment.likeCount ?? 0
+  comment.liked = !prevLiked
+  comment.likeCount = prevCount + (comment.liked ? 1 : -1)
   try {
     const res = await toggleCommentLike({ commentId: comment.id } as any)
-    if (res.data.code === 0) {
-      const liked = res.data.data
-      comment.liked = liked
-      comment.likeCount = (comment.likeCount ?? 0) + (liked ? 1 : -1)
-    } else {
+    if (res.data.code !== 0) {
+      comment.liked = prevLiked
+      comment.likeCount = prevCount
       message.error('操作失败，' + res.data.message)
     }
   } catch (e: any) {
+    comment.liked = prevLiked
+    comment.likeCount = prevCount
     message.error('操作失败：' + e.message)
   }
 }
@@ -591,7 +434,6 @@ const collapseReplies = (commentId: number) => {
   expandedComments.value.delete(commentId)
 }
 
-// ===== 初始化 =====
 onMounted(() => {
   fetchComments()
 })
@@ -622,55 +464,6 @@ onMounted(() => {
   color: var(--az-text-tertiary);
 }
 
-/* ===== 评论输入框 ===== */
-.comment-input-area {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-}
-
-.input-wrapper {
-  flex: 1;
-  min-width: 0;
-}
-
-.input-wrapper :deep(.ant-input-textarea) {
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.5);
-  border: 1px solid var(--az-border-subtle);
-  transition: all 0.2s ease;
-}
-
-.input-wrapper :deep(.ant-input-textarea:hover),
-.input-wrapper :deep(.ant-input-textarea-focused) {
-  border-color: var(--az-accent);
-  background: rgba(255, 255, 255, 0.72);
-}
-
-.input-wrapper :deep(.ant-input-textarea textarea) {
-  border: none;
-  box-shadow: none;
-  background: transparent;
-}
-
-.input-wrapper :deep(.ant-input-textarea-count) {
-  font-size: 11px;
-  color: var(--az-text-tertiary);
-}
-
-.input-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 8px;
-}
-
-.input-hint {
-  font-size: 12px;
-  color: var(--az-text-tertiary);
-}
-
-/* ===== 评论列表 ===== */
 .comment-list {
   min-height: 120px;
 }
@@ -686,147 +479,6 @@ onMounted(() => {
   border-bottom: none;
 }
 
-.comment-main {
-  display: flex;
-  gap: 12px;
-  width: 100%;
-}
-
-.comment-body {
-  flex: 1;
-  min-width: 0;
-}
-
-.comment-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 6px;
-  flex-wrap: wrap;
-}
-
-.comment-author {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--az-text-primary);
-}
-
-.comment-time {
-  font-size: 12px;
-  color: var(--az-text-tertiary);
-}
-
-.edited-tag {
-  font-size: 11px;
-}
-
-.reply-hint {
-  font-size: 12px;
-  color: var(--az-text-tertiary);
-  margin-bottom: 4px;
-}
-
-.reply-target {
-  color: var(--az-accent-strong);
-  font-weight: 500;
-}
-
-.reply-inline {
-  font-size: 12px;
-  color: var(--az-text-tertiary);
-}
-
-.comment-content {
-  font-size: 14px;
-  line-height: 1.6;
-  color: var(--az-text-primary);
-  word-break: break-word;
-  white-space: pre-wrap;
-}
-
-/* ===== 评论图片 ===== */
-.comment-images {
-  margin-top: 8px;
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.comment-images :deep(.ant-image) {
-  border-radius: 8px;
-  overflow: hidden;
-}
-
-/* ===== 操作栏 ===== */
-.comment-actions {
-  display: flex;
-  gap: 16px;
-  margin-top: 8px;
-}
-
-.action-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  font-size: 12px;
-  color: var(--az-text-tertiary);
-  transition: color 0.2s ease;
-}
-
-.action-link:hover {
-  color: var(--az-accent-strong);
-}
-
-.action-link.liked {
-  color: var(--az-accent-strong);
-}
-
-.action-link.danger:hover {
-  color: #e85d3a;
-}
-
-/* ===== 编辑区 ===== */
-.edit-area {
-  margin-top: 8px;
-}
-
-.edit-area :deep(.ant-input-textarea) {
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.5);
-}
-
-.edit-actions {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-  margin-top: 6px;
-}
-
-/* ===== 回复输入框 ===== */
-.reply-input-area {
-  margin-top: 10px;
-  padding: 12px;
-  border-radius: 12px;
-  background: rgba(0, 0, 0, 0.02);
-}
-
-.reply-input-area :deep(.ant-input-textarea) {
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.6);
-}
-
-.reply-actions {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-  margin-top: 6px;
-}
-
-/* ===== 子回复 ===== */
 .replies-section {
   margin-top: 10px;
   padding-left: 4px;
@@ -854,11 +506,6 @@ onMounted(() => {
   opacity: 0.8;
 }
 
-.load-more-replies {
-  padding: 4px 0;
-}
-
-/* ===== 子回复分页器 ===== */
 .reply-pagination {
   padding: 8px 0;
   display: flex;
@@ -883,7 +530,6 @@ onMounted(() => {
   margin-left: 4px;
 }
 
-/* ===== 分页 ===== */
 .pagination-wrapper {
   display: flex;
   justify-content: center;
@@ -891,7 +537,6 @@ onMounted(() => {
   padding: 12px;
 }
 
-/* ===== 空状态 ===== */
 .empty-state {
   display: flex;
   flex-direction: column;

@@ -8,7 +8,6 @@ import com.yzh.aizhikuresourcebackend.domain.entity.Comment;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.comment.CommentVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.comment.MyCommentVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.comment.admin.CommentAdminVO;
-import jakarta.servlet.http.HttpServletRequest;
 
 /**
 * @author yzh
@@ -22,9 +21,11 @@ public interface CommentService extends IService<Comment> {
      *
      * @param userId 用户ID
      * @param request 评论请求对象，包含资源ID、评论内容、父评论ID等信息
+     * @param ip 用户IP地址
+     * @param userAgent 用户浏览器信息
      * @return 评论信息，包含评论ID等详细信息
      */
-    CommentVO addComment(Long userId, CommentAddRequest request, HttpServletRequest httpRequest);
+    CommentVO addComment(Long userId, CommentAddRequest request, String ip, String userAgent);
 
     /**
      * 编辑评论

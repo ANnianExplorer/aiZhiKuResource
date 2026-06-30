@@ -6,8 +6,6 @@ import com.baomidou.mybatisplus.extension.service.IService;
 import com.yzh.aizhikuresourcebackend.domain.dto.interaction.*;
 import com.yzh.aizhikuresourcebackend.domain.entity.ResourceInteraction;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.*;
-import com.yzh.aizhikuresourcebackend.domain.vo.interaction.ResourceInteractionStatsVO;
-import jakarta.servlet.http.HttpServletRequest;
 
 import java.util.List;
 
@@ -22,19 +20,21 @@ public interface ResourceInteractionService extends IService<ResourceInteraction
      * 点赞/取消点赞
      * @param userId 用户ID
      * @param request 点赞请求参数
-     * @param httpRequest HttpServletRequest对象，用于获取请求信息
+     * @param ip 用户IP地址
+     * @param userAgent 用户浏览器信息
      * @return 返回操作是否成功
      */
-    boolean toggleLike(Long userId, InteractionLikeRequest request, HttpServletRequest httpRequest);
+    boolean toggleLike(Long userId, InteractionLikeRequest request, String ip, String userAgent);
 
     /**
      * 收藏/取消收藏
      * @param userId 用户ID
      * @param request 收藏请求参数
-     * @param httpRequest HttpServletRequest对象，用于获取请求信息
+     * @param ip 用户IP地址
+     * @param userAgent 用户浏览器信息
      * @return 返回操作是否成功
      */
-    boolean toggleFavorite(Long userId, InteractionFavoriteRequest request, HttpServletRequest httpRequest);
+    boolean toggleFavorite(Long userId, InteractionFavoriteRequest request, String ip, String userAgent);
 
     /**
      * 查询互动状态

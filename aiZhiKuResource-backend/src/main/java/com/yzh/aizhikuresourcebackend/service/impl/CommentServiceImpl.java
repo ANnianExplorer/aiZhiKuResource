@@ -3,10 +3,12 @@ package com.yzh.aizhikuresourcebackend.service.impl;
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
+import cn.hutool.http.HtmlUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.yzh.aizhikuresourcebackend.constant.SortFieldsConstant;
 import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.*;
 import com.yzh.aizhikuresourcebackend.domain.entity.Comment;
 import com.yzh.aizhikuresourcebackend.domain.entity.ResourceInfo;
@@ -24,10 +26,8 @@ import com.yzh.aizhikuresourcebackend.mapper.CommentMapper;
 import com.yzh.aizhikuresourcebackend.service.CommentLikeService;
 import com.yzh.aizhikuresourcebackend.service.CommentService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
-import com.yzh.aizhikuresourcebackend.utils.IpUtils;
 import com.yzh.aizhikuresourcebackend.utils.JsonUtils;
 import jakarta.annotation.Resource;
-import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
 import org.springframework.context.annotation.Lazy;
@@ -69,11 +69,13 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
      *
      * @param userId  用户 ID
      * @param request 评论请求对象，包含资源ID、评论内容、父评论ID等信息
+     * @param ip      用户IP地址
+     * @param userAgent 用户代理
      * @return 评论信息，包含评论ID等详细信息
      */
     @Override
     @Transactional
-    public CommentVO addComment(Long userId, CommentAddRequest request, HttpServletRequest httpRequest) {
+    public CommentVO addComment(Long userId, CommentAddRequest request, String ip, String userAgent) {
         // 1. 校验用户 是否 合理
         validateFormUser(userId, false, null);
 
@@ -97,6 +99,17 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
         comment.setTargetType(targetType);
         comment.setTargetId(targetId);
         comment.setUserId(userId);
+        // 评论内容未做 XSS 防护
+        // `comment.setContent(content)` 直接存储用户输入，
+        // `contentFormat` 字段支持 `"html"` 格式。一旦前端按 HTML 渲染，存储型 XSS 可被利用
+        // 存储前净化（Hutool 内置过滤危险标签）
+        if ("html".equals(contentFormat)) {
+            content = HtmlUtil.filter(content);
+        }
+        // 纯文本格式则直接转义
+        if ("text".equals(contentFormat)) {
+            content = HtmlUtil.escape(content);
+        }
         comment.setContent(content);
         comment.setContentFormat(contentFormat != null ? contentFormat : "text");
         // 评论附图（最多3张）
@@ -143,8 +156,8 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
         }
         // 来源信息
         comment.setSource("web");
-        comment.setIp(IpUtils.getClientIp(httpRequest));
-        comment.setUserAgent(httpRequest.getHeader("User-Agent"));
+        comment.setIp(ip);
+        comment.setUserAgent(userAgent);
 
         // 默认状态
         comment.setLikeCount(0);
@@ -161,6 +174,16 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
 
         boolean save = this.save(comment);
         ThrowUtils.throwIf(!save, ErrorCode.SYSTEM_ERROR, "保存评论失败");
+
+        // 解决问题：根评论的 `rootId` 在 `save()` 前赋值，持久化为 null
+        // save() 之后，id 已回填，再更新 rootId
+        if (comment.getParentId() == null) {
+            this.lambdaUpdate()
+                    .eq(Comment::getId, comment.getId())
+                    .set(Comment::getRootId, comment.getId())
+                    .update();
+            comment.setRootId(comment.getId()); // 同步更新内存对象，供 convertToVO 使用
+        }
 
         log.info("发表评论: userId={}, targetType={}, targetId={}, commentId={}",
                 userId, request.getTargetType(), request.getTargetId(), comment.getId());
@@ -245,13 +268,23 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
      * @param comment 父评论
      */
     private void deleteChildrenComments(Comment comment) {
-        // 一次性查出来所有的子层id
         // 因为有 rootId，所以这里用 rootId，直接查出来整个树
+
+        // bug 修复： B3：删除 depth=1 评论时，depth=2 子评论变孤儿
+        // 解决办法：判断depth，然后根据 parentId 来完成非顶级评论的子评论删除
         LambdaQueryWrapper<Comment> queryWrapper = new LambdaQueryWrapper<>();
-        queryWrapper
-                .eq(Comment::getRootId, comment.getId())
-                // 排除自己
-                .ne(Comment::getId, comment.getId());
+
+        if (comment.getDepth() == 0) {
+            // 根评论，删除整棵树
+            queryWrapper
+                    .eq(Comment::getRootId, comment.getId())
+                    .ne(Comment::getId, comment.getId());
+        } else {
+            // 非根评论，删除该评论的所有子评论
+            // 非根评论（depth=1）：通过 parentId 找直接子评论（depth=2）
+            // 由于最大深度=2，depth=2 无子评论，递归到此终止
+            queryWrapper.eq(Comment::getParentId, comment.getId());
+        }
         List<Comment> commentList = this.list(queryWrapper);
         if (commentList == null || commentList.isEmpty()) {
             log.info("没有子评论");
@@ -363,8 +396,10 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
                         .collect(Collectors.toMap(User::getId, User::getUserName));
             }
         }
+        // 7. 批量查询所有前三条子评论，避免每个comment都要去getTopReplies，造成 N + 1 问题
+        Map<Long, List<CommentVO>> repliesMap = batchGetTopReplies(commentIds, 3, userId);
 
-        // 7. 构建 VO
+        // 8. 构建 VO
         Page<CommentVO> commentVOPage = new Page<>(request.getCurrent(), request.getPageSize(), page.getTotal());
         final Map<Long, String> finalReplyToNameMap = replyToUserNameMap;
         commentVOPage.setRecords(
@@ -395,13 +430,79 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
                                 }
                             } else {
                                 // 顶级评论：填充初始子回复
-                                commentVO.setReplies(getTopReplies(comment.getId(), 3, userId));
+                                commentVO.setReplies(repliesMap.getOrDefault(comment.getId(), List.of()));
                             }
                             return commentVO;
                         })
                         .collect(Collectors.toList())
         );
         return commentVOPage;
+    }
+
+    /**
+     * 批量查询所有前三条子评论
+     *
+     * @param rootCommentIds 评论ID列表
+     * @param limit      子评论数量限制
+     * @param userId     用户ID
+     * @return Map<Long, List < CommentVO>>，key为评论ID，value为对应的子评论列表
+     */
+    private Map<Long, List<CommentVO>> batchGetTopReplies(Set<Long> rootCommentIds, int limit, Long userId) {
+        if (CollUtil.isEmpty(rootCommentIds)) return Collections.emptyMap();
+
+        // 一次查出所有相关子回复，按创建时间升序（保证每组前 N 正确）
+        List<Comment> allReplies = this.list(new LambdaQueryWrapper<Comment>()
+                .in(Comment::getRootId, rootCommentIds)
+                .isNotNull(Comment::getParentId)
+                .eq(Comment::getStatus, 1)
+                .orderByAsc(Comment::getCreateTime)
+        );
+        if (allReplies.isEmpty()) return Collections.emptyMap();
+
+        // 批量查用户信息
+        Set<Long> allUserIds = new HashSet<>();
+        allReplies.forEach(r -> {
+            allUserIds.add(r.getUserId());
+            if (r.getReplyToUserId() != null) allUserIds.add(r.getReplyToUserId());
+        });
+        Map<Long, UserVO> userMap = userService.listByIds(allUserIds).stream()
+                .map(u -> {
+                    UserVO vo = new UserVO();
+                    BeanUtils.copyProperties(u, vo);
+                    return vo;
+                })
+                .collect(Collectors.toMap(UserVO::getId, v -> v));
+
+        // 批量查点赞状态 + Redis 增量
+        Set<Long> replyIds = allReplies.stream().map(Comment::getId).collect(Collectors.toSet());
+        Set<Long> likedIds = commentLikeService.batchGetCommentLikeSatus(userId, replyIds);
+        Map<Long, Integer> redisDeltas = commentLikeService.batchGetRedisLikeDeltas(replyIds);
+
+        // 转 VO，按 rootId 分组，每组只保留前 limit 条
+        Map<Long, List<CommentVO>> result = new HashMap<>();
+        allReplies.forEach(reply -> {
+            List<CommentVO> group = result.computeIfAbsent(
+                    reply.getRootId(),
+                    k -> new ArrayList<>()
+            );
+            if (group.size() >= limit) return;   // 已满，跳过
+
+            CommentVO vo = convertToVO(reply);
+            UserVO author = userMap.get(reply.getUserId());
+            if (author != null) {
+                vo.setUserName(author.getUserName());
+                vo.setUserAvatar(author.getUserAvatar());
+            }
+            if (reply.getReplyToUserId() != null) {
+                UserVO replyTo = userMap.get(reply.getReplyToUserId());
+                if (replyTo != null) vo.setReplyToUserName(replyTo.getUserName());
+            }
+            int dbCount = reply.getLikeCount() != null ? reply.getLikeCount() : 0;
+            vo.setLikeCount(Math.max(0, dbCount + redisDeltas.getOrDefault(reply.getId(), 0)));
+            vo.setLiked(likedIds.contains(reply.getId()));
+            group.add(vo);
+        });
+        return result;
     }
 
 //    @Override
@@ -530,7 +631,7 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
         ThrowUtils.throwIf(comment == null, ErrorCode.NOT_FOUND_ERROR, "评论不存在");
 
         // 2. 校验权限
-        ThrowUtils.throwIf(!userId.equals(comment.getUserId()) && !userService.isAdmin(userService.getById(userId)), ErrorCode.NO_AUTH_ERROR);
+        ThrowUtils.throwIf(!userService.isAdmin(userService.getById(userId)), ErrorCode.NO_AUTH_ERROR);
 
         // 3. 更新评论审核状态
         comment.setStatus(status);
@@ -541,9 +642,6 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
         // 4. 更新
         boolean update = this.updateById(comment);
         ThrowUtils.throwIf(!update, ErrorCode.OPERATION_ERROR, "审核失败");
-
-        // 5. 同步回复数
-        this.syncReplyCount();
     }
 
     /**
@@ -553,37 +651,50 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
     @Scheduled(fixedRate = 86400000) // 1天
     @Transactional
     public void syncReplyCount() {
-        List<Comment> commentList = this.list();
-        if (commentList.isEmpty()) return;
-        List<Comment> updateCountComentList = new ArrayList<>();
+        // 1. 只查分组统计（一条sql聚合，不加载全表 list() ）
+        // 回复数都是 parentId 统计的，所以只查 parentId 不为空的评论
+        // 统计 parentId 的回复数，返回 List<Map<String, Object>>，每个 Map 包含 parentId 和 total
         List<Map<String, Object>> countMaps = this.baseMapper.selectMaps(
                 new QueryWrapper<Comment>()
                         .select("parentId", "count(*) as total")
                         .isNotNull("parentId")
                         .groupBy("parentId")
         );
-        Map<Long, Long> replyCountMap = countMaps.stream()
+        if (countMaps.isEmpty()) {
+            log.info("无子评论，跳过回复数同步");
+            return;
+        }
+
+        // 2. 解析为 Map<parentId, 实际回复数>
+        Map<Long, Integer> replyCountMap = countMaps.stream()
                 .filter(m -> m.get("parentId") != null)
                 .collect(Collectors.toMap(
                         m -> Long.parseLong(m.get("parentId").toString()),
-                        m -> Long.parseLong(m.get("total").toString())
+                        m -> Integer.parseInt(m.get("total").toString())
                 ));
 
-        commentList.forEach(comment -> {
-            Long newReplyCount = replyCountMap.getOrDefault(comment.getId(), 0L);
-            if (newReplyCount != comment.getReplyCount().longValue()) {
-                updateCountComentList.add(comment);
-                comment.setReplyCount(newReplyCount.intValue());
-            }
-        });
-        if (CollUtil.isNotEmpty(updateCountComentList)) {
-            try {
-                this.updateBatchById(updateCountComentList);
-                log.info("更新回复数成功：{}", updateCountComentList);
-            } catch (Exception e) {
-                log.error("更新回复数失败：{}", updateCountComentList);
-            }
-        }
+        // 3. 批量更新有子回复的评论（MP 原生 updateBatchById）
+        // .entrySet() : Map.Entry<K, V>，作用是将 Map 转为 Set，方便遍历
+        List<Comment> commentList = replyCountMap.entrySet()
+                .stream()
+                .map(e -> {
+                    Comment comment = new Comment();
+                    comment.setId(e.getKey());
+                    comment.setReplyCount(e.getValue());
+                    return comment;
+                }).toList();
+        boolean update = this.updateBatchById(commentList);
+
+        ThrowUtils.throwIf(!update, ErrorCode.SYSTEM_ERROR, "批量更新评论回复数失败");
+
+        // 4. 将"之前有回复、现在已被全部删除"的评论清零
+        //    即：replyCount > 0 但 id 不在 actualCountMap 中的评论
+        this.lambdaUpdate()
+                .set(Comment::getReplyCount, 0)
+                .gt(Comment::getReplyCount, 0)
+                .notIn(Comment::getId, replyCountMap.keySet())
+                .update();
+        log.info("同步回复数完成，更新 {} 条", commentList.size());
     }
 
     // todo 后续统一做
@@ -618,7 +729,15 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
         // 动态排序
         String sortField = request.getSortField();
         String sortOrder = request.getSortOrder();
-        queryWrapper.orderBy(StrUtil.isNotBlank(sortField), "ascend".equals(sortOrder), sortField);
+        // COMMENT_IN_ALLOWED_SORT_FIELDS 白名单引入，避免 SQL 注入
+        // MyBatis-Plus 的 `orderBy` 方法对 `sortField` 不做转义，用户可传入 `id) -- ` 等构造注入语句
+        if (StrUtil.isNotBlank(sortField)) {
+            ThrowUtils.throwIf(
+                    !SortFieldsConstant.COMMENT_IN_ALLOWED_SORT_FIELDS.contains(sortField),
+                    ErrorCode.PARAMS_ERROR, "非法排序字段"
+            );
+            queryWrapper.orderBy(StrUtil.isNotBlank(sortField), "ascend".equals(sortOrder), sortField);
+        }
         return queryWrapper;
     }
 

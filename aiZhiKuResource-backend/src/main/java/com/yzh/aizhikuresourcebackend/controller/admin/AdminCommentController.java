@@ -1,9 +1,11 @@
 package com.yzh.aizhikuresourcebackend.controller.admin;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.yzh.aizhikuresourcebackend.annotation.AuthCheck;
 import com.yzh.aizhikuresourcebackend.common.BaseResponse;
 import com.yzh.aizhikuresourcebackend.common.ResultUtils;
 import com.yzh.aizhikuresourcebackend.config.auth.UserContext;
+import com.yzh.aizhikuresourcebackend.constant.UserConstant;
 import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.CommentQueryRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.CommentReviewRequest;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.comment.admin.CommentAdminVO;
@@ -39,7 +41,8 @@ public class AdminCommentController {
      * 审核评论
      */
     @PostMapping("/review")
-    public BaseResponse<Boolean> deleteComment(@RequestBody CommentReviewRequest request) {
+    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
+    public BaseResponse<Boolean> reviewComment(@RequestBody CommentReviewRequest request) {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
         commentService.reviewComment(UserContext.getUserId(), request);
         return ResultUtils.success(true);
@@ -49,6 +52,7 @@ public class AdminCommentController {
      * 获取评论列表
      */
     @PostMapping("/list")
+    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
     public BaseResponse<Page<CommentAdminVO>> getComments(@RequestBody CommentQueryRequest request) {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
         Page<CommentAdminVO> commentPage = commentService.getCommentsForAdmin(request);
@@ -59,6 +63,7 @@ public class AdminCommentController {
      * 同步评论回复数
      */
     @PostMapping("/syncReplyCount")
+    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
     public BaseResponse<Boolean> syncReplyCount() {
         commentService.syncReplyCount();
         return ResultUtils.success(true);
@@ -68,6 +73,7 @@ public class AdminCommentController {
      * 更新评论 点赞 数
      */
     @PostMapping("/updateLikeCount")
+    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
     public BaseResponse<Boolean> updateLikeCount() {
         commentLikeService.syncCommentLikeCountToDB();
         return ResultUtils.success(true);

@@ -54,12 +54,22 @@ public class CommentLikeServiceImpl extends ServiceImpl<CommentLikeMapper, Comme
 
     /**
      * 评论点赞/取消（物理删除 + 通知）
+     * @param userId 用户ID
+     * @param request 评论点赞请求
+     * @param ip 用户IP
+     * @param userAgent 用户浏览器信息
+     * @return 点赞结果
      */
     @Override
     @Transactional
-    public boolean toggleCommentLike(Long userId, CommentLikeRequest request,
-                                     HttpServletRequest httpRequest) {
+    public boolean toggleCommentLike(Long userId, CommentLikeRequest request, String ip, String userAgent) {
         Long commentId = request.getCommentId();
+
+        Comment comment = commentService.getById(commentId);
+        ThrowUtils.throwIf(
+                comment == null || comment.getIsDelete() == 1, ErrorCode.NOT_FOUND_ERROR, "评论不存在"
+        );
+
         CommentLike existing = this.baseMapper.selectOne(new LambdaQueryWrapper<CommentLike>()
                 .eq(CommentLike::getUserId, userId)
                 .eq(CommentLike::getCommentId, commentId)
@@ -76,7 +86,7 @@ public class CommentLikeServiceImpl extends ServiceImpl<CommentLikeMapper, Comme
             like.setUserId(userId);
             like.setCommentId(commentId);
             like.setSource("web");
-            like.setIp(IpUtils.getClientIp(httpRequest));
+            like.setIp(ip);
             try {
                 this.save(like);
             } catch (DuplicateKeyException e) {
@@ -116,20 +126,25 @@ public class CommentLikeServiceImpl extends ServiceImpl<CommentLikeMapper, Comme
     @Override
     public Map<Long, Integer> batchGetRedisLikeDeltas(Set<Long> commentIds) {
         if (CollUtil.isEmpty(commentIds)) return Collections.emptyMap();
-        List<String> keys = commentIds.stream()
-                .map(id -> "aiZhiKu:comment:like:count:" + id)
-                .toList();
-        List<String> values = stringRedisTemplate.opsForValue().multiGet(keys);
+//        List<String> keys = commentIds.stream()
+//                .map(id -> "aiZhiKu:comment:like:count:" + id)
+//                .toList();
+//        List<String> values = stringRedisTemplate.opsForValue().multiGet(keys);
+//        Long[] idArray = commentIds.toArray(new Long[0]);
+
         Map<Long, Integer> result = new HashMap<>();
-        Long[] idArray = commentIds.toArray(new Long[0]);
+
+        // // ❌ 错误：两次遍历 Set，顺序不保证一致
+        // 改成使用 List 来保证顺序
+        // ✅ 正确：统一用同一个有序 List
+        List<Long> idList = new ArrayList<>(commentIds);
+        List<String> keys = idList.stream().map(id -> "aiZhiKu:comment:like:count:" + id).toList();
+        List<String> values = stringRedisTemplate.opsForValue().multiGet(keys);
+
         if (values != null) {
-            for (int i = 0; i < idArray.length; i++) {
-                String val = (i < values.size()) ? values.get(i) : null;
-                if (val != null) {
-                    try {
-                        result.put(idArray[i], Integer.parseInt(val));
-                    } catch (NumberFormatException ignored) {
-                    }
+            for (int i = 0; i < idList.size(); i++) {
+                if (values.get(i) != null) {
+                    result.put(idList.get(i), Integer.parseInt(values.get(i)));
                 }
             }
         }
@@ -139,48 +154,6 @@ public class CommentLikeServiceImpl extends ServiceImpl<CommentLikeMapper, Comme
     /**
      * 增加定时任务，没 24 小时将redis中的评论点赞数写入数据库，避免数据丢失，同时设置 缓存过期时间
      */
-//    @Scheduled(fixedRate = 86400000)
-//    @Transactional
-//    @Override
-//    public void syncCommentLikeCountToDB2() {
-//        LambdaQueryWrapper<Comment> queryWrapper = new LambdaQueryWrapper<>();
-//        queryWrapper.select(Comment::getId, Comment::getLikeCount);
-//        List<Comment> comments = commentService.list(queryWrapper);
-//        final int[] dbCount = new int[1];
-//        Map<Long, Integer> redisCountMap = new HashMap<>();
-//        comments.forEach(comment -> {
-//            Long commentId = comment.getId();
-//            String key = "aiZhiKu:comment:like:count:" + commentId;
-//            String redisCountStr = stringRedisTemplate.opsForValue().get(key);
-//            if (redisCountStr != null) {
-//                try {
-//                    dbCount[0] = Integer.parseInt(redisCountStr);
-//                    if (dbCount[0] != comment.getLikeCount()) {
-//                        redisCountMap.put(commentId, dbCount[0]);
-//                    }
-//                } catch (NumberFormatException e) {
-//                    log.error("Invalid like count in Redis for commentId {}: {}", commentId, redisCountStr);
-//                }
-//            } else {
-//                redisCountMap.put(commentId, comment.getLikeCount());
-//                stringRedisTemplate.opsForValue().set(key, String.valueOf(dbCount[0]), Duration.ofDays(1));
-//            }
-//        });
-//
-//        // 批量更新数据库
-//        if (!redisCountMap.isEmpty()) {
-//            commentService.updateBatchById(
-//                    redisCountMap.entrySet()
-//                            .stream()
-//                            .map(entry -> {
-//                                Comment comment = new Comment();
-//                                comment.setId(entry.getKey());
-//                                comment.setLikeCount(entry.getValue());
-//                                return comment;
-//                            })
-//                            .toList());
-//        }
-//    }
     @Scheduled(fixedRate = 86400000) // 每 24 小时执行一次
     @Transactional
     @Override
@@ -230,22 +203,6 @@ public class CommentLikeServiceImpl extends ServiceImpl<CommentLikeMapper, Comme
         boolean update = commentService.update(wrapper);
         ThrowUtils.throwIf(!update, ErrorCode.OPERATION_ERROR, "定时更新点赞数失败");
 
-//        // 构造 CASE WHEN 语句
-//        StringBuilder sql = new StringBuilder("CASE id ");
-//        List<Long> ids = new ArrayList<>();
-//        deltaMap.forEach((commentId, delta) -> {
-//            sql.append("WHEN ").append(commentId).append(" THEN likeCount + ")
-//                    .append(delta).append(" ");
-//            ids.add(commentId);
-//        });
-//        sql.append("END");
-//
-//        // UPDATE comment SET likeCount = CASE id WHEN 1 THEN likeCount+1 WHEN 2 THEN likeCount-1 END WHERE id IN (1,2)
-//        commentService.update()
-//                .setSql("likeCount = " + sql)
-//                .in("id", ids)
-//                .update();
-
         // 4. 删除已同步的 keys
         stringRedisTemplate.delete(keys);
     }
@@ -265,13 +222,13 @@ public class CommentLikeServiceImpl extends ServiceImpl<CommentLikeMapper, Comme
     private void incrementCommentLikeCount(Long commentId) {
         String key = "aiZhiKu:comment:like:count:" + commentId;
         stringRedisTemplate.opsForValue().increment(key);
-        setExpireIfNeeded(key);
+        stringRedisTemplate.expire(key, KEY_TTL); // 每次都刷新，幂等
     }
 
     private void decrementCommentLikeCount(Long commentId) {
         String key = "aiZhiKu:comment:like:count:" + commentId;
         stringRedisTemplate.opsForValue().decrement(key);
-        setExpireIfNeeded(key);
+        stringRedisTemplate.expire(key, KEY_TTL); // 每次都刷新，幂等
     }
 
     /**

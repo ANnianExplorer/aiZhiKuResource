@@ -257,16 +257,22 @@ const handleLike = async () => {
     message.warning('请先登录')
     return
   }
+  // 乐观更新：立即响应 UI，失败时回滚
+  const prevLiked = status.liked
+  const prevCount = status.likeCount ?? 0
+  status.liked = !prevLiked
+  status.likeCount = prevCount + (status.liked ? 1 : -1)
+  triggerSparkle(likeBtnRef.value)
   try {
     const res = await toggleLike({ targetType: props.targetType, targetId: props.targetId })
-    if (res.data.code === 0) {
-      status.liked = !status.liked
-      status.likeCount = (status.likeCount ?? 0) + (status.liked ? 1 : -1)
-      triggerSparkle(likeBtnRef.value)
-    } else {
+    if (res.data.code !== 0) {
+      status.liked = prevLiked
+      status.likeCount = prevCount
       message.error(res.data.message || '操作失败')
     }
   } catch (e: any) {
+    status.liked = prevLiked
+    status.likeCount = prevCount
     message.error('操作失败：' + e.message)
   }
 }
@@ -314,6 +320,12 @@ const confirmFavorite = async () => {
 // 执行收藏/取消收藏
 const doToggleFavorite = async (folderId?: number) => {
   favoriteLoading.value = true
+  // 乐观更新
+  const prevFavorited = status.favorited
+  const prevCount = status.favoriteCount ?? 0
+  status.favorited = !prevFavorited
+  status.favoriteCount = prevCount + (status.favorited ? 1 : -1)
+  triggerSparkle(favBtnRef.value)
   try {
     const res = await toggleFavorite({
       targetType: props.targetType,
@@ -321,18 +333,19 @@ const doToggleFavorite = async (folderId?: number) => {
       folderId,
     })
     if (res.data.code === 0) {
-      status.favorited = !status.favorited
-      status.favoriteCount = (status.favoriteCount ?? 0) + (status.favorited ? 1 : -1)
-      triggerSparkle(favBtnRef.value)
       if (status.favorited) {
         message.success('收藏成功')
       } else {
         message.info('已取消收藏')
       }
     } else {
+      status.favorited = prevFavorited
+      status.favoriteCount = prevCount
       message.error(res.data.message || '操作失败')
     }
   } catch (e: any) {
+    status.favorited = prevFavorited
+    status.favoriteCount = prevCount
     message.error('操作失败：' + e.message)
   } finally {
     favoriteLoading.value = false

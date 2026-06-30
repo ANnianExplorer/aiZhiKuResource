@@ -31,7 +31,7 @@ public class FavoriteFolderController {
     /**
      * 获取当前用户的收藏夹列表
      */
-    @GetMapping("/list")
+    @PostMapping("/list")
     public BaseResponse<List<FavoriteFolderVO>> listFolders() {
         Long userId = UserContext.getUserId();
         List<FavoriteFolderVO> list = favoriteFolderService.listFolders(userId);
@@ -41,7 +41,7 @@ public class FavoriteFolderController {
     /**
      * 新增收藏夹
      */
-    @PostMapping
+    @PostMapping("/add")
     public BaseResponse<FavoriteFolderVO> addFolder(@RequestBody FolderAddRequest request) {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
         Long userId = UserContext.getUserId();
@@ -52,7 +52,7 @@ public class FavoriteFolderController {
     /**
      * 编辑收藏夹
      */
-    @PutMapping
+    @PostMapping("/edit")
     public BaseResponse<Boolean> updateFolder(@RequestBody FolderUpdateRequest request) {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
         Long userId = UserContext.getUserId();
@@ -63,7 +63,7 @@ public class FavoriteFolderController {
     /**
      * 删除收藏夹
      */
-    @DeleteMapping("/{id}")
+    @PostMapping("/delete/{id}")
     public BaseResponse<Boolean> deleteFolder(@PathVariable Long id) {
         Long userId = UserContext.getUserId();
         FolderDeleteRequest request = new FolderDeleteRequest();

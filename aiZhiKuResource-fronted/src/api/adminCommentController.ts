@@ -18,7 +18,7 @@ export async function getComments1(
 }
 
 /** 此处后端没有提供注释 POST /comment/admin/review */
-export async function deleteComment1(
+export async function reviewComment(
   body: API.CommentReviewRequest,
   options?: { [key: string]: any }
 ) {

@@ -2,7 +2,6 @@
 /* eslint-disable */
 // API 更新时间：
 // API 唯一标识：
-import * as favoriteFolderController from './favoriteFolderController'
 import * as wechatController from './wechatController'
 import * as userController from './userController'
 import * as userBindController from './userBindController'
@@ -12,6 +11,7 @@ import * as spaceController from './spaceController'
 import * as spaceAnalyzeController from './spaceAnalyzeController'
 import * as pictureController from './pictureController'
 import * as resourceInteractionController from './resourceInteractionController'
+import * as favoriteFolderController from './favoriteFolderController'
 import * as commentLikeController from './commentLikeController'
 import * as commentController from './commentController'
 import * as adminCommentController from './adminCommentController'
@@ -19,7 +19,6 @@ import * as categoryController from './categoryController'
 import * as adminUserController from './adminUserController'
 import * as adminResourceInteractionController from './adminResourceInteractionController'
 export default {
-  favoriteFolderController,
   wechatController,
   userController,
   userBindController,
@@ -29,6 +28,7 @@ export default {
   spaceAnalyzeController,
   pictureController,
   resourceInteractionController,
+  favoriteFolderController,
   commentLikeController,
   commentController,
   adminCommentController,

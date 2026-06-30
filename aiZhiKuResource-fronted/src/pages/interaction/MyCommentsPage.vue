@@ -52,18 +52,18 @@
             <div class="card-body">
               <div class="card-top">
                 <span class="type-tag">{{
-                  targetTypeMap[item.targetType || ''] || item.targetType
+                  RESOURCE_TYPE_LABEL[item.targetType || ''] || item.targetType
                 }}</span>
                 <span v-if="item.depth && item.depth > 0" class="reply-tag">回复</span>
-                <a-tag :color="statusColorMap[item.status ?? 1]" :bordered="false" size="small">
-                  {{ statusTextMap[item.status ?? 1] }}
+                <a-tag :color="COMMENT_STATUS_COLOR[item.status ?? COMMENT_STATUS.APPROVED]" :bordered="false" size="small">
+                  {{ COMMENT_STATUS_LABEL[item.status ?? COMMENT_STATUS.APPROVED] }}
                 </a-tag>
               </div>
               <p class="card-content">{{ item.content }}</p>
               <div v-if="item.replyToUserName" class="reply-to">
                 回复 @{{ item.replyToUserName }}
               </div>
-              <div v-if="item.status === 2 && item.reviewMessage" class="review-msg">
+              <div v-if="item.status === COMMENT_STATUS.REJECTED && item.reviewMessage" class="review-msg">
                 <CloseCircleOutlined /> 审核备注：{{ item.reviewMessage }}
               </div>
               <div class="card-bottom">
@@ -99,6 +99,12 @@ import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { CloseCircleOutlined, RightOutlined } from '@ant-design/icons-vue'
 import { getMyComments } from '@/api/commentController'
+import {
+  COMMENT_STATUS,
+  COMMENT_STATUS_COLOR,
+  COMMENT_STATUS_LABEL,
+  RESOURCE_TYPE_LABEL,
+} from '@/constants/comment'
 import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
 import 'dayjs/locale/zh-cn'
@@ -112,26 +118,6 @@ const loading = ref(false)
 const dataList = ref<API.MyCommentVO[]>([])
 const total = ref(0)
 const dateRange = ref<[Dayjs, Dayjs] | null>(null)
-
-const targetTypeMap: Record<string, string> = {
-  picture: '图片',
-  document: '文档',
-  video: '视频',
-}
-
-const statusTextMap: Record<number, string> = {
-  0: '待审核',
-  1: '已通过',
-  2: '已拒绝',
-  3: '已隐藏',
-}
-
-const statusColorMap: Record<number, string> = {
-  0: 'orange',
-  1: 'green',
-  2: 'red',
-  3: 'default',
-}
 
 const searchParams = reactive({
   current: 1,

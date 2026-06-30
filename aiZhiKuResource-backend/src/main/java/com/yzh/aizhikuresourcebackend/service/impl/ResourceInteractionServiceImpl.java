@@ -7,6 +7,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.yzh.aizhikuresourcebackend.constant.SortFieldsConstant;
 import com.yzh.aizhikuresourcebackend.domain.dto.interaction.*;
 import com.yzh.aizhikuresourcebackend.domain.entity.FavoriteFolder;
 import com.yzh.aizhikuresourcebackend.domain.entity.ResourceInfo;
@@ -24,9 +25,7 @@ import com.yzh.aizhikuresourcebackend.service.FavoriteFolderService;
 import com.yzh.aizhikuresourcebackend.service.PictureService;
 import com.yzh.aizhikuresourcebackend.service.ResourceInteractionService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
-import com.yzh.aizhikuresourcebackend.utils.IpUtils;
 import jakarta.annotation.Resource;
-import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
 import org.springframework.dao.DuplicateKeyException;
@@ -72,12 +71,13 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
      *
      * @param userId      用户ID
      * @param request     点赞请求参数
-     * @param httpRequest HttpServletRequest对象，用于获取请求信息
+     * @param ip          用户IP地址
+     * @param userAgent   用户浏览器信息
      * @return 返回操作是否成功
      */
     @Override
     @Transactional
-    public boolean toggleLike(Long userId, InteractionLikeRequest request, HttpServletRequest httpRequest) {
+    public boolean toggleLike(Long userId, InteractionLikeRequest request, String ip, String userAgent) {
         // 1. 校验参数
         Long targetId = request.getTargetId();// 资源ID
         String targetType = request.getTargetType(); // 资源类型
@@ -104,8 +104,8 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
         // 目前 默认 web
         // todo 后续再扩展为 app，而且这里 和 登录验证的 deviceId  一致
         interaction.setSource("web");
-        interaction.setIp(IpUtils.getClientIp(httpRequest));
-        interaction.setUserAgent(httpRequest.getHeader("User-Agent"));
+        interaction.setIp(ip);
+        interaction.setUserAgent(userAgent);
         try {
             this.save(interaction);
         } catch (DuplicateKeyException e) {
@@ -124,17 +124,18 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
      *
      * @param userId      用户ID
      * @param request     收藏请求参数
-     * @param httpRequest HttpServletRequest对象，用于获取请求信息
+     * @param ip          用户IP地址
+     * @param userAgent   用户浏览器信息
      * @return 返回操作是否成功
      */
     @Override
     @Transactional
-    public boolean toggleFavorite(Long userId, InteractionFavoriteRequest request, HttpServletRequest httpRequest) {
+    public boolean toggleFavorite(Long userId, InteractionFavoriteRequest request, String ip, String userAgent) {
         // 1. 校验参数
         Long targetId = request.getTargetId();// 源ID
         String targetType = request.getTargetType(); // 资源类型
         Long folderId = request.getFolderId();// 收藏夹ID
-        ThrowUtils.throwIf(targetId == null || targetType == null, ErrorCode.NOT_FOUND_ERROR, "资源不存在");
+        ThrowUtils.throwIf(targetId == null || targetType == null, ErrorCode.PARAMS_ERROR, "参数不能为空");
 
         // 添加资源有效性校验
         ThrowUtils.throwIf(!resourceRouter.isResourceValid(targetType, targetId), ErrorCode.NOT_FOUND_ERROR, "资源不存在");
@@ -169,8 +170,8 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
         interaction.setUserId(userId);
         interaction.setFolderId(actualFolderId);
         interaction.setSource("web");
-        interaction.setIp(IpUtils.getClientIp(httpRequest));
-        interaction.setUserAgent(httpRequest.getHeader("User-Agent"));
+        interaction.setIp(ip);
+        interaction.setUserAgent(userAgent);
         try {
             this.save(interaction);
             // 增加收藏夹资源计数
@@ -200,7 +201,7 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
         // 1. 校验参数
         String targetType = request.getTargetType();
         Long targetId = request.getTargetId();
-        ThrowUtils.throwIf(targetId == null || targetType == null, ErrorCode.NOT_FOUND_ERROR, "资源不存在");
+        ThrowUtils.throwIf(targetId == null || targetType == null, ErrorCode.PARAMS_ERROR, "参数不能为空");
 
         // 2. 查询互动状态
         InteractionStatusVO status = new InteractionStatusVO();
@@ -209,8 +210,9 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
 
         // 3. 获取 总计数 情况，需要注意的是，这里的计数是一个热点数据，直接从 Redis 读取，如果 Redis 无值，则回源 DB，并且写回 Redis，避免每次都访问 DB
         // 计数从 Redis 读取，Redis 无值时回源 DB
-        status.setLikeCount(getCountFromRedisOrDb(targetType, targetId, InteractionTypeEnum.LIKE.getValue(), 0).get(0));
-        status.setFavoriteCount(getCountFromRedisOrDb(targetType, targetId, InteractionTypeEnum.FAVORITE.getValue(), 0).get(0));
+        CountResult recode = getCountFromRedisOrDb(targetType, targetId, InteractionTypeEnum.LIKE.getValue(), 0);
+        status.setLikeCount(recode.total);
+        status.setFavoriteCount(recode.total);
 
         return status;
     }
@@ -460,12 +462,12 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
         }
 
         // 互动计数
-        vo.setLikeCount(getCountFromRedisOrDb(targetType, targetId, InteractionTypeEnum.LIKE.getValue(), 0).get(0));
-        vo.setFavoriteCount(getCountFromRedisOrDb(targetType, targetId, InteractionTypeEnum.FAVORITE.getValue(), 0).get(0));
+        vo.setLikeCount(getCountFromRedisOrDb(targetType, targetId, InteractionTypeEnum.LIKE.getValue(), 0).total);
+        vo.setFavoriteCount(getCountFromRedisOrDb(targetType, targetId, InteractionTypeEnum.FAVORITE.getValue(), 0).total);
 
         // 最近七天的 新增点赞
-        vo.setRecentLikeCount(getCountFromRedisOrDb(targetType, targetId, InteractionTypeEnum.LIKE.getValue(), 7).get(1));
-        vo.setRecentFavoriteCount(getCountFromRedisOrDb(targetType, targetId, InteractionTypeEnum.FAVORITE.getValue(), 7).get(1));
+        vo.setRecentLikeCount(getCountFromRedisOrDb(targetType, targetId, InteractionTypeEnum.LIKE.getValue(), 7).recent);
+        vo.setRecentFavoriteCount(getCountFromRedisOrDb(targetType, targetId, InteractionTypeEnum.FAVORITE.getValue(), 7).recent);
         // todo 评论后续实现
 
         return vo;
@@ -545,11 +547,11 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
                         vo.setUserId(resourceInfo.getAuthorId());
                     }
                     // 使用每行自身的 targetType/targetId 查询互动计数（而非请求级参数）
-                    vo.setLikeCount(getCountFromRedisOrDb(ri.getTargetType(), ri.getTargetId(), InteractionTypeEnum.LIKE.getValue(), 0).get(0));
-                    vo.setFavoriteCount(getCountFromRedisOrDb(ri.getTargetType(), ri.getTargetId(), InteractionTypeEnum.FAVORITE.getValue(), 0).get(0));
+                    vo.setLikeCount(getCountFromRedisOrDb(ri.getTargetType(), ri.getTargetId(), InteractionTypeEnum.LIKE.getValue(), 0).total);
+                    vo.setFavoriteCount(getCountFromRedisOrDb(ri.getTargetType(), ri.getTargetId(), InteractionTypeEnum.FAVORITE.getValue(), 0).total);
                     // 最近七天的 新增点赞
-                    vo.setRecentLikeCount(getCountFromRedisOrDb(ri.getTargetType(), ri.getTargetId(), InteractionTypeEnum.LIKE.getValue(), 7).get(1));
-                    vo.setRecentFavoriteCount(getCountFromRedisOrDb(ri.getTargetType(), ri.getTargetId(), InteractionTypeEnum.FAVORITE.getValue(), 7).get(1));
+                    vo.setRecentLikeCount(getCountFromRedisOrDb(ri.getTargetType(), ri.getTargetId(), InteractionTypeEnum.LIKE.getValue(), 7).recent);
+                    vo.setRecentFavoriteCount(getCountFromRedisOrDb(ri.getTargetType(), ri.getTargetId(), InteractionTypeEnum.FAVORITE.getValue(), 7).recent);
                     return vo;
                 }).toList();
 
@@ -692,7 +694,15 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
         // 动态排序
         String sortField = request.getSortField();
         String sortOrder = request.getSortOrder();
-        queryWrapper.orderBy(StrUtil.isNotBlank(sortField), "ascend".equals(sortOrder), sortField);
+        // COMMENT_IN_ALLOWED_SORT_FIELDS 白名单引入，避免 SQL 注入
+        // MyBatis-Plus 的 `orderBy` 方法对 `sortField` 不做转义，用户可传入 `id) -- ` 等构造注入语句
+        if (StrUtil.isNotBlank(sortField)) {
+            ThrowUtils.throwIf(
+                    !SortFieldsConstant.COMMENT_IN_ALLOWED_SORT_FIELDS.contains(sortField),
+                    ErrorCode.PARAMS_ERROR, "非法排序字段"
+            );
+            queryWrapper.orderBy(StrUtil.isNotBlank(sortField), "ascend".equals(sortOrder), sortField);
+        }
         return queryWrapper;
     }
 
@@ -789,7 +799,7 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
     /**
      * 从 Redis 读取计数，Redis 无值时回源 DB
      */
-    private List<Integer> getCountFromRedisOrDb(String targetType, Long targetId, String type, int days) {
+    private CountResult getCountFromRedisOrDb(String targetType, Long targetId, String type, int days) {
         String key = "aiZhiKu:resource:" + type + ":count:" + targetType + ":" + targetId;
         String val1 = stringRedisTemplate.opsForValue().get(key);
 
@@ -830,8 +840,20 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
                         targetType, targetId, type, dbCount, days, recentCount);
             }
         }
+        return new CountResult(dbCount, recentCount);
+    }
 
-        return Arrays.asList(dbCount, recentCount);
+    /**
+     * 计数结果记录类
+     * 为了避免 getCountFromRedisOrDb 函数的返回值类型为 List<Integer>，使用一个内部静态类来封装总计数和最近计数
+     *
+     * @param total
+     * @param recent
+     */
+    private record CountResult(int total, int recent) {
+        // 这个 record 类会自动生成构造函数、getter 方法、equals、hashCode 和 toString 方法
+        // 所以被调用的时候，可以直接使用 CountResult 对象，而不需要再定义一个内部类
+        // 例如：CountResult result = new CountResult(total, recent); 就可以得到 total 和 recent 的值 ==> result.total() 和 result.recent()
     }
 }
 
