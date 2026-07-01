@@ -33,7 +33,8 @@
       </a-space>
     </div>
     <a-spin :spinning="loading">
-      <div ref="chartRef" class="chart-container" />
+      <!-- 有数据时才渲染图表容器，避免空白占位（T-F8） -->
+      <div v-show="hasData" ref="chartRef" class="chart-container" />
       <a-empty v-if="!loading && !hasData" description="暂无热门标签数据" />
     </a-spin>
   </div>
@@ -42,7 +43,9 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import * as echarts from 'echarts'
+import { debounce } from 'lodash-es'
 import { getHotTags } from '@/api/tagAdminController'
+import { CHART_PALETTE } from '@/constants/tag'
 
 const presets = [10, 20, 50]
 
@@ -70,10 +73,7 @@ const applyCustom = () => {
   }
 }
 
-const COLORS = [
-  '#5470c6', '#91cc75', '#fac858', '#ee6666', '#73c0de',
-  '#3ba272', '#fc8452', '#9a60b4', '#ea7ccc', '#48b8d0',
-]
+const COLORS = CHART_PALETTE
 
 const fetchData = async (force = false) => {
   loading.value = true
@@ -184,9 +184,16 @@ const renderChart = (tags: any[]) => {
   )
 }
 
-const handleResize = () => {
+// resize 防抖 150ms，避免频繁触发（T-F23）
+const handleResize = debounce(() => {
   chartInstance?.resize()
-}
+}, 150)
+
+// 对父组件（TagManagePage Tab 切换）暴露 resize/refresh，解决隐藏 Tab 首次渲染尺寸错误（T-F42）
+defineExpose({
+  resize: () => chartInstance?.resize(),
+  refresh: () => fetchData(true),
+})
 
 onMounted(() => {
   fetchData()
@@ -195,6 +202,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', handleResize)
+  handleResize.cancel?.()
   chartInstance?.dispose()
   chartInstance = null
 })

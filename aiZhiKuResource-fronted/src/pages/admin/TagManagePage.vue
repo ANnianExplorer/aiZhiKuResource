@@ -20,7 +20,7 @@
     </div>
 
     <!-- Tab 切换 -->
-    <a-tabs v-model:activeKey="activeTab" class="tag-tabs">
+    <a-tabs v-model:activeKey="activeTab" class="tag-tabs" @change="handleTabChange">
       <a-tab-pane key="official" tab="官方标签">
         <TagTable
           ref="officialTableRef"
@@ -36,10 +36,10 @@
           @edit="showEditModal"
         />
       </a-tab-pane>
-      <a-tab-pane key="hot" tab="热门标签">
+      <a-tab-pane key="hot" tab="热门标签" :force-render="true">
         <TagHotChart ref="hotChartRef" />
       </a-tab-pane>
-      <a-tab-pane key="cloud" tab="词云">
+      <a-tab-pane key="cloud" tab="词云" :force-render="true">
         <TagWordCloudChart ref="cloudChartRef" />
       </a-tab-pane>
     </a-tabs>
@@ -117,7 +117,7 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { reactive, ref, nextTick } from 'vue'
 import { message } from 'ant-design-vue'
 import { PlusOutlined, SyncOutlined, CloudSyncOutlined } from '@ant-design/icons-vue'
 import { addTag, updateTag, syncTagResourceCount, syncTagResourceSet } from '@/api/tagAdminController'
@@ -130,6 +130,18 @@ import TagWordCloudChart from '@/components/tag/TagWordCloudChart.vue'
 const activeTab = ref('official')
 const officialTableRef = ref<InstanceType<typeof TagTable>>()
 const unofficialTableRef = ref<InstanceType<typeof TagTable>>()
+const hotChartRef = ref<InstanceType<typeof TagHotChart>>()
+const cloudChartRef = ref<InstanceType<typeof TagWordCloudChart>>()
+
+// Tab 切换时，图表 Tab 首次可见时触发 resize，解决隐藏状态渲染尺寸为 0 的问题（T-F9）
+const handleTabChange = async (key: string) => {
+  await nextTick()
+  if (key === 'hot') {
+    hotChartRef.value?.resize()
+  } else if (key === 'cloud') {
+    cloudChartRef.value?.resize()
+  }
+}
 
 // ========== 新增/编辑弹窗 ==========
 const modalVisible = ref(false)
@@ -230,6 +242,9 @@ const handleModalOk = async () => {
         message.error('新增失败：' + (res.data.message ?? '未知错误'))
       }
     }
+  } catch (e) {
+    // 网络异常等意外错误（T-F17）
+    message.error('操作失败，请稍后重试')
   } finally {
     modalLoading.value = false
   }
@@ -237,6 +252,8 @@ const handleModalOk = async () => {
 
 const handleModalCancel = () => {
   modalVisible.value = false
+  // 关闭时重置校验状态，避免下次打开时显示残留错误（T-F16）
+  formRef.value?.resetFields()
 }
 
 // ========== 同步操作 ==========

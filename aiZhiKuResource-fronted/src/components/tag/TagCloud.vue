@@ -29,7 +29,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, watch, onMounted } from 'vue'
 import { getTagCloud } from '@/api/tagAdminController'
 
 interface TagCloudItem {
@@ -79,6 +79,9 @@ const fetchTags = async () => {
 const handleClick = (tag: TagCloudItem) => {
   emit('select', tag)
 }
+
+// targetType 变化时重新拉取（T-F35）
+watch(() => props.targetType, fetchTags)
 
 onMounted(() => {
   fetchTags()

@@ -13,12 +13,12 @@
       <transition name="panel-fade">
         <div
           v-if="panelVisible"
-          class="explorer-panel"
+          class="az-te__panel"
           :style="panelStyle"
           @click.stop
         >
           <!-- 搜索框 -->
-          <div class="panel-search">
+          <div class="az-te__search">
             <a-input
               v-model:value="searchText"
               placeholder="搜索标签..."
@@ -31,79 +31,79 @@
           </div>
 
           <!-- 搜索联想结果 -->
-          <div v-if="suggestResults.length" class="panel-section">
-            <div class="section-title">搜索结果</div>
-            <div class="tag-grid">
+          <div v-if="suggestResults.length" class="az-te__section">
+            <div class="az-te__section-title">搜索结果</div>
+            <div class="az-te__grid">
               <button
                 v-for="tag in suggestResults"
                 :key="tag.id"
-                class="explorer-tag"
-                :style="tag.color ? { borderColor: tag.color + '40', background: tag.color + '10' } : {}"
+                class="az-te__tag"
+                :style="tag.color ? { borderColor: withAlpha(tag.color, '40'), background: withAlpha(tag.color, '10') } : {}"
                 @click="handleSelect(tag)"
               >
-                <span v-if="tag.icon" class="tag-icon">{{ tag.icon }}</span>
-                <span v-else-if="tag.color" class="tag-dot" :style="{ backgroundColor: tag.color }" />
+                <span v-if="tag.icon" class="az-te__tag-icon">{{ tag.icon }}</span>
+                <span v-else-if="tag.color" class="az-te__tag-dot" :style="{ backgroundColor: tag.color }" />
                 {{ tag.name }}
-                <span class="tag-count" v-if="tag.resourceCount">{{ tag.resourceCount }}</span>
+                <span class="az-te__tag-count" v-if="tag.resourceCount">{{ tag.resourceCount }}</span>
               </button>
             </div>
           </div>
 
           <!-- 相关标签（选中某个标签后展示） -->
-          <div v-if="relatedTags.length" class="panel-section">
-            <div class="section-title">
+          <div v-if="relatedTags.length" class="az-te__section">
+            <div class="az-te__section-title">
               相关标签
               <a-tag v-if="relatedToName" color="blue" :bordered="false" style="margin-left: 4px">
                 {{ relatedToName }}
               </a-tag>
             </div>
-            <div class="tag-grid">
+            <div class="az-te__grid">
               <button
                 v-for="tag in relatedTags"
                 :key="tag.id"
-                class="explorer-tag"
-                :style="tag.color ? { borderColor: tag.color + '40', background: tag.color + '10' } : {}"
+                class="az-te__tag"
+                :style="tag.color ? { borderColor: withAlpha(tag.color, '40'), background: withAlpha(tag.color, '10') } : {}"
                 @click="handleSelect(tag)"
               >
-                <span v-if="tag.icon" class="tag-icon">{{ tag.icon }}</span>
-                <span v-else-if="tag.color" class="tag-dot" :style="{ backgroundColor: tag.color }" />
+                <span v-if="tag.icon" class="az-te__tag-icon">{{ tag.icon }}</span>
+                <span v-else-if="tag.color" class="az-te__tag-dot" :style="{ backgroundColor: tag.color }" />
                 {{ tag.name }}
               </button>
             </div>
           </div>
 
           <!-- 热门标签 -->
-          <div class="panel-section">
-            <div class="section-title">热门标签</div>
-            <div class="tag-grid">
+          <div class="az-te__section">
+            <div class="az-te__section-title">热门标签</div>
+            <div class="az-te__grid">
               <button
                 v-for="tag in hotTags"
                 :key="tag.id"
-                class="explorer-tag"
-                :style="tag.color ? { borderColor: tag.color + '40', background: tag.color + '10' } : {}"
+                class="az-te__tag"
+                :style="tag.color ? { borderColor: withAlpha(tag.color, '40'), background: withAlpha(tag.color, '10') } : {}"
                 @click="handleSelect(tag)"
               >
-                <span v-if="tag.icon" class="tag-icon">{{ tag.icon }}</span>
-                <span v-else-if="tag.color" class="tag-dot" :style="{ backgroundColor: tag.color }" />
+                <span v-if="tag.icon" class="az-te__tag-icon">{{ tag.icon }}</span>
+                <span v-else-if="tag.color" class="az-te__tag-dot" :style="{ backgroundColor: tag.color }" />
                 {{ tag.name }}
-                <span class="tag-count" v-if="tag.resourceCount">{{ tag.resourceCount }}</span>
+                <span class="az-te__tag-count" v-if="tag.resourceCount">{{ tag.resourceCount }}</span>
               </button>
             </div>
           </div>
 
           <!-- 全部标签 -->
-          <div class="panel-section">
-            <div class="section-title">全部标签</div>
-            <div class="tag-grid">
+          <div class="az-te__section">
+            <div class="az-te__section-title">全部标签</div>
+            <div class="az-te__grid">
               <button
                 v-for="tag in allTags"
                 :key="tag.id"
-                class="explorer-tag"
-                :style="tag.color ? { borderColor: tag.color + '40', background: tag.color + '10' } : {}"
+                class="az-te__tag"
+                :style="tag.color ? { borderColor: withAlpha(tag.color, '40'), background: withAlpha(tag.color, '10') } : {}"
                 @click="handleSelect(tag)"
               >
-                <span v-if="tag.icon" class="tag-icon">{{ tag.icon }}</span>
-                <span v-else-if="tag.color" class="tag-dot" :style="{ backgroundColor: tag.color }" />
+                <span v-if="tag.icon" class="az-te__tag-icon">{{ tag.icon }}</span>
+                <span v-else-if="tag.color" class="az-te__tag-dot" :style="{ backgroundColor: tag.color }" />
                 {{ tag.name }}
               </button>
             </div>
@@ -115,11 +115,12 @@
             description="暂无标签"
             :image-style="{ height: '40px' }"
           />
+
         </div>
       </transition>
 
       <!-- 遮罩层：点击关闭 -->
-      <div v-if="panelVisible" class="explorer-overlay" @click="panelVisible = false" />
+      <div v-if="panelVisible" class="az-te__overlay" @click="panelVisible = false" />
     </Teleport>
   </div>
 </template>
@@ -127,9 +128,9 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted, onBeforeUnmount } from 'vue'
 import { SearchOutlined } from '@ant-design/icons-vue'
-import { suggestTags, getRelatedTags, listTags } from '@/api/tagController'
-import { getHotTagsVo } from '@/api/tagController'
-import { debounce } from 'lodash-es'
+import { suggestTags, getRelatedTags, listTags, getHotTagsVo } from '@/api/tagController'
+import { debounce, throttle } from 'lodash-es'
+import { withAlpha } from '@/constants/tag'
 
 interface TagItem {
   id?: number
@@ -265,12 +266,12 @@ const loadAllTags = async () => {
   }
 }
 
-// 滚动时更新位置
-const handleScroll = () => {
+// 滚动时节流更新位置（T-F21）
+const handleScroll = throttle(() => {
   if (panelVisible.value) {
     updatePanelPosition()
   }
-}
+}, 16)
 
 // 点击外部关闭
 const handleClickOutside = (e: MouseEvent) => {
@@ -287,6 +288,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   document.removeEventListener('click', handleClickOutside)
   window.removeEventListener('scroll', handleScroll, true)
+  // 取消挂起的防抖（T-F20）
+  handleSearch.cancel?.()
 })
 </script>
 
@@ -332,9 +335,9 @@ onBeforeUnmount(() => {
 }
 </style>
 
-<style>
-/* 非 scoped：Teleport 到 body 后的面板样式 */
-.explorer-panel {
+<style scoped>
+/* Teleport 到 body 的面板：使用 :deep() 穿透 scoped，BEM 前缀 az-te 防全局污染（T-F40） */
+:deep(.az-te__panel) {
   position: fixed;
   width: 420px;
   max-height: 520px;
@@ -352,11 +355,11 @@ onBeforeUnmount(() => {
   z-index: 99999;
   scrollbar-width: none;
 }
-.explorer-panel::-webkit-scrollbar {
+:deep(.az-te__panel)::-webkit-scrollbar {
   display: none;
 }
 
-.explorer-overlay {
+:deep(.az-te__overlay) {
   position: fixed;
   inset: 0;
   z-index: 99998;
@@ -364,35 +367,33 @@ onBeforeUnmount(() => {
 }
 
 /* 进入/离开动画 */
-.panel-fade-enter-active {
+:deep(.panel-fade-enter-active) {
   transition: all 0.25s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.panel-fade-leave-active {
+:deep(.panel-fade-leave-active) {
   transition: all 0.15s ease-in;
 }
-.panel-fade-enter-from {
+:deep(.panel-fade-enter-from) {
   opacity: 0;
   transform: translateY(-8px) scale(0.96);
 }
-.panel-fade-leave-to {
+:deep(.panel-fade-leave-to) {
   opacity: 0;
   transform: translateY(-4px) scale(0.98);
 }
 
-/* 搜索框 */
-.panel-search {
+:deep(.az-te__search) {
   margin-bottom: 12px;
 }
 
-/* 分区 */
-.panel-section {
+:deep(.az-te__section) {
   margin-bottom: 14px;
 }
-.panel-section:last-child {
+:deep(.az-te__section:last-child) {
   margin-bottom: 0;
 }
 
-.section-title {
+:deep(.az-te__section-title) {
   font-size: 12px;
   font-weight: 600;
   color: var(--az-text-tertiary);
@@ -401,14 +402,13 @@ onBeforeUnmount(() => {
   align-items: center;
 }
 
-/* 标签网格 */
-.tag-grid {
+:deep(.az-te__grid) {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 
-.explorer-tag {
+:deep(.az-te__tag) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -422,18 +422,18 @@ onBeforeUnmount(() => {
   cursor: pointer;
   transition: all 0.2s ease;
 }
-.explorer-tag:hover {
+:deep(.az-te__tag:hover) {
   transform: translateY(-1px);
   background: rgba(255, 255, 255, 0.9);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
   color: var(--az-text-primary);
 }
 
-.tag-icon {
+:deep(.az-te__tag-icon) {
   font-size: 12px;
 }
 
-.tag-dot {
+:deep(.az-te__tag-dot) {
   display: inline-block;
   width: 6px;
   height: 6px;
@@ -441,7 +441,7 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
-.tag-count {
+:deep(.az-te__tag-count) {
   font-size: 10px;
   color: var(--az-text-tertiary);
   margin-left: 2px;

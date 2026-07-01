@@ -53,8 +53,8 @@
 
         <!-- 来源 -->
         <template v-else-if="column.dataIndex === 'source'">
-          <a-tag :color="record.source === 'system' ? 'blue' : 'orange'">
-            {{ record.source === 'system' ? '系统预设' : '用户创建' }}
+          <a-tag :color="TAG_SOURCE_COLOR[record.source] ?? 'default'">
+            {{ TAG_SOURCE_LABEL[record.source] ?? record.source }}
           </a-tag>
         </template>
 
@@ -125,8 +125,8 @@
 
         <!-- 审核状态（非官方） -->
         <template v-else-if="column.dataIndex === 'reviewStatus'">
-          <a-tag :color="getReviewStatusColor(record)">
-            {{ getReviewStatusLabel(record) }}
+          <a-tag :color="TAG_REVIEW_STATUS_COLOR(record.status)">
+            {{ TAG_REVIEW_STATUS_LABEL(record.status) }}
           </a-tag>
         </template>
 
@@ -177,6 +177,12 @@ import { message } from 'ant-design-vue'
 import dayjs from 'dayjs'
 import { listTags1 as listTagAdminPage, updateTag, deleteTag, updateTagStatus } from '@/api/tagAdminController'
 import type { TablePaginationConfig } from 'ant-design-vue/es/table/interface'
+import {
+  TAG_SOURCE_LABEL,
+  TAG_SOURCE_COLOR,
+  TAG_REVIEW_STATUS_LABEL,
+  TAG_REVIEW_STATUS_COLOR,
+} from '@/constants/tag'
 
 const props = withDefaults(
   defineProps<{
@@ -280,50 +286,62 @@ const handleTableChange = (pag: TablePaginationConfig) => {
   fetchData()
 }
 
-// ========== 审核状态标签 ==========
-const getReviewStatusColor = (record: any) => {
-  if (record.status === 1) return 'green'
-  return 'orange'
-}
-const getReviewStatusLabel = (record: any) => {
-  if (record.status === 1) return '已通过'
-  return '待审核'
-}
-
-// ========== 审核操作 ==========
+// ========== 审核操作（乐观更新，T-F5） ==========
 const handleReview = async (record: any, newStatus: number) => {
-  const res = await updateTag({ id: record.id, status: newStatus })
-  if (res.data.code === 0) {
-    message.success(newStatus === 1 ? '已通过' : '已停用')
-    await fetchData()
-    emit('refresh')
-  } else {
-    message.error('操作失败：' + (res.data.message ?? '未知错误'))
+  const prevStatus = record.status
+  record.status = newStatus
+  try {
+    const res = await updateTag({ id: record.id, status: newStatus })
+    if (res.data.code === 0) {
+      message.success(newStatus === 1 ? '已通过' : '已停用')
+      emit('refresh')
+    } else {
+      record.status = prevStatus
+      message.error('操作失败：' + (res.data.message ?? '未知错误'))
+    }
+  } catch {
+    record.status = prevStatus
+    message.error('操作失败，请稍后重试')
   }
 }
 
-// ========== 状态切换（走专用接口，停用时清理 Redis Set + 关联数据） ==========
+// ========== 状态切换（乐观更新，停用走专用接口清理 Redis Set，T-F5） ==========
 const handleStatusChange = async (record: any, checked: boolean) => {
   const newStatus = checked ? 1 : 0
-  const res = await updateTagStatus({ id: record.id, status: newStatus })
-  if (res.data.code === 0) {
-    message.success(newStatus === 1 ? '已启用' : '已停用')
-    await fetchData()
-    emit('refresh')
-  } else {
-    message.error('操作失败')
+  const prevStatus = record.status
+  record.status = newStatus
+  try {
+    const res = await updateTagStatus({ id: record.id, status: newStatus })
+    if (res.data.code === 0) {
+      message.success(newStatus === 1 ? '已启用' : '已停用')
+      emit('refresh')
+    } else {
+      record.status = prevStatus
+      message.error('操作失败：' + (res.data.message ?? '未知错误'))
+    }
+  } catch {
+    record.status = prevStatus
+    message.error('操作失败，请稍后重试')
   }
 }
 
-// ========== 删除 ==========
+// ========== 删除（乐观更新，T-F5） ==========
 const handleDelete = async (record: any) => {
-  const res = await deleteTag({ id: record.id })
-  if (res.data.code === 0) {
-    message.success('删除成功')
-    await fetchData()
-    emit('refresh')
-  } else {
-    message.error('删除失败')
+  const prevData = [...tableData.value]
+  tableData.value = tableData.value.filter((r) => r.id !== record.id)
+  try {
+    const res = await deleteTag({ id: record.id })
+    if (res.data.code === 0) {
+      message.success('删除成功')
+      pagination.total = (pagination.total as number) - 1
+      emit('refresh')
+    } else {
+      tableData.value = prevData
+      message.error('删除失败：' + (res.data.message ?? '未知错误'))
+    }
+  } catch {
+    tableData.value = prevData
+    message.error('删除失败，请稍后重试')
   }
 }
 

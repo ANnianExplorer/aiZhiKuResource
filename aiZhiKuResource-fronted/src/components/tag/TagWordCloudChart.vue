@@ -24,7 +24,7 @@
       </a-space>
     </div>
     <a-spin :spinning="loading">
-      <div ref="chartRef" class="chart-container" />
+      <div v-show="hasData" ref="chartRef" class="chart-container" />
       <a-empty v-if="!loading && !hasData" description="暂无标签数据" />
     </a-spin>
   </div>
@@ -34,7 +34,9 @@
 import { ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import * as echarts from 'echarts'
 import 'echarts-wordcloud'
+import { debounce } from 'lodash-es'
 import { getTagCloud } from '@/api/tagAdminController'
+import { CHART_PALETTE } from '@/constants/tag'
 
 const chartRef = ref<HTMLElement>()
 let chartInstance: echarts.ECharts | null = null
@@ -67,11 +69,7 @@ const applyCustomLimit = () => {
   }
 }
 
-const PALETTE = [
-  '#5470c6', '#91cc75', '#fac858', '#ee6666', '#73c0de',
-  '#3ba272', '#fc8452', '#9a60b4', '#ea7ccc', '#48b8d0',
-  '#2ec7c9', '#b6a2de', '#ffb980', '#d87c7c', '#8d98b3',
-]
+const PALETTE = CHART_PALETTE
 
 const fetchData = async () => {
   loading.value = true
@@ -154,9 +152,14 @@ const renderChart = (tags: any[]) => {
   )
 }
 
-const handleResize = () => {
+const handleResize = debounce(() => {
   chartInstance?.resize()
-}
+}, 150)
+
+defineExpose({
+  resize: () => chartInstance?.resize(),
+  refresh: fetchData,
+})
 
 onMounted(() => {
   fetchData()
@@ -165,6 +168,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', handleResize)
+  handleResize.cancel?.()
   chartInstance?.dispose()
   chartInstance = null
 })

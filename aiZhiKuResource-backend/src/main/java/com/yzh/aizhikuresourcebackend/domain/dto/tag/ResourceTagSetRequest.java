@@ -28,7 +28,7 @@ public class ResourceTagSetRequest implements Serializable {
 
     /**
      * 标签名称列表（全量替换）
-     * 后端额外校验：最多 10 个，名称 trim + 去重
+     * 后端额外校验：最多 5 个，名称 trim + 去重
      */
     @NotEmpty(message = "标签列表不能为空")
     @Size(max = 5, message = "每个资源最多 5 个标签")

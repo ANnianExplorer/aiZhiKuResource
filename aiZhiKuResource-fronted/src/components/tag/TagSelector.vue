@@ -54,7 +54,7 @@
           v-for="tag in hotTags"
           :key="tag.id"
           class="hot-chip"
-          :style="tag.color ? { borderColor: tag.color + '40', background: tag.color + '08' } : {}"
+          :style="tag.color ? { borderColor: withAlpha(tag.color, '40'), background: withAlpha(tag.color, '08') } : {}"
           @click="addTag(tag.name!)"
         >
           <span v-if="tag.icon" class="hot-icon">{{ tag.icon }}</span>
@@ -98,8 +98,8 @@
                 v-for="tag in explorerResults"
                 :key="tag.id"
                 class="grid-tag"
-                :class="{ selected: selectedTags.includes(tag.name!) }"
-                :style="tag.color ? { borderColor: tag.color + '40', background: tag.color + '10' } : {}"
+                :class="{ selected: selectedSet.has(tag.name!) }"
+                :style="tag.color ? { borderColor: withAlpha(tag.color, '40'), background: withAlpha(tag.color, '10') } : {}"
                 @click="addTag(tag.name!)"
               >
                 <span v-if="tag.icon" class="grid-icon">{{ tag.icon }}</span>
@@ -119,8 +119,8 @@
                 v-for="tag in explorerHotTags"
                 :key="tag.id"
                 class="grid-tag"
-                :class="{ selected: selectedTags.includes(tag.name!) }"
-                :style="tag.color ? { borderColor: tag.color + '40', background: tag.color + '10' } : {}"
+                :class="{ selected: selectedSet.has(tag.name!) }"
+                :style="tag.color ? { borderColor: withAlpha(tag.color, '40'), background: withAlpha(tag.color, '10') } : {}"
                 @click="addTag(tag.name!)"
               >
                 <span v-if="tag.icon" class="grid-icon">{{ tag.icon }}</span>
@@ -140,8 +140,8 @@
                 v-for="tag in explorerAllTags"
                 :key="tag.id"
                 class="grid-tag"
-                :class="{ selected: selectedTags.includes(tag.name!) }"
-                :style="tag.color ? { borderColor: tag.color + '40', background: tag.color + '10' } : {}"
+                :class="{ selected: selectedSet.has(tag.name!) }"
+                :style="tag.color ? { borderColor: withAlpha(tag.color, '40'), background: withAlpha(tag.color, '10') } : {}"
                 @click="addTag(tag.name!)"
               >
                 <span v-if="tag.icon" class="grid-icon">{{ tag.icon }}</span>
@@ -162,11 +162,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { message } from 'ant-design-vue'
 import { SearchOutlined, AppstoreOutlined } from '@ant-design/icons-vue'
-import { suggestTags, getRelatedTags, listTags, getHotTagsVo } from '@/api/tagController'
-// import { getHotTags } from '@/api/tagAdminController'
+import { suggestTags, listTags, getHotTagsVo } from '@/api/tagController'
 import { debounce } from 'lodash-es'
+import { MAX_TAGS_PER_RESOURCE, withAlpha } from '@/constants/tag'
 
 interface HotTag {
   id?: number
@@ -194,7 +195,7 @@ const props = withDefaults(
   }>(),
   {
     modelValue: () => [],
-    maxTags: 10,
+    maxTags: MAX_TAGS_PER_RESOURCE,
     disabled: false,
     placeholder: '输入标签名，回车添加',
   },
@@ -229,8 +230,11 @@ const getTagIcon = (name: string) => tagIconMap.get(name) || ''
 
 const getTagStyle = (name: string) => {
   const color = getTagColor(name)
-  return color ? { borderColor: color + '40', background: color + '12', color } : {}
+  return color ? { borderColor: withAlpha(color, '40'), background: withAlpha(color, '12'), color } : {}
 }
+
+// 用 Set 加速 O(1) 选中判断（T-F22）
+const selectedSet = computed(() => new Set(selectedTags.value))
 
 // 同步外部值
 watch(
@@ -248,9 +252,11 @@ const focusInput = () => {
 const addTag = (name: string) => {
   const trimmed = name.trim()
   if (!trimmed) return
-  if (selectedTags.value.includes(trimmed)) return
-  if (props.maxTags && selectedTags.value.length >= props.maxTags) return
-
+  if (selectedSet.value.has(trimmed)) return
+  if (props.maxTags && selectedTags.value.length >= props.maxTags) {
+    message.warning(`最多只能添加 ${props.maxTags} 个标签`)
+    return
+  }
   selectedTags.value.push(trimmed)
   inputValue.value = ''
   suggestions.value = []
@@ -277,7 +283,7 @@ const handleBackspace = () => {
   }
 }
 
-// 输入联想（防抖）
+// 输入联想（防抖，组件卸载时取消）
 const handleInput = debounce(async () => {
   const prefix = inputValue.value.trim()
   if (!prefix || prefix.length < 1) {
@@ -295,7 +301,6 @@ const handleInput = debounce(async () => {
         count: t.resourceCount,
         isOfficial: t.isOfficial,
       }))
-      // 缓存
       res.data.data.forEach((t: any) => {
         if (t.color && t.name) tagColorMap.set(t.name, t.color)
         if (t.icon && t.name) tagIconMap.set(t.name, t.icon)
@@ -438,6 +443,9 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   document.removeEventListener('click', handleDocClick)
+  // 取消挂起的防抖请求，避免组件卸载后仍触发（T-F20）
+  handleInput.cancel?.()
+  handleExplorerSearch.cancel?.()
 })
 </script>
 
