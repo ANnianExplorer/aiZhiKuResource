@@ -128,7 +128,7 @@
 import { ref, reactive, onMounted, onBeforeUnmount } from 'vue'
 import { SearchOutlined } from '@ant-design/icons-vue'
 import { suggestTags, getRelatedTags, listTags } from '@/api/tagController'
-import { getHotTags } from '@/api/tagAdminController'
+import { getHotTagsVo } from '@/api/tagController'
 import { debounce } from 'lodash-es'
 
 interface TagItem {
@@ -245,7 +245,7 @@ const handleSelect = (tag: TagItem) => {
 
 const loadHotTags = async () => {
   try {
-    const res = await getHotTags({ limit: 12 })
+    const res = await getHotTagsVo({ limit: 12 })
     if (res.data.code === 0 && res.data.data) {
       hotTags.value = res.data.data
     }

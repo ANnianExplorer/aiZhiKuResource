@@ -108,20 +108,23 @@ public class TagServiceImpl extends ServiceImpl<TagMapper, Tag> implements TagSe
         ThrowUtils.throwIf(tag == null, ErrorCode.NOT_FOUND_ERROR, "标签不存在");
         // 只有管理员且标签创建者可以修改标签
         // controller 层已经做 @ActhCheck 注解拦截非管理员用户，所以这里只需要判断是否是创建者即可
-        if (!tag.getCreatorId().equals(userId)) {
+        // todo 暂时系统只有一个管理员，后续可以考虑多管理员的情况
+        if (!Objects.equals(tag.getCreatorId(), userId)) {
             throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无权限修改标签");
         }
         // 2. 修改标签
+        // 先保留旧名称
+        String newName = request.getName() != null ? request.getName().trim() : null;
+
+        // 3. 判断标签名称是否重复
+        if (newName != null && !newName.equals(tag.getName())) {
+            ThrowUtils.throwIf(checkTagExist(newName), ErrorCode.PARAMS_ERROR, "标签已存在");
+        }
+
+        // 4. 修改标签
         BeanUtils.copyProperties(request, tag);
         tag.setEditTime(new Date());
 
-        // 3. 判断标签名称是否重复
-        if (checkTagExist(request.getName().trim())) {
-            // 名称重复，则需要判断用户是否是没有修改标签名称
-            if (!tag.getName().equals(request.getName().trim())) {
-                throw new BusinessException(ErrorCode.PARAMS_ERROR, "标签名称已存在");
-            }
-        }
         boolean update = this.updateById(tag);
         ThrowUtils.throwIf(!update, ErrorCode.SYSTEM_ERROR, "标签修改失败");
     }
@@ -150,6 +153,7 @@ public class TagServiceImpl extends ServiceImpl<TagMapper, Tag> implements TagSe
                 resourceTagService.remove(eq);
             }
         } catch (Exception e) {
+            log.error("删除标签失败: id={}, name={}", id, tag.getName(), e);
             throw new BusinessException(ErrorCode.SYSTEM_ERROR, "标签删除失败");
         }
 
@@ -184,26 +188,6 @@ public class TagServiceImpl extends ServiceImpl<TagMapper, Tag> implements TagSe
                     return userService.getUserVO(user);
                 }
         ).collect(Collectors.toMap(UserVO::getId, userVO -> userVO));
-
-        /**
-         * Set<Long> tagIds = tagList.stream().map(Tag::getId).collect(Collectors.toSet());
-         *         LambdaQueryWrapper<ResourceTag> rtQuery = new LambdaQueryWrapper<>();
-         *         rtQuery.select(ResourceTag::getTagId, ResourceTag::getTargetId, ResourceTag::getTargetType)
-         *                 .in(ResourceTag::getTagId, tagIds)
-         *                 .groupBy(ResourceTag::getTagId);
-         *         // 获取资源关联信息
-         *         List<Map<String, Object>> mapList = resourceTagService.listMaps(rtQuery);
-         *         // ResourceTagVO 中 记录 查到的三列
-         *         Map<Long, List<ResourceTagVO>> resourceTagMap = new HashMap<>();
-         *         mapList.forEach(map -> {
-         *             Long tagId = Long.parseLong(map.get("tagId").toString());
-         *             ResourceTagVO resourceTagVO = new ResourceTagVO();
-         *             resourceTagVO.setTagId(tagId);
-         *             resourceTagVO.setTargetType((String) map.get("targetType"));
-         *             resourceTagVO.setTargetId(Long.parseLong(map.get("targetId").toString()));
-         *             resourceTagMap.computeIfAbsent(tagId, k -> new ArrayList<>()).add(resourceTagVO);
-         *         });
-         */
         // 查询资源关联信息
         Set<Long> tagIds = tagList.stream().map(Tag::getId).collect(Collectors.toSet());
         // 查询每个标签关联的资源（不聚合，直接查关联记录）
@@ -291,13 +275,51 @@ public class TagServiceImpl extends ServiceImpl<TagMapper, Tag> implements TagSe
         }
 
         List<Tag> tags = this.list(new LambdaQueryWrapper<Tag>()
-                .eq(Tag::getStatus, 1)
-                .orderByDesc(Tag::getResourceCount)
-                .last("LIMIT " + limit));
+                        .eq(Tag::getStatus, 1)
+                        .orderByDesc(Tag::getResourceCount)
+                        .last("LIMIT " + limit));
 
         // 缓存 24 小时
         List<Long> ids = tags.stream()
                 .map(Tag::getId)
+                .collect(Collectors.toList());
+        stringRedisTemplate.opsForValue().set(cacheKey, JsonUtils.toJson(ids), Duration.ofHours(24));
+
+        return tags;
+    }
+    @Override
+    public List<TagVO> getHotTagsVO(String targetType, int limit, boolean noCache) {
+
+        String cacheKey = "aiZhiKu:tag:hot:" + (targetType != null ? targetType : "all") + ":" + limit;
+
+        // 强制刷新时先清缓存
+        if (noCache) {
+            stringRedisTemplate.delete(cacheKey);
+        } else {
+            String cached = stringRedisTemplate.opsForValue().get(cacheKey);
+            if (cached != null) {
+                List<Long> ids = JsonUtils.parseArray(cached, Long.class);
+                if (CollUtil.isNotEmpty(ids)) {
+                    List<TagVO> cachedTags = this.listByIds(ids).stream().map(TagVO::tagToVO).toList();
+                    if (!cachedTags.isEmpty()) {
+                        return cachedTags;
+                    }
+                    stringRedisTemplate.delete(cacheKey);
+                }
+            }
+        }
+
+        List<TagVO> tags = this.list(new LambdaQueryWrapper<Tag>()
+                .eq(Tag::getStatus, 1)
+                .orderByDesc(Tag::getResourceCount)
+                .last("LIMIT " + limit))
+                .stream()
+                .map(TagVO::tagToVO)
+                .toList();
+
+        // 缓存 24 小时
+        List<Long> ids = tags.stream()
+                .map(TagVO::getId)
                 .collect(Collectors.toList());
         stringRedisTemplate.opsForValue().set(cacheKey, JsonUtils.toJson(ids), Duration.ofHours(24));
 
@@ -385,8 +407,9 @@ public class TagServiceImpl extends ServiceImpl<TagMapper, Tag> implements TagSe
                     String val = stringRedisTemplate.opsForValue().get(key);
                     long count = val != null ? Long.parseLong(val) : 0;
                     // key = "tag:co:{id1}:{id2}"，取不是自己的那个
+                    // parts: [aiZhiKu, tag, co, smallId, bigId]
                     String[] parts = key.split(":");
-                    String otherTagId = parts[2].equals(tagIdStr) ? parts[3] : parts[2];
+                    String otherTagId = parts[3].equals(tagIdStr) ? parts[4] : parts[3];
                     return Map.entry(otherTagId, count);
                 })
                 .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
@@ -462,9 +485,19 @@ public class TagServiceImpl extends ServiceImpl<TagMapper, Tag> implements TagSe
     /**
      * 同步 Redis Set（tag:resources:{tagId}）
      * 从 DB 全量重建，供快速交集/并集查询
+     *
+     * // 缓存存的是 targetId 的集合，但是不同资源的 targetId 可能会重复，key 需要加上 targetType
+     * 例如：
+     * tagId=1, targetType=article, targetId=1001
+     * tagId=1, targetType=video, targetId=1001
+     * 这两个 targetId 是不同的资源，所以在 Redis Set 中需要区分
+     * 可以使用 "targetType:targetId" 作为 Redis Set 的成员，例如：
+     * SADD aiZhiKu:tag:resources:1 article:1001
+     * SADD aiZhiKu:tag:resources:1 video:1001
+     * 这样在做交集/并集时就不会混淆不同资源
      */
-    public void rebuildTagResourceSet(Long tagId) {
-        String key = "aiZhiKu:tag:resources:" + tagId;
+    public void rebuildTagResourceSet(Long tagId, String targetType) {
+        String key = "aiZhiKu:tag:resources:" + tagId + ":" + targetType;
         stringRedisTemplate.delete(key);
         List<ResourceTag> rts = resourceTagService.list(
                 new LambdaQueryWrapper<ResourceTag>().eq(ResourceTag::getTagId, tagId));
@@ -537,9 +570,17 @@ public class TagServiceImpl extends ServiceImpl<TagMapper, Tag> implements TagSe
     public void rebuildAllTagResourceSets() {
         List<Tag> tags = this.list(new LambdaQueryWrapper<Tag>()
                 .eq(Tag::getStatus, 1));
-        for (Tag tag : tags) {
-            rebuildTagResourceSet(tag.getId());
-        }
+        // 批量得到 tagId
+        List<Long> tagIds = tags.stream().map(Tag::getId).toList();
+        List<ResourceTag> resourceTags = resourceTagService.list(new LambdaQueryWrapper<ResourceTag>()
+                .in(ResourceTag::getTagId, tagIds));
+
+        resourceTags.forEach(
+                resourceTag -> {
+                    rebuildTagResourceSet(resourceTag.getTagId(), resourceTag.getTargetType());
+                }
+        );
+
         log.info("重建标签 Redis Set: {} 个标签", tags.size());
     }
 
@@ -549,6 +590,7 @@ public class TagServiceImpl extends ServiceImpl<TagMapper, Tag> implements TagSe
      * @param request 标签状态更新请求
      */
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void updateStatus(TagStatusRequest request) {
         Long id = request.getId();
         Integer status = request.getStatus();
@@ -558,13 +600,14 @@ public class TagServiceImpl extends ServiceImpl<TagMapper, Tag> implements TagSe
         Tag tag = this.getById(id);
         ThrowUtils.throwIf(tag == null, ErrorCode.NOT_FOUND_ERROR, "标签不存在");
 
-       if (status == 0) {
-           // 表示停用，要删除标签关联的资源 ID 集合（Redis Set，24h TTL）
-           stringRedisTemplate.delete("aiZhiKu:tag:resources:" + id);
-           // 删除数据库中 resource_tag 表中该标签的关联
-           resourceTagService.remove(new LambdaQueryWrapper<ResourceTag>()
-                   .eq(ResourceTag::getTagId, id));
-       }
+        // todo 暂时软禁用，待完善 禁用之后 缓存变化和对应资源记录变化
+//       if (status == 0) {
+//           // 表示停用，要删除标签关联的资源 ID 集合（Redis Set，24h TTL）
+//           stringRedisTemplate.delete("aiZhiKu:tag:resources:" + id);
+//           // 删除数据库中 resource_tag 表中该标签的关联
+//           resourceTagService.remove(new LambdaQueryWrapper<ResourceTag>()
+//                   .eq(ResourceTag::getTagId, id));
+//       }
         tag.setStatus(status);
         boolean b = this.updateById(tag);
         ThrowUtils.throwIf(!b, ErrorCode.OPERATION_ERROR, "更新标签失败");

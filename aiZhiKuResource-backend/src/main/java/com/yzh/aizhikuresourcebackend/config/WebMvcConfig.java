@@ -41,10 +41,17 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         "/wechat/**",
                         // 公开资源浏览：未登录用户也可访问主页内容
                         "/picture/list/page/vo",   // 公开图片列表（主页内容）
-                        "/picture/tag_category"    // 标签分类（主页 sidebar 元数据，无用户隐私数据）
+                        "/picture/tag_category",   // 标签分类（主页 sidebar 元数据，无用户隐私数据）
                         // ⚠️ /picture/get/vo/** 不排除：图片可能归属私有空间，
                         //    详情接口需要 UserContext 才能做空间访问权限检查，
                         //    未授权访问私有空间图片将被后端业务层拒绝
+                        // === category 可读放行 ===
+                        "/category/list/user",
+                        // === tag 可读放行 ===
+                        "/tag/user/list/pageVO",
+                        "/tag/user/suggest",
+                        "/tag/user/related",
+                        "/tag/user/hot"
 
                 );
         /**

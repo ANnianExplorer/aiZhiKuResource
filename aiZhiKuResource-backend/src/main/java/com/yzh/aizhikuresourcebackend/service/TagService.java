@@ -41,8 +41,9 @@ public interface TagService extends IService<Tag> {
      * @param noCache   是否不使用缓存
      * @return 热门标签列表
      */
-    List<Tag> getHotTags(String targetType, int limit, boolean noCache);
+    List<TagVO> getHotTagsVO(String targetType, int limit, boolean noCache);
 
+    List<Tag> getHotTags(String targetType, int limit, boolean noCache);
     /**
      * 标签联想（前缀搜索）
      *

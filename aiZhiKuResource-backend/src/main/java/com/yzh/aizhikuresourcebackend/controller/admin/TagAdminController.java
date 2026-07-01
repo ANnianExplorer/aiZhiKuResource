@@ -14,6 +14,7 @@ import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.service.TagService;
 import jakarta.annotation.Resource;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -39,7 +40,7 @@ public class TagAdminController {
      */
     @PostMapping("/add")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    public BaseResponse<Tag> addTag(@RequestBody TagAddRequest request) {
+    public BaseResponse<Tag> addTag(@RequestBody @Valid TagAddRequest request) {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
         Long userId = UserContext.getUserId();
         Tag tag = tagService.addTag(request, userId);
@@ -51,7 +52,7 @@ public class TagAdminController {
      */
     @PostMapping("/update")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    public BaseResponse<Boolean> updateTag(@RequestBody TagUpdateRequest request) {
+    public BaseResponse<Boolean> updateTag(@RequestBody @Valid TagUpdateRequest request) {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
         tagService.updateTag(request, UserContext.getUserId());
         return ResultUtils.success(true);
@@ -62,7 +63,7 @@ public class TagAdminController {
      */
     @PostMapping("/delete")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    public BaseResponse<Boolean> deleteTag(@RequestBody TagDeleteRequest request) {
+    public BaseResponse<Boolean> deleteTag(@RequestBody @Valid TagDeleteRequest request) {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
         tagService.deleteTag(request);
         return ResultUtils.success(true);
@@ -73,7 +74,7 @@ public class TagAdminController {
      */
     @PostMapping("/status")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    public BaseResponse<Boolean> updateTagStatus(@RequestBody TagStatusRequest request){
+    public BaseResponse<Boolean> updateTagStatus(@RequestBody @Valid TagStatusRequest request){
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
         tagService.updateStatus(request);
         return ResultUtils.success(true);
@@ -84,7 +85,7 @@ public class TagAdminController {
      */
     @PostMapping("/list/page")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    public BaseResponse<Page<TagAdminVO>> listTags(@RequestBody TagQueryRequest request) {
+    public BaseResponse<Page<TagAdminVO>> listTags(@RequestBody @Valid TagQueryRequest request) {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
         Page<TagAdminVO> tagPage = tagService.listTags(request);
         return ResultUtils.success(tagPage);
@@ -95,7 +96,7 @@ public class TagAdminController {
      */
     @PostMapping("/hot")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    public BaseResponse<List<Tag>> getHotTags(@RequestBody TagHotCloudRequest request) {
+    public BaseResponse<List<Tag>> getHotTags(@RequestBody @Valid TagHotCloudRequest request) {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
         boolean noCache = Boolean.TRUE.equals(request.getNoCache());
         List<Tag> tagList = tagService.getHotTags(request.getTargetType(), request.getLimit(), noCache);
@@ -107,7 +108,7 @@ public class TagAdminController {
      */
     @PostMapping("/cloud")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    public BaseResponse<List<TagCloudVO>> getTagCloud(@RequestBody TagHotCloudRequest request) {
+    public BaseResponse<List<TagCloudVO>> getTagCloud(@RequestBody @Valid TagHotCloudRequest request) {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
         List<TagCloudVO> tagCloudList = tagService.getTagCloud(request.getTargetType(), request.getLimit());
         return ResultUtils.success(tagCloudList);

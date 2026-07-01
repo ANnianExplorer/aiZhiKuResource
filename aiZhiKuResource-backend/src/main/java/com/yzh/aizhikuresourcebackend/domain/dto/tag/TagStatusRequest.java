@@ -12,7 +12,7 @@ import java.io.Serializable;
 @Data
 public class TagStatusRequest implements Serializable {
     /**
-     * 分类 ID
+     * 标签 ID
      */
     private Long id;
 

@@ -2,6 +2,18 @@
 /* eslint-disable */
 import request from '@/request'
 
+/** 此处后端没有提供注释 POST /tag/user/hot */
+export async function getHotTagsVo(body: API.TagHotCloudRequest, options?: { [key: string]: any }) {
+  return request<API.BaseResponseListTagVO>('/tag/user/hot', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    data: body,
+    ...(options || {}),
+  })
+}
+
 /** 此处后端没有提供注释 POST /tag/user/list/pageVO */
 export async function listTags(body: API.TagQueryRequest, options?: { [key: string]: any }) {
   return request<API.BaseResponsePageTagVO>('/tag/user/list/pageVO', {

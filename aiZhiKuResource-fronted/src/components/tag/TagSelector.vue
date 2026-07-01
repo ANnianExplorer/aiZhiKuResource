@@ -164,8 +164,8 @@
 <script setup lang="ts">
 import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { SearchOutlined, AppstoreOutlined } from '@ant-design/icons-vue'
-import { suggestTags, getRelatedTags, listTags } from '@/api/tagController'
-import { getHotTags } from '@/api/tagAdminController'
+import { suggestTags, getRelatedTags, listTags, getHotTagsVo } from '@/api/tagController'
+// import { getHotTags } from '@/api/tagAdminController'
 import { debounce } from 'lodash-es'
 
 interface HotTag {
@@ -390,7 +390,7 @@ const handleExplorerSearch = debounce(async () => {
 const loadExplorerData = async () => {
   try {
     const [hotRes, allRes] = await Promise.all([
-      getHotTags({ limit: 20 }),
+      getHotTagsVo({ limit: 20 }),
       listTags({ current: 1, pageSize: 50, status: 1 }),
     ])
     if (hotRes.data.code === 0 && hotRes.data.data) {
@@ -423,7 +423,7 @@ const handleDocClick = (e: MouseEvent) => {
 onMounted(async () => {
   document.addEventListener('click', handleDocClick)
   try {
-    const res = await getHotTags({ limit: 8 })
+    const res = await getHotTagsVo({ limit: 8 })
     if (res.data.code === 0 && res.data.data) {
       hotTags.value = res.data.data
       res.data.data.forEach((t: any) => {

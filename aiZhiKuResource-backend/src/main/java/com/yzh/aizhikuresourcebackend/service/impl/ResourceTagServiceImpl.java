@@ -82,7 +82,8 @@ public class ResourceTagServiceImpl extends ServiceImpl<ResourceTagMapper, Resou
         // 3. 标签名 归一化
         // 标签名归一化：去空格、去重、限制数量
         List<String> tagNames = request.getTags();
-        if (tagNames == null || tagNames.isEmpty()) return; // 无标签，跳过
+        // ResourceTagServiceImpl：空列表走删除旧关联分支，不提前 return ，不判断.isEmpty()，避免误删
+        if (tagNames == null) return; // 无标签，跳过
         List<String> normalizedNames = normalizeTagNames(tagNames);
         if (normalizedNames != null) {
             ThrowUtils.throwIf(normalizedNames.size() > MAX_TAGS_PER_RESOURCE,
@@ -255,7 +256,9 @@ public class ResourceTagServiceImpl extends ServiceImpl<ResourceTagMapper, Resou
      */
     private Tag findOrCreateTag(String tagName, Long userId) {
         Tag existing = tagService.getOne(new LambdaQueryWrapper<Tag>()
-                .eq(Tag::getName, tagName));
+                .eq(Tag::getName, tagName)
+                .eq(Tag::getStatus, 1) // 只考虑正常状态的标签
+        );
         if (existing != null) return existing;
 
         Tag tag = new Tag();
@@ -263,7 +266,7 @@ public class ResourceTagServiceImpl extends ServiceImpl<ResourceTagMapper, Resou
         tag.setSource("user");
         tag.setCreatorId(userId);
         tag.setIsOfficial(0); // 用户创建的标签默认不是官方标签
-        tag.setStatus(1); // 默认正常 todo 后续引入全局的 审核 机制再调整
+        tag.setStatus(0); // 默认待审核 todo 后续引入全局的 审核 机制再调整
         tag.setResourceCount(0);
         try {
             tagService.save(tag);

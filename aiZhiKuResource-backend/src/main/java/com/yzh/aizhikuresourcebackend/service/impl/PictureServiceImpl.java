@@ -325,7 +325,8 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
 
         List<String> tags = pictureEditRequest.getTags();
         // =========== 引入了标签 功能后，编辑图片时需要将标签列表转换为 JSON 字符串 ===========
-        if (tags != null && !tags.isEmpty()) {
+        // 只要 tags 不为 null 就调用（包括空列表） 不判断.isEmpty()
+        if (tags != null) {
             ResourceTagSetRequest setResourceTagsRequest = new ResourceTagSetRequest();
             setResourceTagsRequest.setTags(tags);
             setResourceTagsRequest.setTargetId(picture.getId());
