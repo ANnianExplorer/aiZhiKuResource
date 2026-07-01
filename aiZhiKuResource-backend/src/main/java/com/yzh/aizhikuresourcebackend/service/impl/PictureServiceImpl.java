@@ -15,11 +15,13 @@ import com.yzh.aizhikuresourcebackend.api.aliyun.model.GetOutPaintingTaskRespons
 import com.yzh.aizhikuresourcebackend.domain.dto.parsing.UploadPictureResultParsing;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.*;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.aliKuoTu.CreatePictureOutPaintingTaskRequest;
+import com.yzh.aizhikuresourcebackend.domain.dto.tag.ResourceTagSetRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.Category;
 import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
 import com.yzh.aizhikuresourcebackend.domain.entity.Space;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.enums.PictureReviewStatusEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.vo.picture.PictureVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.user.UserVO;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
@@ -30,14 +32,10 @@ import com.yzh.aizhikuresourcebackend.manager.upload.FilePictureUpload;
 import com.yzh.aizhikuresourcebackend.manager.upload.PictureUploadTemplate;
 import com.yzh.aizhikuresourcebackend.manager.upload.UrlPictureUpload;
 import com.yzh.aizhikuresourcebackend.mapper.PictureMapper;
-import com.yzh.aizhikuresourcebackend.service.CategoryService;
-import com.yzh.aizhikuresourcebackend.service.PictureService;
-import com.yzh.aizhikuresourcebackend.service.SpaceService;
-import com.yzh.aizhikuresourcebackend.service.UserService;
+import com.yzh.aizhikuresourcebackend.service.*;
 import com.yzh.aizhikuresourcebackend.utils.ColorSimilarUtils;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.context.annotation.Lazy;
 import lombok.extern.slf4j.Slf4j;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
@@ -90,6 +88,10 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
     @Lazy
     @Resource
     private CategoryService categoryService;
+
+    @Lazy
+    @Resource
+    private ResourceTagService resourceTagService;
 
     /**
      * 上传图片
@@ -320,7 +322,19 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         Picture picture = new Picture();
         BeanUtils.copyProperties(pictureEditRequest, picture);
         // 注意将 list 转为 string
-        picture.setTags(JSONUtil.toJsonStr(pictureEditRequest.getTags()));
+
+        List<String> tags = pictureEditRequest.getTags();
+        // =========== 引入了标签 功能后，编辑图片时需要将标签列表转换为 JSON 字符串 ===========
+        if (tags != null && !tags.isEmpty()) {
+            ResourceTagSetRequest setResourceTagsRequest = new ResourceTagSetRequest();
+            setResourceTagsRequest.setTags(tags);
+            setResourceTagsRequest.setTargetId(picture.getId());
+            setResourceTagsRequest.setTargetType(ResourceTypeEnum.PICTURE.getValue());
+            resourceTagService.setResourceTags(setResourceTagsRequest, loginUser.getId());
+        }
+
+
+        picture.setTags(JSONUtil.toJsonStr(tags));
         // 如果传了 categoryId，同步更新 category 名称
         if (picture.getCategoryId() != null) {
             Category category = categoryService.getById(picture.getCategoryId());

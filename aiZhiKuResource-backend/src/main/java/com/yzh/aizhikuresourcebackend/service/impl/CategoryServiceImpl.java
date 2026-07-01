@@ -461,7 +461,8 @@ public class CategoryServiceImpl extends ServiceImpl<CategoryMapper, Category> i
 
         // 添加查询条件
         queryWrapper.eq(ObjectUtil.isNotEmpty(request.getId()), "id", request.getId());
-        queryWrapper.eq(StrUtil.isNotBlank(request.getName()), "name", request.getName());
+        queryWrapper.like(StrUtil.isNotBlank(request.getName()), "name", request.getName());
+        queryWrapper.like(StrUtil.isNotBlank(request.getDescription()), "description", request.getDescription());
         queryWrapper.eq(ObjectUtil.isNotEmpty(request.getParentId()), "parentId", request.getParentId());
         queryWrapper.eq(ObjectUtil.isNotEmpty(request.getCreatorId()), "creatorId", request.getCreatorId());
         queryWrapper.eq(ObjectUtil.isNotEmpty(request.getLevel()), "level", request.getLevel());

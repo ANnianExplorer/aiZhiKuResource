@@ -95,13 +95,7 @@
               />
             </a-form-item>
             <a-form-item label="标签" name="tags">
-              <a-select
-                v-model:value="pictureForm.tags"
-                mode="tags"
-                placeholder="请输入标签"
-                allowClear
-                :options="tagOptions"
-              />
+              <TagSelector v-model="selectedTagNames" :max="10" />
             </a-form-item>
             <a-form-item>
               <a-button type="primary" html-type="submit" block>
@@ -120,11 +114,13 @@ import ImageCropper from '@/components/picture/cropper/ImageCropper.vue'
 import ImageOutPainting from '@/components/picture/outpainting/ImageOutPaintingModal.vue'
 import ImageCropperNew from '@/components/picture/cropper/ImageCropperNew.vue'
 import UrlPictureUpload from '@/components/picture/upload/URLPictureUpload.vue'
+import TagSelector from '@/components/tag/TagSelector.vue'
 import { computed, h, onMounted, reactive, ref, watchEffect } from 'vue'
 import { message } from 'ant-design-vue'
 import router from '@/router'
-import { editPicture, getPictureVoById, listPictureTagCategory } from '@/api/pictureController'
+import { editPicture, getPictureVoById } from '@/api/pictureController'
 import { listCategoryForUser } from '@/api/categoryController'
+import { getResourceTags } from '@/api/tagController'
 import { useRoute } from 'vue-router'
 import { useLoginUserStore } from '@/stores/useLoginUserStore'
 import ACCESS_ENUM from '@/access/accessEnum'
@@ -172,19 +168,14 @@ const onSuccess = (newPicture: API.PictureVO) => {
 }
 
 const handleSubmit = async (values: any) => {
-  /*  console.log('表单提交，值为：', values)
-    console.log("picture",picture)
-    console.log("picture.value",picture.value)
-    console.log("picture.value.id",picture.value.id)*/
   console.log('表单提交，值为：', values)
-  // 这个values是通过vue的form组件获取的，原理是form组件的submit方法会触发一个事件，
-  // 这个事件会把表单内所有带有name属性的组件的值收集起来，组成一个对象传给handleSubmit函数。所以values就是这个对象。
   const pictureId = picture.value.id
   if (!pictureId) {
     message.error('图片ID不存在')
     return
   }
-  // 发送请求
+  // 同步标签名到表单（后端 editPicture 内部已处理 setResourceTags）
+  values.tags = selectedTagNames.value
   const res = await editPicture({
     id: pictureId,
     spaceId: spaceId.value,
@@ -208,9 +199,9 @@ const handleSubmit = async (values: any) => {
   }
 }
 
-// 展示标签和分类列表
-const tagOptions = ref<{ value: string; label: string }[]>([])
+// 展示分类列表 & 标签选中
 const categoryTree = ref<API.CategoryUserVO[]>([])
+const selectedTagNames = ref<string[]>([])
 
 /** 将 CategoryUserVO 树转换为 a-tree-select 所需格式（value = 分类 ID） */
 const buildTreeSelectData = (nodes: API.CategoryUserVO[]): any[] =>
@@ -229,13 +220,7 @@ const categoryTreeForSelect = computed(() => buildTreeSelectData(categoryTree.va
 
 // 通过接口得到
 const getTagAndCategoryList = async () => {
-  const [tagRes, catRes] = await Promise.all([listPictureTagCategory(), listCategoryForUser()])
-  if (tagRes.data.code === 0 && tagRes.data.data) {
-    tagOptions.value = (tagRes.data.data.tagList ?? []).map((data: string) => ({
-      value: data,
-      label: data,
-    }))
-  }
+  const catRes = await listCategoryForUser()
   if (catRes.data.code === 0 && catRes.data.data) {
     categoryTree.value = catRes.data.data
   }
@@ -255,7 +240,21 @@ const getOldPicture = async () => {
       pictureForm.introduction = data.introduction
       pictureForm.categoryId = data.categoryId
       pictureForm.tags = data.tags
+      // 加载新标签体系（resource_tag），用于 TagSelector 回显
+      loadResourceTags(data.id)
     }
+  }
+}
+
+/** 加载资源标签名，回显到 TagSelector */
+const loadResourceTags = async (pictureId: number) => {
+  try {
+    const res = await getResourceTags({ targetType: 'picture', targetId: pictureId })
+    if (res.data.code === 0 && res.data.data?.length) {
+      selectedTagNames.value = res.data.data.map((t: any) => t.name).filter(Boolean)
+    }
+  } catch {
+    // 降级：新标签体系不可用时不影响编辑
   }
 }
 // ====================================================================================================================

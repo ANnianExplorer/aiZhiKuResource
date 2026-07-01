@@ -92,16 +92,33 @@
       </transition>
       <div class="tag-bar">
         <span class="tag-label">标签</span>
-        <a-space :size="[0, 8]" wrap>
-          <a-checkable-tag
-            v-for="(tag, index) in tagList"
-            :key="tag"
-            v-model:checked="selectedTagList[index]"
-            @change="doSearch"
-          >
-            {{ tag }}
-          </a-checkable-tag>
-        </a-space>
+        <div class="tag-pills-wrap">
+          <div class="tag-pills">
+            <button
+              class="tag-pill"
+              :class="{ active: selectedTagIds.size === 0 }"
+              @click="clearTagSelection"
+            >
+              全部
+            </button>
+            <button
+              v-for="tag in visibleTags"
+              :key="tag.id ?? tag.name"
+              class="tag-pill"
+              :class="{ active: tag.id && selectedTagIds.has(tag.id) }"
+              :style="tag.color && tag.id && selectedTagIds.has(tag.id) ? { background: tag.color + '20', borderColor: tag.color + '60', color: tag.color } : {}"
+              @click="toggleTag(tag)"
+            >
+              <span v-if="tag.icon" class="pill-icon">{{ tag.icon }}</span>
+              <span v-else-if="tag.color" class="tag-color-dot" :style="{ backgroundColor: tag.color }" />
+              {{ tag.name }}
+            </button>
+          </div>
+          <div class="tag-actions" v-if="selectedTagIds.size > 0">
+            <span class="tag-selected-count">已选 {{ selectedTagIds.size }} 项</span>
+          </div>
+          <TagExplorer @select="handleExplorerSelect" />
+        </div>
       </div>
     </section>
 
@@ -138,11 +155,16 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { getPictureVoList, listPictureTagCategory } from '@/api/pictureController'
+import { getPictureVoList } from '@/api/pictureController'
 import { listCategoryForUser } from '@/api/categoryController'
+import { listTags } from '@/api/tagController'
 import { message } from 'ant-design-vue'
-import PictureList from '@/components/picture/PictureList.vue' // 定义数据
+import PictureList from '@/components/picture/PictureList.vue'
+import TagExplorer from '@/components/tag/TagExplorer.vue'
+import { useRoute } from 'vue-router'
 import defaultLogo from '@/assets/logo.png'
+
+const route = useRoute()
 
 // 定义数据
 const dataList = ref<API.PictureVO[]>([])
@@ -179,9 +201,12 @@ const fetchData = async () => {
     const name = findCategoryName(categoryTree.value, selectedParentId.value)
     if (name) params.category = name
   }
-  selectedTagList.value.forEach((useTag, index) => {
-    if (useTag) params.tags!.push(tagList.value[index])
-  })
+  // 标签过滤：多标签 AND
+  if (selectedTagIds.value.size > 0) {
+    params.tags = tagList.value
+      .filter((t) => t.id && selectedTagIds.value.has(t.id))
+      .map((t) => t.name!)
+  }
   const res = await getPictureVoList(params)
   if (res.data.code === 0 && res.data.data) {
     dataList.value = res.data.data.records ?? []
@@ -192,8 +217,9 @@ const fetchData = async () => {
   loading.value = false
 }
 
-// 页面加载时获取数据，请求一次
-onMounted(() => {
+// 页面加载：先恢复标签选中态，再搜索（保证 URL query.tag 生效）
+onMounted(async () => {
+  await getTagCategoryOptions()
   fetchData()
 })
 
@@ -269,24 +295,77 @@ const handleChildSelect = (child: API.CategoryUserVO | null) => {
 }
 
 // ========== 标签列表 ==========
-const tagList = ref<string[]>([])
-const selectedTagList = ref<boolean[]>([])
+interface TagItem {
+  id?: number
+  name?: string
+  color?: string
+  icon?: string
+  resourceCount?: number
+}
+
+const VISIBLE_TAG_COUNT = 11
+
+const tagList = ref<TagItem[]>([])
+const selectedTagIds = ref<Set<number>>(new Set())
+
+/** 只展示前 N 个标签，超出部分由 TagExplorer 弹窗承载 */
+const visibleTags = computed(() => tagList.value.slice(0, VISIBLE_TAG_COUNT))
+
+/** 切换标签选中/取消 */
+const toggleTag = (tag: TagItem) => {
+  if (!tag.id) return
+  const next = new Set(selectedTagIds.value)
+  if (next.has(tag.id)) {
+    next.delete(tag.id)
+  } else {
+    next.add(tag.id)
+  }
+  selectedTagIds.value = next
+  doSearch()
+}
+
+/** 清空所有标签选中 */
+const clearTagSelection = () => {
+  selectedTagIds.value = new Set()
+  doSearch()
+}
+
+/** 从 TagExplorer 弹窗选择标签（追加选中） */
+const handleExplorerSelect = (tag: TagItem) => {
+  if (!tag.id) return
+  // 如果标签不在列表中，追加进去
+  if (!tagList.value.find((t) => t.id === tag.id)) {
+    tagList.value.push(tag)
+  }
+  const next = new Set(selectedTagIds.value)
+  next.add(tag.id)
+  selectedTagIds.value = next
+  doSearch()
+}
 
 /** 加载分类树（用户端）& 标签列表 */
 const getTagCategoryOptions = async () => {
-  const [catRes, tagRes] = await Promise.all([listCategoryForUser(), listPictureTagCategory()])
+  const [catRes, tagRes] = await Promise.all([
+    listCategoryForUser(),
+    listTags({ current: 1, pageSize: 50, status: 1 }),
+  ])
   if (catRes.data.code === 0 && catRes.data.data) {
     categoryTree.value = catRes.data.data
   }
   if (tagRes.data.code === 0 && tagRes.data.data) {
-    tagList.value = tagRes.data.data.tagList ?? []
-    selectedTagList.value = new Array(tagList.value.length).fill(false)
+    tagList.value = (tagRes.data.data as any).records ?? []
+    // 从 URL query 恢复标签选中态（支持单个或逗号分隔多个）
+    const queryTag = route.query.tag as string | undefined
+    if (queryTag) {
+      const names = queryTag.split(',').map((s) => s.trim())
+      const ids = tagList.value
+        .filter((t) => t.name && names.includes(t.name))
+        .map((t) => t.id!)
+      selectedTagIds.value = new Set(ids)
+    }
   }
 }
 
-onMounted(() => {
-  getTagCategoryOptions()
-})
 </script>
 
 <style scoped>
@@ -615,6 +694,8 @@ onMounted(() => {
     transform 320ms var(--az-ease-soft),
     box-shadow 320ms ease,
     border-color 320ms ease;
+  position: relative;
+  z-index: 10;
 }
 
 .filter-panel:hover {
@@ -630,13 +711,84 @@ onMounted(() => {
   gap: 12px;
   align-items: flex-start;
   margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.4);
 }
 
 .tag-label {
   flex: 0 0 auto;
   color: var(--az-text-tertiary);
   font-size: 13px;
-  line-height: 28px;
+  line-height: 34px;
+}
+
+.tag-pills-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tag-pills {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  align-items: center;
+  overflow: hidden;
+}
+
+.tag-pill {
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--az-border-subtle);
+  border-radius: var(--az-radius-pill);
+  color: var(--az-text-secondary);
+  background: rgba(255, 255, 255, 0.45);
+  cursor: pointer;
+  transition: all var(--az-duration-base) var(--az-ease-soft);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+}
+
+.tag-pill:hover {
+  transform: translateY(-2px);
+  color: var(--az-text-primary);
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow: 0 10px 24px rgba(40, 60, 50, 0.08);
+}
+
+.tag-pill.active {
+  color: var(--az-accent-strong);
+  background: rgba(127, 155, 138, 0.16);
+  border-color: rgba(127, 155, 138, 0.35);
+  box-shadow: 0 10px 24px rgba(40, 60, 50, 0.08);
+  font-weight: 500;
+}
+
+.tag-color-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.tag-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tag-selected-count {
+  font-size: 11px;
+  color: var(--az-accent-strong);
+  background: rgba(127, 155, 138, 0.12);
+  padding: 2px 8px;
+  border-radius: var(--az-radius-pill);
+  white-space: nowrap;
 }
 
 .content-toolbar {

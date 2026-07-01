@@ -23,6 +23,7 @@ import SpaceUserManagePage from '@/pages/admin/SpaceUserManagePage.vue'
 import AdminLoginPage from '@/pages/admin/AdminLoginPage.vue'
 import AdminDashboardPage from '@/pages/admin/AdminDashboardPage.vue'
 import CategoryManagePage from '@/pages/admin/CategoryManagePage.vue'
+import TagManagePage from '@/pages/admin/TagManagePage.vue'
 import MyLikesPage from '@/pages/interaction/MyLikesPage.vue'
 import MyFavoritesPage from '@/pages/interaction/MyFavoritesPage.vue'
 import MyCommentsPage from '@/pages/interaction/MyCommentsPage.vue'
@@ -124,6 +125,15 @@ const router = createRouter({
       meta: {
         access: ACCESS_ENUM.ADMIN,
         title: '分类管理',
+      },
+    },
+    {
+      path: '/admin/tagManage',
+      name: '标签管理',
+      component: TagManagePage,
+      meta: {
+        access: ACCESS_ENUM.ADMIN,
+        title: '标签管理',
       },
     },
     {

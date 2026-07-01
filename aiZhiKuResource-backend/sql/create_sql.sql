@@ -290,10 +290,10 @@ CREATE TABLE `comment_like`
 CREATE TABLE `favorite_folder`
 (
     `id`            BIGINT AUTO_INCREMENT PRIMARY KEY,
-    `userId`        BIGINT             NOT NULL COMMENT '所属用户ID',
-    `name`          VARCHAR(128)       NOT NULL COMMENT '收藏夹名称',
-    `description`   VARCHAR(512)       NULL COMMENT '收藏夹描述',
-    `coverImage`    VARCHAR(512)       NULL COMMENT '封面图URL',
+    `userId`      BIGINT       NOT NULL COMMENT '所属用户ID',
+    `name`        VARCHAR(128) NOT NULL COMMENT '收藏夹名称',
+    `description` VARCHAR(512) NULL COMMENT '收藏夹描述',
+    `coverImage`  VARCHAR(512) NULL COMMENT '封面图URL',
     `isDefault`     TINYINT  DEFAULT 0 COMMENT '是否默认收藏夹：0=否 1=是',
     `resourceCount` INT      DEFAULT 0 COMMENT '收藏资源数（冗余计数，定时校准）',
     `sortOrder`     INT      DEFAULT 0 COMMENT '排序权重',
@@ -306,3 +306,44 @@ CREATE TABLE `favorite_folder`
     UNIQUE KEY `uk_user_name` (`userId`, `name`),
     INDEX `idx_userId` (`userId`)
 ) COMMENT '收藏夹表' COLLATE = utf8mb4_unicode_ci;
+
+-- 标签表
+CREATE TABLE `tag`
+(
+    `id`            BIGINT AUTO_INCREMENT PRIMARY KEY,
+    `name`          VARCHAR(64)           NOT NULL COMMENT '标签名称',
+    `icon`          VARCHAR(256)          NULL COMMENT '标签图标URL',
+    `color`         VARCHAR(20)           NULL COMMENT '标签颜色（HEX）',
+    `description`   VARCHAR(256)          NULL COMMENT '标签描述',
+    `resourceCount` INT         DEFAULT 0 COMMENT '关联资源数（冗余计数）',
+    `source`        VARCHAR(20) DEFAULT 'system' COMMENT '来源：system=系统预设 user=用户创建',
+    `creatorId`     BIGINT                NULL COMMENT '创建者ID（用户创建时）',
+    `status`        TINYINT     DEFAULT 1 COMMENT '状态：0=禁用 1=启用',
+    `isOfficial`    TINYINT     DEFAULT 0 COMMENT '是否官方标签：0=否 1=是（官方标签优先展示）',
+    `createTime`    DATETIME    DEFAULT CURRENT_TIMESTAMP,
+    `editTime`      DATETIME    DEFAULT CURRENT_TIMESTAMP,
+    `updateTime`    DATETIME    DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    `isDelete`      TINYINT     DEFAULT 0 NOT NULL,
+    UNIQUE KEY `uk_name` (`name`),
+    INDEX `idx_status` (`status`),
+    INDEX `idx_resourceCount` (`resourceCount`),
+    INDEX `idx_isOfficial` (`isOfficial`),
+    INDEX `idx_source` (`source`)
+) COMMENT '标签表' COLLATE = utf8mb4_unicode_ci;
+
+-- 资源标签关系表
+CREATE TABLE `resource_tag`
+(
+    `id`         BIGINT AUTO_INCREMENT PRIMARY KEY,
+    `targetType` VARCHAR(32) NOT NULL COMMENT '资源类型：picture/document/video',
+    `targetId`   BIGINT      NOT NULL COMMENT '资源ID',
+    `tagId`      BIGINT      NOT NULL COMMENT '标签ID',
+    `userId`     BIGINT      NULL COMMENT '打标签的用户ID',
+    `createTime` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '打标签时间',
+    `updateTime` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+#     `isDelete`   TINYINT  DEFAULT 0 NOT NULL,  # 直接删除
+    UNIQUE KEY `uk_target_tag` (`targetType`, `targetId`, `tagId`),
+    INDEX `idx_tagId` (`tagId`),
+    INDEX `idx_target` (`targetType`, `targetId`),
+    INDEX `idx_userId` (`userId`)
+) COMMENT '资源-标签关联表' COLLATE = utf8mb4_unicode_ci;

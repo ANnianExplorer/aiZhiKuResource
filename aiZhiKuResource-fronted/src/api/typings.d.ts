@@ -133,6 +133,12 @@ declare namespace API {
     message?: string
   }
 
+  type BaseResponseListLong = {
+    code?: number
+    data?: number[]
+    message?: string
+  }
+
   type BaseResponseListPictureVO = {
     code?: number
     data?: PictureVO[]
@@ -184,6 +190,24 @@ declare namespace API {
   type BaseResponseListSpaceUserVO = {
     code?: number
     data?: SpaceUserVO[]
+    message?: string
+  }
+
+  type BaseResponseListTag = {
+    code?: number
+    data?: Tag[]
+    message?: string
+  }
+
+  type BaseResponseListTagCloudVO = {
+    code?: number
+    data?: TagCloudVO[]
+    message?: string
+  }
+
+  type BaseResponseListTagVO = {
+    code?: number
+    data?: TagVO[]
     message?: string
   }
 
@@ -295,6 +319,18 @@ declare namespace API {
     message?: string
   }
 
+  type BaseResponsePageTagAdminVO = {
+    code?: number
+    data?: PageTagAdminVO
+    message?: string
+  }
+
+  type BaseResponsePageTagVO = {
+    code?: number
+    data?: PageTagVO
+    message?: string
+  }
+
   type BaseResponsePageUserVO = {
     code?: number
     data?: PageUserVO
@@ -352,6 +388,12 @@ declare namespace API {
   type BaseResponseString = {
     code?: number
     data?: string
+    message?: string
+  }
+
+  type BaseResponseTag = {
+    code?: number
+    data?: Tag
     message?: string
   }
 
@@ -1034,6 +1076,34 @@ declare namespace API {
     pages?: number
   }
 
+  type PageTagAdminVO = {
+    records?: TagAdminVO[]
+    total?: number
+    size?: number
+    current?: number
+    orders?: OrderItem[]
+    optimizeCountSql?: PageTagAdminVO
+    searchCount?: PageTagAdminVO
+    optimizeJoinOfCountSql?: boolean
+    maxLimit?: number
+    countId?: string
+    pages?: number
+  }
+
+  type PageTagVO = {
+    records?: TagVO[]
+    total?: number
+    size?: number
+    current?: number
+    orders?: OrderItem[]
+    optimizeCountSql?: PageTagVO
+    searchCount?: PageTagVO
+    optimizeJoinOfCountSql?: boolean
+    maxLimit?: number
+    countId?: string
+    pages?: number
+  }
+
   type PageUserVO = {
     records?: UserVO[]
     total?: number
@@ -1239,6 +1309,29 @@ declare namespace API {
     updateTime?: string
   }
 
+  type ResourceSearchByTagsRequest = {
+    targetType?: string
+    tagIds?: number[]
+    limit?: number
+  }
+
+  type ResourceTagSetRequest = {
+    targetType: string
+    targetId: number
+    tags: string[]
+  }
+
+  type ResourceTagsQueryRequest = {
+    targetType?: string
+    targetId?: number
+  }
+
+  type ResourceTagVO = {
+    targetType?: string
+    targetId?: number
+    tagId?: number
+  }
+
   type SearchPictureByColorRequest = {
     picColor?: string
     spaceId?: number
@@ -1434,6 +1527,123 @@ declare namespace API {
     user?: UserVO
     spaceType?: number
     permissionList?: string[]
+  }
+
+  type Tag = {
+    id?: number
+    name?: string
+    icon?: string
+    color?: string
+    description?: string
+    resourceCount?: number
+    source?: string
+    creatorId?: number
+    status?: number
+    isOfficial?: number
+    createTime?: string
+    editTime?: string
+    updateTime?: string
+    isDelete?: number
+  }
+
+  type TagAddRequest = {
+    name: string
+    icon?: string
+    color?: string
+    description?: string
+    source?: string
+    isOfficial?: number
+  }
+
+  type TagAdminVO = {
+    id?: number
+    name?: string
+    icon?: string
+    color?: string
+    description?: string
+    resourceCount?: number
+    source?: string
+    status?: number
+    isOfficial?: number
+    creatorId?: number
+    creator?: UserVO
+    resourceTag?: ResourceTagVO[]
+    createTime?: string
+    editTime?: string
+    updateTime?: string
+  }
+
+  type TagCloudVO = {
+    id?: number
+    name?: string
+    color?: string
+    count?: number
+    weight?: number
+  }
+
+  type TagDeleteRequest = {
+    id: number
+  }
+
+  type TagHotCloudRequest = {
+    targetType?: string
+    limit?: number
+    noCache?: boolean
+  }
+
+  type TagQueryRequest = {
+    current?: number
+    pageSize?: number
+    sortField?: string
+    sortOrder?: string
+    id?: number
+    name?: string
+    icon?: string
+    color?: string
+    description?: string
+    resourceCount?: number
+    source?: string
+    creatorId?: number
+    status?: number
+    isOfficial?: number
+    searchText?: string
+    startTime?: string
+    endTime?: string
+  }
+
+  type TagRelatedRequest = {
+    tagId?: number
+    limit?: number
+  }
+
+  type TagStatusRequest = {
+    id?: number
+    status?: number
+  }
+
+  type TagSuggestRequest = {
+    prefix?: string
+    limit?: number
+  }
+
+  type TagUpdateRequest = {
+    id: number
+    name?: string
+    icon?: string
+    color?: string
+    description?: string
+    isOfficial?: number
+    status?: number
+  }
+
+  type TagVO = {
+    id?: number
+    name?: string
+    icon?: string
+    color?: string
+    description?: string
+    resourceCount?: number
+    isOfficial?: number
   }
 
   type TopResourceRequest = {

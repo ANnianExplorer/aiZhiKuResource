@@ -11,8 +11,11 @@ public interface SortFieldsConstant {
     String LIKE_COUNT = "likeCount";
     String REPLY_COUNT = "replyCount";
     String UPDATE_TIME = "updateTime";
+
     // 互动与评论类型列表
     List<String> COMMENT_IN_ALLOWED_SORT_FIELDS = List.of(CREAT_TIME, LIKE_COUNT, REPLY_COUNT, UPDATE_TIME);
 
+    // 标签和分类
+    List<String> TAG_AND_CATEGORY_ALLOWED_SORT_FIELDS = List.of(CREAT_TIME, UPDATE_TIME);
 
 }

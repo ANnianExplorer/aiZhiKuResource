@@ -6,6 +6,8 @@ import * as wechatController from './wechatController'
 import * as userController from './userController'
 import * as userBindController from './userBindController'
 import * as fileController from './fileController'
+import * as tagController from './tagController'
+import * as tagAdminController from './tagAdminController'
 import * as spaceUserController from './spaceUserController'
 import * as spaceController from './spaceController'
 import * as spaceAnalyzeController from './spaceAnalyzeController'
@@ -23,6 +25,8 @@ export default {
   userController,
   userBindController,
   fileController,
+  tagController,
+  tagAdminController,
   spaceUserController,
   spaceController,
   spaceAnalyzeController,

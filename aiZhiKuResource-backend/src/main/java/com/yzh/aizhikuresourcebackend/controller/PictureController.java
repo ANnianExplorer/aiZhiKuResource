@@ -18,7 +18,6 @@ import com.yzh.aizhikuresourcebackend.constant.UserConstant;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.*;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.aliKuoTu.CreatePictureOutPaintingTaskRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
-import com.yzh.aizhikuresourcebackend.domain.entity.PictureTagCategory;
 import com.yzh.aizhikuresourcebackend.domain.entity.Space;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.enums.PictureReviewStatusEnum;
@@ -40,7 +39,6 @@ import org.springframework.beans.BeanUtils;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -406,21 +404,21 @@ public class PictureController {
 
         return ResultUtils.success(pictureVOPage);
     }
-    /**
-     * 获取图片标签和分类列表
-     * 系统规模和数据不断扩大，将标签和分类单独用数据表来维护
-     * 也可以再改为使用配置中心或数据库动态管理这些数据，
-     * 或者通过定时任务计算出热门的图片分类和标签。
-     */
-    @GetMapping("/tag_category")
-    public BaseResponse<PictureTagCategory> listPictureTagCategory() {
-        PictureTagCategory pictureTagCategory = new PictureTagCategory();
-        List<String> tagList = Arrays.asList("热门", "搞笑", "生活", "高清", "艺术", "校园", "背景", "简历", "创意");
-        List<String> categoryList = Arrays.asList("模板", "电商", "表情包", "素材", "海报");
-        pictureTagCategory.setTagList(tagList);
-        pictureTagCategory.setCategoryList(categoryList);
-        return ResultUtils.success(pictureTagCategory);
-    }
+//    /**
+//     * 获取图片标签和分类列表
+//     * 系统规模和数据不断扩大，将标签和分类单独用数据表来维护
+//     * 也可以再改为使用配置中心或数据库动态管理这些数据，
+//     * 或者通过定时任务计算出热门的图片分类和标签。
+//     */
+//    @GetMapping("/tag_category")
+//    public BaseResponse<PictureTagCategory> listPictureTagCategory() {
+//        PictureTagCategory pictureTagCategory = new PictureTagCategory();
+//        List<String> tagList = Arrays.asList("热门", "搞笑", "生活", "高清", "艺术", "校园", "背景", "简历", "创意");
+//        List<String> categoryList = Arrays.asList("模板", "电商", "表情包", "素材", "海报");
+//        pictureTagCategory.setTagList(tagList);
+//        pictureTagCategory.setCategoryList(categoryList);
+//        return ResultUtils.success(pictureTagCategory);
+//    }
 
 
     /**

@@ -53,7 +53,31 @@
               </span>
             </a-breadcrumb-item>
           </a-breadcrumb>
-          <span v-for="tag in picture.tags" :key="tag" class="tag-item">{{ tag }}</span>
+          <!-- 优先展示新标签体系（resource_tag），降级到旧 picture.tags -->
+          <template v-if="resourceTags.length">
+            <span
+              v-for="tag in resourceTags"
+              :key="tag.id"
+              class="tag-item tag-clickable"
+              :style="tag.color ? { borderColor: tag.color + '40', background: tag.color + '12' } : {}"
+              @click="goTagSearch(tag.name)"
+            >
+              <span v-if="tag.icon" class="tag-icon">{{ tag.icon }}</span>
+              <span class="tag-dot" v-if="tag.color" :style="{ backgroundColor: tag.color }" />
+              {{ tag.name }}
+            </span>
+          </template>
+          <template v-else-if="picture.tags?.length">
+            <span
+              v-for="tag in picture.tags"
+              :key="tag"
+              class="tag-item tag-clickable"
+              @click="goTagSearch(tag)"
+            >
+              {{ tag }}
+            </span>
+          </template>
+          <span v-else class="tag-empty">暂无标签</span>
         </div>
 
         <div class="info-grid">
@@ -127,12 +151,14 @@
     </section>
 
     <ShareModal ref="shareModalRef" title="分享资源" :link="shareLink || ''" />
+
   </div>
 </template>
 
 <script setup lang="ts">
 import { deletePicture, getPictureVoById } from '@/api/pictureController'
 import { listCategoryForUser } from '@/api/categoryController'
+import { getResourceTags } from '@/api/tagController'
 import { computed, onMounted, ref } from 'vue'
 import { message } from 'ant-design-vue'
 import { downloadImage, formatSize, toHexColor } from '@/utils'
@@ -192,6 +218,7 @@ const fetchPictureDetail = async () => {
     })
     if (res.data.code === 0 && res.data.data) {
       picture.value = res.data.data
+      fetchResourceTags()
     } else {
       message.error('获取图片详情失败，' + res.data.message)
       router.push({
@@ -216,6 +243,38 @@ onMounted(() => {
     }
   })
 })
+
+// ========== 标签管理 ==========
+interface ResourceTagItem {
+  id?: number
+  name?: string
+  color?: string
+  icon?: string
+  resourceCount?: number
+}
+
+const resourceTags = ref<ResourceTagItem[]>([])
+
+/** 加载资源标签（从 resource_tag 表获取完整信息） */
+const fetchResourceTags = async () => {
+  if (!picture.value.id) return
+  try {
+    const res = await getResourceTags({
+      targetType: 'picture',
+      targetId: picture.value.id,
+    })
+    if (res.data.code === 0 && res.data.data) {
+      resourceTags.value = res.data.data
+    }
+  } catch {
+    // 降级：resourceTags 为空，使用 picture.tags
+  }
+}
+
+/** 点击标签跳转首页搜索 */
+const goTagSearch = (tagName: string) => {
+  router.push({ path: '/', query: { tag: tagName } })
+}
 
 // 是否具有编辑权限
 /*const canEdit = computed(() => {
@@ -461,6 +520,7 @@ const goHome = () => {
 .tag-list {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
   margin-top: 12px;
 }
@@ -476,6 +536,35 @@ const goHome = () => {
   font-size: 11px;
   background: rgba(255, 255, 255, 0.48);
   border: 1px solid var(--az-border-subtle);
+  transition: all 0.2s ease;
+}
+
+.tag-clickable {
+  cursor: pointer;
+}
+.tag-clickable:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.tag-icon {
+  margin-right: 3px;
+  font-size: 12px;
+}
+
+.tag-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  margin-right: 4px;
+  flex-shrink: 0;
+}
+
+.tag-empty {
+  font-size: 12px;
+  color: var(--az-text-tertiary);
+  font-style: italic;
 }
 
 .category-tag {
