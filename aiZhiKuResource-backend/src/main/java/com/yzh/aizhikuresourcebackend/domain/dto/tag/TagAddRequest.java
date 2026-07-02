@@ -27,7 +27,6 @@ public class TagAddRequest implements Serializable {
      * 标签图标URL
      */
     @Size(max = 256)
-    @Pattern(regexp = "^https?://[\\w\\d./-]+\\.(png|jpg|jpeg|gif)$")
     private String icon;
 
     /**

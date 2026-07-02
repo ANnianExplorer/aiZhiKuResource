@@ -14,10 +14,10 @@ import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.manager.ResourceRouter;
+import com.yzh.aizhikuresourcebackend.manager.cache.CommonCacheManager;
 import com.yzh.aizhikuresourcebackend.mapper.ResourceTagMapper;
 import com.yzh.aizhikuresourcebackend.service.ResourceTagService;
 import com.yzh.aizhikuresourcebackend.service.TagService;
-import com.yzh.aizhikuresourcebackend.service.UserService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
@@ -27,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 /**
@@ -46,18 +47,20 @@ public class ResourceTagServiceImpl extends ServiceImpl<ResourceTagMapper, Resou
     /**
      * 标签计数 Redis delta 同步参数（与评论点赞同模式）
      */
-    private static final int SYNC_INTERVAL_HOURS = 24;
+    private static final int SYNC_INTERVAL_HOURS = 24; // 每 24 小时同步一次
     private static final int TTL_MULTIPLIER = 3;
-    private static final Duration TAG_COUNT_TTL = Duration.ofHours(SYNC_INTERVAL_HOURS * TTL_MULTIPLIER);
 
     @Resource
-    private UserService userService;
-    @Resource
     private TagService tagService;
+
     @Resource
     private ResourceRouter resourceRouter;
+
     @Resource
     private StringRedisTemplate stringRedisTemplate;
+
+    @Resource
+    private CommonCacheManager commonCacheManager;
 
     /**
      * 置资源的标签（全量替换）
@@ -85,7 +88,7 @@ public class ResourceTagServiceImpl extends ServiceImpl<ResourceTagMapper, Resou
         // ResourceTagServiceImpl：空列表走删除旧关联分支，不提前 return ，不判断.isEmpty()，避免误删
         if (tagNames == null) return; // 无标签，跳过
         List<String> normalizedNames = normalizeTagNames(tagNames);
-        if (normalizedNames != null) {
+        if (normalizedNames != null && !normalizedNames.isEmpty()) {
             ThrowUtils.throwIf(normalizedNames.size() > MAX_TAGS_PER_RESOURCE,
                     ErrorCode.PARAMS_ERROR, "每个资源最多 " + MAX_TAGS_PER_RESOURCE + " 个标签");
         }
@@ -149,8 +152,12 @@ public class ResourceTagServiceImpl extends ServiceImpl<ResourceTagMapper, Resou
 
             log.info("设置资源标签: {}:{}, tags={}", targetType, targetId, normalizedNames);
 
-        } catch (Exception e) {
+        } catch (BusinessException e) {
+            log.error("setResourceTags 系统异常", e);
             throw new BusinessException(ErrorCode.SYSTEM_ERROR, "资源关联标签失败");
+        } catch (Exception e) {
+            log.error("setResourceTags 系统异常", e);
+            throw new RuntimeException("资源关联标签失败", e);
         }
     }
 
@@ -201,8 +208,9 @@ public class ResourceTagServiceImpl extends ServiceImpl<ResourceTagMapper, Resou
 
         // 2. 获取标签的资源id列表
         // 2.1 优先走 Redis Set 交集
+
         String[] keys = tagIds.stream()
-                .map(id -> "aiZhiKu:tag:resources:" + id)
+                .map(id -> "aiZhiKu:tag:resources:" + id + ":" + targetType)
                 .toArray(String[]::new);
 
         Set<String> result = null; // 存储结果
@@ -281,7 +289,20 @@ public class ResourceTagServiceImpl extends ServiceImpl<ResourceTagMapper, Resou
      * 记录标签共现关系
      * * 记录标签共现（两个标签同时出现在一个资源上）
      * * 使用有序 pair 避免重复：key = tag:co:{smallId}:{bigId}
+     * ======================================================================
+     * 打标签时：[猫咪, 萌宠, 橘猫]
+     *            ↓  recordCoOccurrence
+     *   (猫咪,萌宠) → related:猫咪 += 萌宠:1，related:萌宠 += 猫咪:1
+     *   (猫咪,橘猫) → related:猫咪 += 橘猫:1，related:橘猫 += 猫咪:1
+     *   (萌宠,橘猫) → related:萌宠 += 橘猫:1，related:橘猫 += 萌宠:1
      *
+     * 经过大量资源打标签后：
+     *   related:猫咪  = {萌宠:800, 橘猫:650, 建筑:20, ...}
+     *
+     * 用户查"猫咪"相关标签：
+     *   ZREVRANGE related:猫咪 0 9
+     *   → [萌宠, 橘猫, ...]  ← 按共现次数倒序
+     *========================================================================
      * @param tagIds 标签id
      */
     // todo 优化，现在是 n² 时间复杂度，可以优化为 nlogn
@@ -289,16 +310,26 @@ public class ResourceTagServiceImpl extends ServiceImpl<ResourceTagMapper, Resou
         if (tagIds == null || tagIds.size() < 2) return;
         for (int i = 0; i < tagIds.size(); i++) {
             for (int j = i + 1; j < tagIds.size(); j++) {
-                long small = Math.min(tagIds.get(i), tagIds.get(j));
-                long big = Math.max(tagIds.get(i), tagIds.get(j));
-                String key = "aiZhiKu:tag:co:" + small + ":" + big;
-                stringRedisTemplate.opsForValue().increment(key);
-                setExpireIfNeeded(key);
+                long a = tagIds.get(i), b = tagIds.get(j);
+                // 双向写入 ZSet：key = aiZhiKu:tag:related:{tagId}，member = otherTagId，score += 1
+                String keyA = "aiZhiKu:" + CommonCacheManager.CACHE_TAG_RELATED + ":" + a;
+                String keyB = "aiZhiKu:" + CommonCacheManager.CACHE_TAG_RELATED + ":" + b;
+                stringRedisTemplate.opsForZSet().incrementScore(keyA, String.valueOf(b), 1);
+                stringRedisTemplate.opsForZSet().incrementScore(keyB, String.valueOf(a), 1);
+                refreshZSetTtlIfNeeded(keyA);
+                refreshZSetTtlIfNeeded(keyB);
             }
         }
     }
 
-
+    /** ZSet TTL 保护（只在无 TTL 时设置，避免每次都刷新）*/
+    private void refreshZSetTtlIfNeeded(String key) {
+        Long ttl = stringRedisTemplate.getExpire(key);
+        if (ttl != null && ttl < 0) {
+            // 共现关系变化慢，30 天 TTL
+            stringRedisTemplate.expire(key, Duration.ofDays(30));
+        }
+    }
     /**
      * 标签名归一化
      * 去空格、去重、限制数量
@@ -320,22 +351,13 @@ public class ResourceTagServiceImpl extends ServiceImpl<ResourceTagMapper, Resou
      * 定时任务同步到 DB 后删除 key
      */
     private void incrementTagCountInRedis(Long tagId) {
-        String key = "aiZhiKu:tag:count:" + tagId;
-        stringRedisTemplate.opsForValue().increment(key);
-        setExpireIfNeeded(key);
+        String key = tagId.toString();
+        commonCacheManager.increment(CommonCacheManager.CACHE_TAG_COUNT_DELTA, key, SYNC_INTERVAL_HOURS * TTL_MULTIPLIER, TimeUnit.HOURS);
     }
 
     private void decrementTagCountInRedis(Long tagId) {
-        String key = "aiZhiKu:tag:count:" + tagId;
-        stringRedisTemplate.opsForValue().decrement(key);
-        setExpireIfNeeded(key);
-    }
-
-    private void setExpireIfNeeded(String key) {
-        Long ttl = stringRedisTemplate.getExpire(key);
-        if (ttl != null && ttl < 0) {
-            stringRedisTemplate.expire(key, TAG_COUNT_TTL);
-        }
+        String key = tagId.toString();
+        commonCacheManager.decrement(CommonCacheManager.CACHE_TAG_COUNT_DELTA, key, SYNC_INTERVAL_HOURS * TTL_MULTIPLIER, TimeUnit.HOURS);
     }
 
 }

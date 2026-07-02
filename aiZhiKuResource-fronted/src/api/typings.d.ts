@@ -325,12 +325,6 @@ declare namespace API {
     message?: string
   }
 
-  type BaseResponsePageTagVO = {
-    code?: number
-    data?: PageTagVO
-    message?: string
-  }
-
   type BaseResponsePageUserVO = {
     code?: number
     data?: PageUserVO
@@ -805,6 +799,10 @@ declare namespace API {
     createTime?: string
   }
 
+  type listTagsParams = {
+    targetType?: string
+  }
+
   type LoginResult = {
     accessToken?: string
     refreshToken?: string
@@ -1090,20 +1088,6 @@ declare namespace API {
     pages?: number
   }
 
-  type PageTagVO = {
-    records?: TagVO[]
-    total?: number
-    size?: number
-    current?: number
-    orders?: OrderItem[]
-    optimizeCountSql?: PageTagVO
-    searchCount?: PageTagVO
-    optimizeJoinOfCountSql?: boolean
-    maxLimit?: number
-    countId?: string
-    pages?: number
-  }
-
   type PageUserVO = {
     records?: UserVO[]
     total?: number
@@ -1320,7 +1304,7 @@ declare namespace API {
   type ResourceTagSetRequest = {
     targetType: string
     targetId: number
-    tags: string[]
+    tags?: string[]
   }
 
   type ResourceTagsQueryRequest = {
@@ -1635,7 +1619,7 @@ declare namespace API {
     color?: string
     description?: string
     isOfficial?: number
-    status?: number
+    source?: string
   }
 
   type TagVO = {

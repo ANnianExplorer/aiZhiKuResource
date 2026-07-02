@@ -1,6 +1,5 @@
 package com.yzh.aizhikuresourcebackend.controller;
 
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yzh.aizhikuresourcebackend.common.BaseResponse;
 import com.yzh.aizhikuresourcebackend.common.ResultUtils;
 import com.yzh.aizhikuresourcebackend.config.auth.UserContext;
@@ -14,10 +13,7 @@ import com.yzh.aizhikuresourcebackend.service.ResourceTagService;
 import com.yzh.aizhikuresourcebackend.service.TagService;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
@@ -40,11 +36,9 @@ public class TagController {
     /**
      * 标签列表（VO）
      */
-    @PostMapping("/list/pageVO")
-    public BaseResponse<Page<TagVO>> listTags(@RequestBody @Valid TagQueryRequest request) {
-        ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
-        Page<TagVO> tagPage = tagService.listTagsVO(request);
-        return ResultUtils.success(tagPage);
+    @PostMapping("/list/vo")
+    public BaseResponse<List<TagVO>> listTags( @RequestParam(required = false) String targetType) {
+        return ResultUtils.success(tagService.listActiveTagsForUser(targetType));
     }
 
     /**
@@ -53,7 +47,7 @@ public class TagController {
     @PostMapping("/suggest")
     public BaseResponse<List<TagVO>> suggestTags(@RequestBody @Valid TagSuggestRequest request) {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
-        List<TagVO> tagList = tagService.suggestTags(request.getPrefix(), request.getLimit());
+        List<TagVO> tagList = tagService.suggestTags(request);
         return ResultUtils.success(tagList);
     }
 
@@ -63,7 +57,7 @@ public class TagController {
     @PostMapping("/related")
     public BaseResponse<List<TagVO>> getRelatedTags(@RequestBody @Valid TagRelatedRequest request) {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
-        List<TagVO> tagList = tagService.getRelatedTags(request.getTagId(), request.getLimit());
+        List<TagVO> tagList = tagService.getRelatedTags(request);
         return ResultUtils.success(tagList);
     }
 
@@ -105,8 +99,7 @@ public class TagController {
     @PostMapping("/hot")
     public BaseResponse<List<TagVO>> getHotTagsVO(@RequestBody @Valid TagHotCloudRequest request) {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
-        boolean noCache = Boolean.TRUE.equals(request.getNoCache());
-        List<TagVO> tagList = tagService.getHotTagsVO(request.getTargetType(), request.getLimit(), noCache);
+        List<TagVO> tagList = tagService.getHotTagsVO(request);
         return ResultUtils.success(tagList);
     }
 

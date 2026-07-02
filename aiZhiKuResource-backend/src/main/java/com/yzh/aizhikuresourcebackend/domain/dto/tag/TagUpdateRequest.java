@@ -1,6 +1,7 @@
 package com.yzh.aizhikuresourcebackend.domain.dto.tag;
 
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
@@ -39,9 +40,10 @@ public class TagUpdateRequest implements Serializable {
     private Integer isOfficial;
 
     /**
-     * 状态：0=禁用 1=启用
+     * 来源：system / user
      */
-    private Integer status;
+    @Pattern(regexp = "^(system|user)$", message = "来源只能是 system 或 user")
+    private String source;
 
     private static final long serialVersionUID = 1L;
 }

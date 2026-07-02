@@ -347,13 +347,13 @@ const handleExplorerSelect = (tag: TagItem) => {
 const getTagCategoryOptions = async () => {
   const [catRes, tagRes] = await Promise.all([
     listCategoryForUser(),
-    listTags({ current: 1, pageSize: 50, status: 1 }),
+    listTags({}),
   ])
   if (catRes.data.code === 0 && catRes.data.data) {
     categoryTree.value = catRes.data.data
   }
   if (tagRes.data.code === 0 && tagRes.data.data) {
-    tagList.value = (tagRes.data.data as any).records ?? []
+    tagList.value = (tagRes.data.data as any) ?? []
     // 从 URL query 恢复标签选中态（支持单个或逗号分隔多个）
     const queryTag = route.query.tag as string | undefined
     if (queryTag) {

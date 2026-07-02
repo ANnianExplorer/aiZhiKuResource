@@ -28,48 +28,49 @@ public interface TagService extends IService<Tag> {
     /**
      * 标签列表（VO）
      *
-     * @param request 标签查询请求
+     * @param targetType 目标类型（资源类型）
      * @return 标签列表
      */
-    Page<TagVO> listTagsVO(TagQueryRequest request);
+    List<TagVO> listActiveTagsForUser(String targetType);
 
     /**
-     * 热门标签
+     * 热门标签 -- 用户
+     * @param request 热门标签请求
+     * @return 热门标签列表
+     */
+    List<TagVO> getHotTagsVO(TagHotCloudRequest request);
+
+    /**
+     * 热门标签 -- 管理
      *
      * @param targetType 目标类型（资源类型）
      * @param limit      热门标签数量限制
-     * @param noCache   是否不使用缓存
+     * @param noCache    是否使用缓存
      * @return 热门标签列表
      */
-    List<TagVO> getHotTagsVO(String targetType, int limit, boolean noCache);
-
     List<Tag> getHotTags(String targetType, int limit, boolean noCache);
     /**
      * 标签联想（前缀搜索）
      *
-     * @param prefix 前缀
-     * @param limit  联想标签数量限制
+     * @param request 标签联想请求
      * @return 联想标签列表
      */
-    List<TagVO> suggestTags(String prefix, int limit);
+    List<TagVO> suggestTags(TagSuggestRequest request);
 
     /**
      * 标签云数据
-     *
-     * @param targetType 目标类型（资源类型）
-     * @param limit      标签云数量限制
+     * @param request 标签云请求
      * @return 标签云数据列表
      */
-    List<TagCloudVO> getTagCloud(String targetType, int limit);
+    List<TagCloudVO> getTagCloud(TagHotCloudRequest request);
 
     /**
      * 相关标签（基于共现）
      *
-     * @param tagId 标签ID
-     * @param limit 相关标签数量限制
+     * @param request 标签相关请求
      * @return 相关标签列表
      */
-    List<TagVO> getRelatedTags(Long tagId, int limit);
+    List<TagVO> getRelatedTags(TagRelatedRequest request);
 
     /**
      * 新增标签（管理员）

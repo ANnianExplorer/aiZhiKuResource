@@ -95,7 +95,7 @@
               />
             </a-form-item>
             <a-form-item label="标签" name="tags">
-              <TagSelector v-model="selectedTagNames" :max="10" />
+              <TagSelector v-model="selectedTagNames" :max="MAX_TAGS_PER_RESOURCE" targetType="picture" />
             </a-form-item>
             <a-form-item>
               <a-button type="primary" html-type="submit" block>
@@ -115,6 +115,7 @@ import ImageOutPainting from '@/components/picture/outpainting/ImageOutPaintingM
 import ImageCropperNew from '@/components/picture/cropper/ImageCropperNew.vue'
 import UrlPictureUpload from '@/components/picture/upload/URLPictureUpload.vue'
 import TagSelector from '@/components/tag/TagSelector.vue'
+import { MAX_TAGS_PER_RESOURCE } from '@/constants/tag'
 import { computed, h, onMounted, reactive, ref, watchEffect } from 'vue'
 import { message } from 'ant-design-vue'
 import router from '@/router'

@@ -192,6 +192,7 @@ const props = withDefaults(
     maxTags?: number
     disabled?: boolean
     placeholder?: string
+    targetType?: string
   }>(),
   {
     modelValue: () => [],
@@ -396,7 +397,7 @@ const loadExplorerData = async () => {
   try {
     const [hotRes, allRes] = await Promise.all([
       getHotTagsVo({ limit: 20 }),
-      listTags({ current: 1, pageSize: 50, status: 1 }),
+      listTags({ targetType: props.targetType }),
     ])
     if (hotRes.data.code === 0 && hotRes.data.data) {
       explorerHotTags.value = hotRes.data.data
@@ -406,7 +407,7 @@ const loadExplorerData = async () => {
       })
     }
     if (allRes.data.code === 0 && allRes.data.data) {
-      explorerAllTags.value = (allRes.data.data as any).records ?? []
+      explorerAllTags.value = allRes.data.data ?? []
     }
   } catch {
     // ignore

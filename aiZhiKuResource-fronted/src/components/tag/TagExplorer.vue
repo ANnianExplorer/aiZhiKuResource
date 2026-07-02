@@ -140,6 +140,13 @@ interface TagItem {
   resourceCount?: number
 }
 
+const props = withDefaults(
+  defineProps<{
+    targetType?: string
+  }>(),
+  {},
+)
+
 const emit = defineEmits<{
   (e: 'select', tag: TagItem): void
 }>()
@@ -257,9 +264,9 @@ const loadHotTags = async () => {
 
 const loadAllTags = async () => {
   try {
-    const res = await listTags({ current: 1, pageSize: 50, status: 1 })
+    const res = await listTags({ targetType: props.targetType })
     if (res.data.code === 0 && res.data.data) {
-      allTags.value = (res.data.data as any).records ?? []
+      allTags.value = res.data.data ?? []
     }
   } catch {
     allTags.value = []

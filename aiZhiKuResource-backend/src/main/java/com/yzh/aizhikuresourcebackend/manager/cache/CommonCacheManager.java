@@ -98,6 +98,33 @@ public class CommonCacheManager {
     /** 资源收藏总量快照空间 */
     public static final String CACHE_RESOURCE_FAVORITE_COUNT = "resource:favorite:count";
 
+    // ==================== 标签模块缓存空间 ====================
+
+    /** 热门标签（按 resourceCount 排序，BOTH 策略）*/
+    public static final String CACHE_TAG_HOT = "tag:hot";
+
+    /** 标签云数据（BOTH 策略）*/
+    public static final String CACHE_TAG_CLOUD = "tag:cloud";
+
+    /** 用户端标签列表（BOTH 策略，key = 查询条件 MD5）*/
+    public static final String CACHE_TAG_LIST = "tag:list";
+
+    /** 相关标签共现（LOCAL 策略，key = tagId）*/
+    public static final String CACHE_TAG_RELATED = "tag:related";
+
+    /** 标签联想（LOCAL 策略，key = prefix:limit）*/
+    public static final String CACHE_TAG_SUGGEST = "tag:suggest";
+
+    /**
+     * 标签关联资源数 delta 计数（DISTRIBUTED only，key = tagId，value = 相对 DB 的增量）
+     * <p>
+     * 写入：每次建立/解除资源-标签关联时 INCR/DECR（TTL 72h）
+     * 同步：定时任务 syncTagResourceCount 用 drainCounters 原子读取并清空，批量写 DB
+     * <p>
+     * 与评论点赞 delta（CACHE_COMMENT_LIKE_DELTA）完全相同的模式。
+     */
+    public static final String CACHE_TAG_COUNT_DELTA = "tag:count";
+
     // ==================== 缓存策略枚举 ====================
 
     /**

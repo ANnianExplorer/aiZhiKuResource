@@ -110,7 +110,7 @@ public class TagAdminController {
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
     public BaseResponse<List<TagCloudVO>> getTagCloud(@RequestBody @Valid TagHotCloudRequest request) {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
-        List<TagCloudVO> tagCloudList = tagService.getTagCloud(request.getTargetType(), request.getLimit());
+        List<TagCloudVO> tagCloudList = tagService.getTagCloud(request);
         return ResultUtils.success(tagCloudList);
     }
 
