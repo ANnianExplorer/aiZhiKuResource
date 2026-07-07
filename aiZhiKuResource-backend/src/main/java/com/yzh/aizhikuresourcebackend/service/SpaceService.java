@@ -75,4 +75,18 @@ public interface SpaceService extends IService<Space> {
      */
     void checkSpaceAuth(User loginUser, Space space);
 
+
+    /**
+     * 判断用户是否为空间成员（用于查询场景，不抛异常）
+     * 内部：checkSpaceAuth 会抛异常；本方法 catch 后返回 false
+     */
+    boolean isSpaceMember(Long spaceId, Long userId);
+
+    /**
+     * 空间容量增量更新（正数=增加，负数=归还）
+     * 用 setSql 做原子累加，避免并发写覆盖
+     * @return 是否更新成功（可能因空间容量已满而失败）
+     */
+    boolean updateSpaceUsedSize(Long spaceId, long deltaBytes, int deltaCount);
+
 }

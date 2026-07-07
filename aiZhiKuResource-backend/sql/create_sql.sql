@@ -290,10 +290,10 @@ CREATE TABLE `comment_like`
 CREATE TABLE `favorite_folder`
 (
     `id`            BIGINT AUTO_INCREMENT PRIMARY KEY,
-    `userId`      BIGINT       NOT NULL COMMENT '所属用户ID',
-    `name`        VARCHAR(128) NOT NULL COMMENT '收藏夹名称',
-    `description` VARCHAR(512) NULL COMMENT '收藏夹描述',
-    `coverImage`  VARCHAR(512) NULL COMMENT '封面图URL',
+    `userId`        BIGINT       NOT NULL COMMENT '所属用户ID',
+    `name`          VARCHAR(128) NOT NULL COMMENT '收藏夹名称',
+    `description`   VARCHAR(512) NULL COMMENT '收藏夹描述',
+    `coverImage`    VARCHAR(512) NULL COMMENT '封面图URL',
     `isDefault`     TINYINT  DEFAULT 0 COMMENT '是否默认收藏夹：0=否 1=是',
     `resourceCount` INT      DEFAULT 0 COMMENT '收藏资源数（冗余计数，定时校准）',
     `sortOrder`     INT      DEFAULT 0 COMMENT '排序权重',
@@ -347,3 +347,149 @@ CREATE TABLE `resource_tag`
     INDEX `idx_target` (`targetType`, `targetId`),
     INDEX `idx_userId` (`userId`)
 ) COMMENT '资源-标签关联表' COLLATE = utf8mb4_unicode_ci;
+
+CREATE TABLE `document`
+(
+    `id`            BIGINT AUTO_INCREMENT PRIMARY KEY,
+    `userId`        BIGINT                NOT NULL COMMENT '上传者ID',
+    `spaceId`       BIGINT                NULL COMMENT '所属空间ID',
+    `categoryId`    BIGINT                NULL COMMENT '分类ID',
+    -- 文档信息
+    `title`         VARCHAR(200)          NOT NULL COMMENT '文档标题',
+    `description`   TEXT                  NULL COMMENT '文档描述',
+    `url`           VARCHAR(500)          NOT NULL COMMENT '文档存储URL',
+    `thumbnailUrl`  VARCHAR(500)          NULL COMMENT '缩略图URL（首页截图）',
+    `fileSize`      BIGINT                NOT NULL COMMENT '文件大小(字节)',
+    `fileFormat`    VARCHAR(20)           NOT NULL COMMENT '文件格式：pdf/docx/xlsx/pptx/txt/md',
+    `pageCount`     INT                   NULL COMMENT '页数（PDF/文档）',
+    `wordCount`     INT                   NULL COMMENT '字数（文本类文档）',
+    -- 标签与分类
+    `tags`          JSON                  NULL COMMENT '标签数组',
+    `color`         VARCHAR(20)           NULL COMMENT '主色调（封面提取）',
+    -- 元数据
+    `metadata`      JSON                  NULL COMMENT '扩展元数据（作者、版本等）',
+    -- 可见性与审核
+    `visibility`    VARCHAR(20) DEFAULT 'private' COMMENT '可见性：private/team/shared',
+    `reviewStatus`  TINYINT     DEFAULT 0 COMMENT '审核状态：0=待审核 1=通过 2=拒绝',
+    `reviewMessage` VARCHAR(500)          NULL COMMENT '审核备注',
+    `reviewerId`    BIGINT                NULL COMMENT '审核人ID',
+    `reviewTime`    DATETIME              NULL COMMENT '审核时间',
+    `publishTime`   DATETIME              NULL COMMENT '发布时间',
+    -- 统计（冗余计数，Redis 缓存 + 定时同步）
+    `viewCount`     INT         DEFAULT 0 COMMENT '浏览量',
+    `downloadCount` INT         DEFAULT 0 COMMENT '下载量',
+    `isTop`         TINYINT     DEFAULT 0 COMMENT '是否置顶',
+    `isFeatured`    TINYINT     DEFAULT 0 COMMENT '是否精选',
+    -- 时间
+    `createTime`    DATETIME    DEFAULT CURRENT_TIMESTAMP,
+    `editTime`      DATETIME    DEFAULT CURRENT_TIMESTAMP,
+    `updateTime`    DATETIME    DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    `isDelete`      TINYINT     DEFAULT 0 NOT NULL,
+    -- 索引
+    INDEX `idx_userId` (`userId`),
+    INDEX `idx_spaceId` (`spaceId`),
+    INDEX `idx_categoryId` (`categoryId`),
+    INDEX `idx_reviewStatus` (`reviewStatus`),
+    INDEX `idx_visibility` (`visibility`),
+    INDEX `idx_createTime` (`createTime`)
+) COMMENT '文档资源表' COLLATE = utf8mb4_unicode_ci;
+
+CREATE TABLE `video`
+(
+    `id`              BIGINT AUTO_INCREMENT PRIMARY KEY,
+    `userId`          BIGINT                NOT NULL COMMENT '上传者ID',
+    `spaceId`         BIGINT                NULL COMMENT '所属空间ID',
+    `categoryId`      BIGINT                NULL COMMENT '分类ID',
+    -- 视频信息
+    `title`           VARCHAR(200)          NOT NULL COMMENT '视频标题',
+    `description`     TEXT                  NULL COMMENT '视频描述',
+    `url`             VARCHAR(500)          NOT NULL COMMENT '视频存储URL（原始文件或HLS主播放列表）',
+    `hlsUrl`          VARCHAR(500)          NULL COMMENT 'HLS 播放列表 URL（m3u8）',
+    `thumbnailUrl`    VARCHAR(500)          NULL COMMENT '封面图URL',
+    `fileSize`        BIGINT                NOT NULL COMMENT '原始文件大小(字节)',
+    `fileFormat`      VARCHAR(20)           NOT NULL COMMENT '原始格式：mp4/avi/mov/mkv',
+    `width`           INT                   NULL COMMENT '视频宽度',
+    `height`          INT                   NULL COMMENT '视频高度',
+    `duration`        INT                   NOT NULL COMMENT '时长(秒)',
+    `bitrate`         INT                   NULL COMMENT '码率(kbps)',
+    `transcodeStatus` VARCHAR(20) DEFAULT 'pending' COMMENT '转码状态：pending/processing/completed/failed',
+    `transcodeTaskId` VARCHAR(128)          NULL COMMENT '云点播任务ID',
+    -- 标签与分类
+    `tags`            JSON                  NULL COMMENT '标签数组',
+    `color`           VARCHAR(20)           NULL COMMENT '主色调（封面提取）',
+    -- 元数据
+    `metadata`        JSON                  NULL COMMENT '扩展元数据（编码格式、帧率等）',
+    -- 可见性与审核
+    `visibility`      VARCHAR(20) DEFAULT 'private' COMMENT '可见性：private/team/shared',
+    `reviewStatus`    TINYINT     DEFAULT 0 COMMENT '审核状态：0=待审核 1=通过 2=拒绝',
+    `reviewMessage`   VARCHAR(500)          NULL COMMENT '审核备注',
+    `reviewerId`      BIGINT                NULL COMMENT '审核人ID',
+    `reviewTime`      DATETIME              NULL COMMENT '审核时间',
+    `publishTime`     DATETIME              NULL COMMENT '发布时间',
+    -- 统计
+    `viewCount`       INT         DEFAULT 0 COMMENT '播放量',
+    `downloadCount`   INT         DEFAULT 0 COMMENT '下载量',
+    `isTop`           TINYINT     DEFAULT 0 COMMENT '是否置顶',
+    `isFeatured`      TINYINT     DEFAULT 0 COMMENT '是否精选',
+    -- 时间
+    `createTime`      DATETIME    DEFAULT CURRENT_TIMESTAMP,
+    `editTime`        DATETIME    DEFAULT CURRENT_TIMESTAMP,
+    `updateTime`      DATETIME    DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    `isDelete`        TINYINT     DEFAULT 0 NOT NULL,
+    -- 索引
+    INDEX `idx_userId` (`userId`),
+    INDEX `idx_spaceId` (`spaceId`),
+    INDEX `idx_categoryId` (`categoryId`),
+    INDEX `idx_reviewStatus` (`reviewStatus`),
+    INDEX `idx_visibility` (`visibility`),
+    INDEX `idx_transcodeStatus` (`transcodeStatus`),
+    INDEX `idx_createTime` (`createTime`)
+) COMMENT '视频资源表' COLLATE = utf8mb4_unicode_ci;
+
+-- 工作流定义表
+CREATE TABLE `workflow_definition`
+(
+    `id`          BIGINT AUTO_INCREMENT PRIMARY KEY,
+    `name`        VARCHAR(100) NOT NULL COMMENT '工作流名称',
+    `type`        VARCHAR(50)  NOT NULL COMMENT '类型：resource_share',
+    `description` VARCHAR(500) NULL,
+    `config`      JSON         NOT NULL COMMENT '工作流步骤配置',
+    `status`      TINYINT  DEFAULT 1 COMMENT '状态：0=禁用 1=启用',
+    `createTime`  DATETIME DEFAULT CURRENT_TIMESTAMP,
+    `updateTime`  DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) COMMENT '工作流定义表' COLLATE = utf8mb4_unicode_ci;
+
+-- 工作流实例表
+CREATE TABLE `workflow_instance`
+(
+    `id`             BIGINT AUTO_INCREMENT PRIMARY KEY,
+    `definitionId`   BIGINT      NOT NULL COMMENT '工作流定义ID',
+    `bizType`        VARCHAR(50) NOT NULL COMMENT '业务类型：picture/document/video',
+    `bizId`          BIGINT      NOT NULL COMMENT '业务ID（资源主键）',
+    `applicantId`    BIGINT      NOT NULL COMMENT '申请人ID',
+    `currentStep`    INT         DEFAULT 1 COMMENT '当前步骤序号',
+    `status`         VARCHAR(20) DEFAULT 'pending' COMMENT 'pending/approved/rejected/cancelled',
+    -- ⬇️ AI 审核摘要字段（由 4-内容审核与AI多Agent方案.md §5.1 要求，供人工审核员参考）
+    `aiSuggestion`   VARCHAR(20) NULL COMMENT 'AI最终建议: Pass/Block/Review（NULL=尚未AI审核）',
+    `aiAuditSummary` TEXT        NULL COMMENT 'AI各Agent评分明细（JSON格式，展示给审核员）',
+    `createTime`     DATETIME    DEFAULT CURRENT_TIMESTAMP,
+    `updateTime`     DATETIME    DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX `idx_biz` (`bizType`, `bizId`),
+    INDEX `idx_applicant` (`applicantId`),
+    INDEX `idx_status` (`status`)
+) COMMENT '工作流实例表' COLLATE = utf8mb4_unicode_ci;
+
+-- 工作流审批记录表
+CREATE TABLE `workflow_approval`
+(
+    `id`           BIGINT AUTO_INCREMENT PRIMARY KEY,
+    `instanceId`   BIGINT       NOT NULL COMMENT '工作流实例ID',
+    `step`         INT          NOT NULL COMMENT '步骤序号',
+    `stepName`     VARCHAR(50)  NULL COMMENT '步骤名称',
+    `approverType` VARCHAR(20)  NOT NULL COMMENT '审批人类型：user/admin/ai_agent',
+    `approverId`   BIGINT       NULL COMMENT '审批人ID',
+    `action`       VARCHAR(20)  NULL COMMENT 'approve/reject',
+    `comment`      VARCHAR(500) NULL COMMENT '审批意见',
+    `createTime`   DATETIME DEFAULT CURRENT_TIMESTAMP,
+    INDEX `idx_instanceId` (`instanceId`)
+) COMMENT '工作流审批记录表' COLLATE = utf8mb4_unicode_ci;

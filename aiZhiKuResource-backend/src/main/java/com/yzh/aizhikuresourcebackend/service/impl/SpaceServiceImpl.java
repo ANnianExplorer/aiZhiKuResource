@@ -4,9 +4,13 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjUtil;
 import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
+import cn.hutool.json.JSONUtil;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import com.yzh.aizhikuresourcebackend.domain.dto.space.SpaceAddRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.space.SpaceQueryRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.Space;
@@ -35,6 +39,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 /**
@@ -59,6 +64,14 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
     private TransactionTemplate transactionTemplate;// 事务模板，提供编程式事务管理的支持，可以在代码中手动控制事务的开始、提交和回滚
 
     private static final ConcurrentHashMap<Long, Object> LOCK_MAP = new ConcurrentHashMap<>();
+
+    // todo 后续整合进入门面层
+    private final Cache<String, String> LOCAL_CACHE =
+            Caffeine.newBuilder().initialCapacity(1024)
+                    .maximumSize(10000L)
+                    // 缓存 5 分钟移除
+                    .expireAfterWrite(5L, TimeUnit.MINUTES)
+                    .build();
     /**
      * 创建空间
      *
@@ -345,6 +358,45 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
         if (!space.getUserId().equals(loginUser.getId()) && !userService.isAdmin(loginUser)) {
             throw new BusinessException(ErrorCode.NO_AUTH_ERROR);
         }
+    }
+
+    /**
+     * 判断用户是否是空间成员
+     *
+     * @param spaceId 空间id
+     * @param userId  用户id
+     * @return 是否是空间成员
+     */
+    @Override
+    public boolean isSpaceMember(Long spaceId, Long userId) {
+        if (spaceId == null || userId == null) return false;
+        // Caffeine 缓存空间成员映射（key=spaceId:userId, ttl=5min）
+        String res = LOCAL_CACHE.get(spaceId + ":" + userId, k -> {
+            SpaceUser su = spaceUserService.getOne(new LambdaQueryWrapper<SpaceUser>()
+                    .eq(SpaceUser::getSpaceId, spaceId)
+                    .eq(SpaceUser::getUserId, userId));
+            return JSONUtil.toJsonStr(su);
+        });
+        return res != null;
+    }
+
+    /**
+     * 更新空间已使用大小
+     *
+     * @param spaceId  空间id
+     * @param deltaBytes 增加的字节数
+     * @param deltaCount 增加的资源数量
+     * @return 是否更新成功
+     */
+    @Override
+    public boolean updateSpaceUsedSize(Long spaceId, long deltaBytes, int deltaCount) {
+        if (spaceId == null) return true;
+        return this.lambdaUpdate()
+                .eq(Space::getId, spaceId)
+                .apply("totalSize + {0} <= maxSize", deltaBytes)   // 容量约束
+                .setSql("totalSize = totalSize + " + deltaBytes)
+                .setSql("totalCount = totalCount + " + deltaCount)
+                .update();
     }
 }
 

@@ -66,4 +66,12 @@ public class UserContext {
         HOLDER.remove();
     }
 
+    /**
+     * 获取用户 ID（未登录返回 null）
+     * 用于游客可访问的接口：如公开文档详情，登录用户展示"已收藏"标记，游客展示原状
+     */
+    public static Long getUserIdOrNull() {
+        UserContextDTO ctx = HOLDER.get();
+        return ctx == null ? null : ctx.getUserId();
+    }
 }

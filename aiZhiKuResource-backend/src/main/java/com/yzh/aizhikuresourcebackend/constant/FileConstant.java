@@ -60,6 +60,10 @@ public interface FileConstant {
 
     // 文件类型列表
     List<String> FILE_TYPE_LIST = List.of(PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, TXT, MD);
+    // 可做缩略图的文件类型
+    List<String> FILE_THUMBNAIL_TYPE_LIST = List.of(PDF, DOC, DOCX, PPT, PPTX);
+    // 需要 COS 文档预览接口处理的 Office 格式
+    List<String> OFFICE_TYPE_LIST = List.of(DOC, DOCX, XLS, XLSX, PPT, PPTX);
 
     // 视频类型列表
     List<String> VIDEO_TYPE_LIST = List.of(MP4, AVI, MKV, MOV, WMV, FLV, WEBM, MPG, MPEG);
