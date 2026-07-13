@@ -394,6 +394,10 @@ CREATE TABLE `document`
     INDEX `idx_createTime` (`createTime`)
 ) COMMENT '文档资源表' COLLATE = utf8mb4_unicode_ci;
 
+ALTER TABLE `document`
+    ADD COLUMN `sha256` VARCHAR(500) NULL COMMENT '分类ID' AFTER `fileFormat`;
+CREATE INDEX `idx_sha256` ON `document` (`sha256`);
+
 CREATE TABLE `video`
 (
     `id`              BIGINT AUTO_INCREMENT PRIMARY KEY,

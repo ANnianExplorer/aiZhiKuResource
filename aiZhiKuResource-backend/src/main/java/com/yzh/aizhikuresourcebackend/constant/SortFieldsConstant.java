@@ -18,4 +18,7 @@ public interface SortFieldsConstant {
     // 标签和分类
     List<String> TAG_AND_CATEGORY_ALLOWED_SORT_FIELDS = List.of(CREAT_TIME, UPDATE_TIME);
 
+    // 资源
+    List<String> RESOURCE_ALLOWED_SORT_FIELDS = List.of(CREAT_TIME, UPDATE_TIME);
+
 }

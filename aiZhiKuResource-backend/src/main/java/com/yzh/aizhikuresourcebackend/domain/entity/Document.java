@@ -69,6 +69,11 @@ public class Document implements Serializable {
     private String fileFormat;
 
     /**
+     * SHA-256 是 256 位长度的哈希值，用于对文件进行唯一标识。
+     */
+    private String sha256;
+
+    /**
      * 页数（PDF/文档）
      */
     private Integer pageCount;

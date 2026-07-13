@@ -16,6 +16,12 @@ import java.util.List;
  */
 @Data
 public class DocumentUploadRequest implements Serializable {
+
+    /**
+     * 文档 id（用于修改）
+     */
+    private Long id;
+
     @NotBlank
     @Size(max = 100, message = "标题不超过100字")
     private String title;

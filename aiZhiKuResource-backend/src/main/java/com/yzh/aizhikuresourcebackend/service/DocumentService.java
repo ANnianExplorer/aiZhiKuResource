@@ -2,11 +2,7 @@ package com.yzh.aizhikuresourcebackend.service;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.IService;
-import com.yzh.aizhikuresourcebackend.domain.dto.document.DocumentEditRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.document.DocumentQueryRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.document.DocumentUpdateRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.document.DocumentUploadRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.picture.PictureReviewRequest;
+import com.yzh.aizhikuresourcebackend.domain.dto.document.*;
 import com.yzh.aizhikuresourcebackend.domain.entity.Document;
 import com.yzh.aizhikuresourcebackend.domain.vo.document.DocumentVO;
 import org.springframework.web.multipart.MultipartFile;
@@ -107,7 +103,7 @@ public interface DocumentService extends IService<Document> {
      * @param request    审核请求
      * @param adminId    管理员id
      */
-    void doDocumentReview(PictureReviewRequest request, Long adminId);
+    void doDocumentReview(DocumentReviewRequest request, Long adminId);
 
     /**
      * 申请分享

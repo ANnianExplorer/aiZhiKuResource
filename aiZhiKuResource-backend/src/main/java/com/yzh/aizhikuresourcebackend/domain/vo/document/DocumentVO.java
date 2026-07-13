@@ -1,9 +1,9 @@
 package com.yzh.aizhikuresourcebackend.domain.vo.document;
 
+import com.yzh.aizhikuresourcebackend.domain.entity.Document;
 import com.yzh.aizhikuresourcebackend.domain.vo.tag.TagVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.user.UserVO;
 import lombok.Data;
-import org.jsoup.nodes.Document;
 import org.springframework.beans.BeanUtils;
 
 import java.io.Serializable;
@@ -55,15 +55,15 @@ public class DocumentVO implements Serializable {
     // 空间权限列表（Sa-Token 空间 RBAC，对齐 PictureVO.permissionList）
     private List<String> permissionList = new ArrayList<>();
 
-    // 互动计数（P1 引入 InteractionCountService 后填充，默认 0）
-    private Integer viewCount;
-    private Integer likeCount;
-    private Integer favoriteCount;
-    private Integer commentCount;
-
-    // 当前用户视角状态（需 viewerId，游客默认 false，在 getDocumentVO 中按需填充）
-    private Boolean hasLiked;
-    private Boolean hasFavorited;
+//    // 互动计数（P1 引入 InteractionCountService 后填充，默认 0）
+//    private Integer viewCount;
+//    private Integer likeCount;
+//    private Integer favoriteCount;
+//    private Integer commentCount;
+//
+//    // 当前用户视角状态（需 viewerId，游客默认 false，在 getDocumentVO 中按需填充）
+//    private Boolean hasLiked;
+//    private Boolean hasFavorited;
 
     private static final long serialVersionUID = 1L;
 

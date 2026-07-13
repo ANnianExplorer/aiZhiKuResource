@@ -160,9 +160,14 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         // 公共图库的上传到public目录下，而私有空间的上传到private目录下
         String uploadPicPrefix = String.format("public/%s", loginUser.getId());
         if (spaceId != null) {
+            Space space = spaceService.getById(spaceId);
+            if (space.getSpaceType() == 1) {
+                // 团队空间
+                // 团队空间也可以再加校验
+                uploadPicPrefix = String.format("teamSpace/%s", spaceId);
+            }
             // 私有空间
             uploadPicPrefix = String.format("privateSpace/%s", spaceId);
-            // todo 团队空间也可以再加校验
         }
         // ! 要根据图片的来源分配到具体的上传逻辑
         PictureUploadTemplate pictureUploadTemplate = filePictureUpload;

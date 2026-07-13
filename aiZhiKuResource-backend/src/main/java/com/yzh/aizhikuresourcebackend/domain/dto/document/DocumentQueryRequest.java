@@ -36,7 +36,7 @@ public class DocumentQueryRequest extends PageRequest implements Serializable {
 
     private Long categoryId;
 
-    private List<Long> tagIds;       // 按标签 ID 过滤（AND 关系）
+    private List<String> tags;       // todo 按标签 ID 过滤（AND 关系） 暂时先沿用 PictureQueryRequest.tags的写法 List<String> tags; 后面考虑是否要改成 List<Long> tags;
 
     private Integer reviewStatus;
 
