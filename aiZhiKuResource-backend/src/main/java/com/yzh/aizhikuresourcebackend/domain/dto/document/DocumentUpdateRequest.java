@@ -25,17 +25,7 @@ public class DocumentUpdateRequest implements Serializable {
     private Long categoryId;
 
     @Size(max = 5)
-    private List<Long> tagIds;
-
-    private Integer reviewStatus;
-
-    @Size(max = 200)
-    private String reviewMessage;
-
-    /**
-     * 可见性 可以共享 / 私密
-     */
-    private String visibility;     // private / shared
+    private List<String> tags;
 
     private static final long serialVersionUID = 1L;
 }

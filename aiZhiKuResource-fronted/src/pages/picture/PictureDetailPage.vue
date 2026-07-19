@@ -172,6 +172,7 @@ import {
 } from '@ant-design/icons-vue'
 import ShareModal from '@/components/ShareModal.vue'
 import { SPACE_PERMISSION_ENUM } from '@/constants/space'
+import { createSpacePermissionChecker } from '@/utils/spacePermission'
 import InteractionBar from '@/components/resource/InteractionBar.vue'
 import CommentPanel from '@/components/resource/CommentPanel.vue'
 import RelatedResourceSection from '@/components/resource/RelatedResourceSection.vue'
@@ -288,15 +289,10 @@ const goTagSearch = (tagName: string) => {
   return loginUser.id === user.id || loginUser.userRole === 'admin'
 })*/
 
-// 重新Sa-Token后端校验逻辑返回给前端权限集合进行鉴权
-// 通用权限检查函数
-function createPermissionChecker(permission: string) {
-  return computed(() => {
-    return (picture.value.permissionList ?? []).includes(permission)
-  })
-}
-const canEditPicture = createPermissionChecker(SPACE_PERMISSION_ENUM.PICTURE_EDIT)
-const canDeletePicture = createPermissionChecker(SPACE_PERMISSION_ENUM.PICTURE_DELETE)
+// 根据 Sa-Token 后端返回的 permissionList 进行前端按钮显隐
+const permissionList = computed(() => picture.value.permissionList)
+const canEditPicture = createSpacePermissionChecker(permissionList, SPACE_PERMISSION_ENUM.RESOURCE_EDIT)
+const canDeletePicture = createSpacePermissionChecker(permissionList, SPACE_PERMISSION_ENUM.RESOURCE_DELETE)
 // 编辑
 const doEdit = () => {
   router.push({

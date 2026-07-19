@@ -22,10 +22,10 @@ public interface FileConstant {
     String PDF = "pdf";
     String DOC = "doc";
     String DOCX = "docx";
-    String XLS = "xls";
-    String XLSX = "xlsx";
-    String PPT = "ppt";
-    String PPTX = "pptx";
+    //String XLS = "xls";
+    //String XLSX = "xlsx";
+    //String PPT = "ppt";
+    //String PPTX = "pptx";
     String TXT = "txt";
     String MD = "md";
 
@@ -59,12 +59,14 @@ public interface FileConstant {
     //List<String> PIC_TYPE_LIST = List.of(JPEG, PNG, JPG, GIF);
 
     // 文件类型列表
-    List<String> FILE_TYPE_LIST = List.of(PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, TXT, MD);
+    //List<String> FILE_TYPE_LIST = List.of(PDF, DOC, DOCX, XLS, XLSX, PPT, PPTX, TXT, MD);
+    List<String> FILE_TYPE_LIST = List.of(PDF, DOC, DOCX, TXT, MD);
     // 可做缩略图的文件类型
-    List<String> FILE_THUMBNAIL_TYPE_LIST = List.of(PDF, DOC, DOCX, PPT, PPTX);
+//    List<String> FILE_THUMBNAIL_TYPE_LIST = List.of(PDF, DOC, DOCX, PPT, PPTX);
+    List<String> FILE_THUMBNAIL_TYPE_LIST = List.of(PDF, DOC, DOCX);
     // 需要 COS 文档预览接口处理的 Office 格式
-    List<String> OFFICE_TYPE_LIST = List.of(DOC, DOCX, XLS, XLSX, PPT, PPTX);
-
+//    List<String> OFFICE_TYPE_LIST = List.of(DOC, DOCX, XLS, XLSX, PPT, PPTX);
+    List<String> OFFICE_TYPE_LIST = List.of(DOC, DOCX);
     // 视频类型列表
     List<String> VIDEO_TYPE_LIST = List.of(MP4, AVI, MKV, MOV, WMV, FLV, WEBM, MPG, MPEG);
 

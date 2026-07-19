@@ -42,11 +42,23 @@ public class DocumentQueryRequest extends PageRequest implements Serializable {
 
     private Long spaceId;
 
+    private String visibility;       // private / shared / team
+
     private Long userId;             // 管理员查任意用户；用户端后端强制注入当前用户 ID
 
     private Date startTime;
 
     private Date endTime;
+
+    /**
+     * 限定符，用来判断查询的是公共图库，还是私有空间
+     */
+    private boolean bePublic;
+
+    /**
+     * 限定符，用来判断查询的是公开图库，还是私有空间
+     */
+    private boolean beSpace;
 
     private static final long serialVersionUID = 1L;
 }

@@ -20,6 +20,7 @@ import com.yzh.aizhikuresourcebackend.service.ResourceTagService;
 import com.yzh.aizhikuresourcebackend.service.TagService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
@@ -54,6 +55,7 @@ public class ResourceTagServiceImpl extends ServiceImpl<ResourceTagMapper, Resou
     private TagService tagService;
 
     @Resource
+    @Lazy
     private ResourceRouter resourceRouter;
 
     @Resource
@@ -80,7 +82,7 @@ public class ResourceTagServiceImpl extends ServiceImpl<ResourceTagMapper, Resou
         ThrowUtils.throwIf(resourceInfo == null, ErrorCode.NOT_FOUND_ERROR, "资源不存在");
 
         // 2. 校验用户是否有权限操作该资源
-        ThrowUtils.throwIf(!userId.equals(resourceInfo.getAuthorId()), ErrorCode.NO_AUTH_ERROR);
+        // ThrowUtils.throwIf(!userId.equals(resourceInfo.getAuthorId()), ErrorCode.NO_AUTH_ERROR);
 
         // 3. 标签名 归一化
         // 标签名归一化：去空格、去重、限制数量

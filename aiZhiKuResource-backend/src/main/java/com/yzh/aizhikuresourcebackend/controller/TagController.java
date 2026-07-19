@@ -65,7 +65,7 @@ public class TagController {
      * 资源标签 设置
      */
     @PostMapping("/resource/set")
-    @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.PICTURE_EDIT)
+    @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.RESOURCE_EDIT)
     public BaseResponse<Boolean> setResourceTags(@RequestBody @Valid ResourceTagSetRequest request) {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
         Long userId = UserContext.getUserId();

@@ -106,7 +106,7 @@ public class WsHandshakeInterceptor implements HandshakeInterceptor {
             // 6. 校验空间权限
             // 必须具备编辑权限才可以访问，建立WebSocket连接
             List<String> permissionList = spaceUserAuthManager.getPermissionList(space, currentUser);
-            if (!permissionList.contains(SpaceUserPermissionConstant.PICTURE_EDIT)) {
+            if (!permissionList.contains(SpaceUserPermissionConstant.RESOURCE_EDIT)) {
                 log.info("用户没有编辑权限，拒绝握手");
                 return false;
             }

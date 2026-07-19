@@ -6,10 +6,10 @@
         <h1>{{ space.spaceName || '资源空间' }}</h1>
         <p>整理个人和团队资源，沉淀可复用的图片、素材与知识内容。</p>
         <div class="space-actions">
-          <a-button type="primary" shape="round" :href="`/add_picture?spaceId=${id}`" v-if="canUploadPicture">
+          <a-button type="primary" shape="round" :href="`/add_picture?spaceId=${id}`" v-if="canUploadResource">
             + 创建图片
           </a-button>
-          <a-button shape="round" :icon="h(EditOutlined)" @click="doBatchEdit" v-if="canEditPicture">
+          <a-button shape="round" :icon="h(EditOutlined)" @click="doBatchEdit" v-if="canEditResource">
             批量编辑
           </a-button>
         </div>
@@ -74,8 +74,8 @@
       :loading="loading"
       :show-op="true"
       :canSearch="true"
-      :canEdit="canEditPicture"
-      :canDelete="canDeletePicture"
+      :canEdit="canEditResource"
+      :canDelete="canDeleteResource"
       :onReload="fetchData"
     />
 
@@ -105,6 +105,7 @@ import {
   searchPictureByColor
 } from '@/api/pictureController'
 import { SPACE_LEVEL_ENUM, SPACE_LEVEL_OPTIONS, SPACE_PERMISSION_ENUM, SPACE_TYPE_MAP } from '@/constants/space'
+import { createSpacePermissionChecker } from '@/utils/spacePermission'
 import { computed, h, onMounted, reactive, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import { formatSize } from '@/utils'
@@ -120,18 +121,11 @@ const props = defineProps<{
 }>()
 const space = ref<API.SpaceVO>({})
 
-// 通用权限检查函数
-function createPermissionChecker(permission: string) {
-  return computed(() => {
-    return (space.value.permissionList ?? []).includes(permission)
-  })
-}
-
-// 定义权限检查
-const canManageSpaceUser = createPermissionChecker(SPACE_PERMISSION_ENUM.SPACE_USER_MANAGE)
-const canUploadPicture = createPermissionChecker(SPACE_PERMISSION_ENUM.PICTURE_UPLOAD)
-const canEditPicture = createPermissionChecker(SPACE_PERMISSION_ENUM.PICTURE_EDIT)
-const canDeletePicture = createPermissionChecker(SPACE_PERMISSION_ENUM.PICTURE_DELETE)
+const permissionList = computed(() => space.value.permissionList)
+const canManageSpaceUser = createSpacePermissionChecker(permissionList, SPACE_PERMISSION_ENUM.SPACE_USER_MANAGE)
+const canUploadResource = createSpacePermissionChecker(permissionList, SPACE_PERMISSION_ENUM.RESOURCE_UPLOAD)
+const canEditResource = createSpacePermissionChecker(permissionList, SPACE_PERMISSION_ENUM.RESOURCE_EDIT)
+const canDeleteResource = createSpacePermissionChecker(permissionList, SPACE_PERMISSION_ENUM.RESOURCE_DELETE)
 
 // 获取空间详情
 const fetchSpaceDetail = async () => {

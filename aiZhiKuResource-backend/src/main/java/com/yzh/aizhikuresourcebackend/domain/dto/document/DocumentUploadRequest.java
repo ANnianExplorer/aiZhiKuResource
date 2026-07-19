@@ -5,7 +5,6 @@ import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 import java.io.Serializable;
-import java.util.List;
 
 /**
  * 上传文档（文件 + 元信息一步提交，避免孤儿 COS 文件）
@@ -26,15 +25,15 @@ public class DocumentUploadRequest implements Serializable {
     @Size(max = 100, message = "标题不超过100字")
     private String title;
 
-    @Size(max = 500, message = "描述不超过500字")
-    private String description;
+//    @Size(max = 500, message = "描述不超过500字")
+//    private String description;
 
     private Long spaceId;
 
-    private Long categoryId;
-
-    @Size(max = 5, message = "标签最多5个")
-    private List<Long> tagIds;
+//    private Long categoryId;
+//
+//    @Size(max = 5, message = "标签最多5个")
+//    private List<String> tags;
 
     private final static long serialVersionUID = 1L;
 }

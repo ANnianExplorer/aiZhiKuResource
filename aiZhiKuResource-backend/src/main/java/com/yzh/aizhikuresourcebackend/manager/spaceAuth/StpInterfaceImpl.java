@@ -10,8 +10,9 @@ import cn.hutool.core.util.StrUtil;
 import cn.hutool.extra.servlet.JakartaServletUtil;
 import cn.hutool.http.ContentType;
 import cn.hutool.http.Header;
+import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
-import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
+import com.yzh.aizhikuresourcebackend.domain.entity.ResourceInfo;
 import com.yzh.aizhikuresourcebackend.domain.entity.Space;
 import com.yzh.aizhikuresourcebackend.domain.entity.SpaceUser;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
@@ -19,8 +20,8 @@ import com.yzh.aizhikuresourcebackend.domain.enums.SpaceRoleEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.SpaceTypeEnum;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
+import com.yzh.aizhikuresourcebackend.manager.ResourceRouter;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.constant.SpaceUserPermissionConstant;
-import com.yzh.aizhikuresourcebackend.service.PictureService;
 import com.yzh.aizhikuresourcebackend.service.SpaceService;
 import com.yzh.aizhikuresourcebackend.service.SpaceUserService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
@@ -57,10 +58,10 @@ public class StpInterfaceImpl implements StpInterface {
     private SpaceUserService spaceUserService;
 
     @Resource
-    private PictureService pictureService;
+    private SpaceUserAuthManager spaceUserAuthManager;
 
     @Resource
-    private SpaceUserAuthManager spaceUserAuthManager;
+    private ResourceRouter resourceRouter;
 
 
     /**
@@ -81,10 +82,10 @@ public class StpInterfaceImpl implements StpInterface {
         if (allFieldsNull) {
             // 不是赋予真实管理员身份，而是返回管理员权限集合作为公共图库场景的默认可用权限
             // 在公共图库中访问，那么默认是赋予管理员权限的，因为公共图库的权限控制比较特殊，
-            // 只有两种情况：要么是自己的图片，要么是别人的图片；对于自己的图片，拥有管理员权限；
-            // 对于别人的图片，仅有查看权限；
-            // 因此在没有任何上下文信息的情况下，默认赋予管理员权限，来保证用户能够访问自己的图片，
-            // 同时在后续的权限校验中会根据图片所属用户和当前登录用户的关系来决定最终的权限效果
+            // 只有两种情况：要么是自己的资源，要么是别人的资源；对于自己的资源，拥有管理员权限；
+            // 对于别人的资源，仅有查看权限；
+            // 因此在没有任何上下文信息的情况下，默认赋予管理员权限，来保证用户能够访问自己的资源，
+            // 同时在后续的权限校验中会根据资源所属用户和当前登录用户的关系来决定最终的权限效果
             return ADMIN_PERMISSIONS;
         }
         // 4. 判断是否登录
@@ -117,34 +118,34 @@ public class StpInterfaceImpl implements StpInterface {
             }
             return spaceUserAuthManager.getPermissionsByRole(loginSpaceUser.getSpaceRole());
         }
-        // 7. 如果没有 spaceUserId ，根据 spaceId 或 pictureId 判断权限
+        // 7. 如果没有 spaceUserId ，根据 spaceId 或 targetType + targetId 判断权限
         Long spaceId = authContext.getSpaceId();
         // 7.1 上下文中没有spaceId
         if (ObjUtil.isNull(spaceId)) {
-            // spaceId 为空，那么根据 pictureId 获取 Space
-            Long pictureId = authContext.getPictureId();
-            if (ObjUtil.isNull(pictureId)) {
-                // pictureId 也为空，那么默认通过权限校验，返回管理员权限
-                return ADMIN_PERMISSIONS;
+
+            /**
+             * 改造：不再使用 pictureId 字段，而是使用 targetType + targetId 来获取资源信息
+             */
+            String targetType = authContext.getTargetType();
+            Long targetId = authContext.getTargetId();
+
+            if (StrUtil.isBlank(targetType) || ObjUtil.isNull(targetId)) {
+                return ADMIN_PERMISSIONS; // 公共库默认策略不变
             }
-            // 拿到图片信息
-            Picture picture = pictureService.lambdaQuery()
-                    .eq(Picture::getId, pictureId)
-                    .select(Picture::getId, Picture::getSpaceId, Picture::getUserId)
-                    .one();
-            if (picture == null) {
-                throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "图片不存在");
+            ResourceInfo resource = resourceRouter.getResourceInfo(targetType, targetId);
+            if (resource == null) {
+                throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "资源不存在");
             }
-            // 图片不为空，拿到图片所属空间 id
-            spaceId = picture.getSpaceId();
-            // 图片所属空间 id 为空，公共图库
+            // 资源不为空，拿到资源所属空间 id
+            spaceId = resource.getSpaceId();
+            // 资源所属空间 id 为空，公共资源
             if (ObjUtil.isNull(spaceId)) {
-                // 必须是自己的图片，或者管理员才能有全部权限
-                if (picture.getUserId().equals(userId) || userService.isAdmin(loginUser)) {
+                // 必须是自己的资源，或者管理员才能有全部权限
+                if (ObjUtil.equals(resource.getAuthorId(), userId) || userService.isAdmin(loginUser)) {
                     return ADMIN_PERMISSIONS;
                 } else {
-                    // 不是自己的图片，仅可查看
-                    return Collections.singletonList(SpaceUserPermissionConstant.PICTURE_VIEW);
+                    // 不是自己的资源，仅可查看
+                    return Collections.singletonList(SpaceUserPermissionConstant.RESOURCE_VIEW);
                 }
             }
         }
@@ -229,19 +230,48 @@ public class StpInterfaceImpl implements StpInterface {
             String partUri = requestUri.replace(contextPath + "/", "");
             String moduleName = StrUtil.subBefore(partUri, "/", false);
             switch (moduleName) {
-                case "picture":
-                    authRequest.setPictureId(id);
-                    break;
-                case "spaceUser":
-                    authRequest.setSpaceUserId(id);
-                    break;
-                case "space":
-                    authRequest.setSpaceId(id);
-                    break;
-                default:
+                case "picture"   -> { authRequest.setTargetType("picture");   authRequest.setTargetId(id); }
+                case "document"  -> { authRequest.setTargetType("document");  authRequest.setTargetId(id); }
+                case "video"     -> { authRequest.setTargetType("video");     authRequest.setTargetId(id); }
+                case "spaceUser" -> authRequest.setSpaceUserId(id);
+                case "space"     -> authRequest.setSpaceId(id);
+                default -> { /* tag 等无 id 语义的路径，忽略 */ }
             }
         }
+        // 兼容请求体使用 pictureId 字段（如 AI 扩图），而非 id / targetId
+        fillTargetFromLegacyPictureId(authRequest, request);
         return authRequest;
+    }
+
+    /**
+     * 兼容历史字段 pictureId（部分 DTO 仍使用 pictureId 而非 id）
+     */
+    private void fillTargetFromLegacyPictureId(SpaceUserAuthContext authRequest, HttpServletRequest request) {
+        if (StrUtil.isNotBlank(authRequest.getTargetType()) && ObjUtil.isNotNull(authRequest.getTargetId())) {
+            return;
+        }
+        String partUri = request.getRequestURI().replace(contextPath + "/", "");
+        if (!StrUtil.startWith(partUri, "picture")) {
+            return;
+        }
+        Long pictureId = null;
+        String contentType = request.getHeader(Header.CONTENT_TYPE.getValue());
+        if (StrUtil.containsIgnoreCase(contentType, ContentType.JSON.getValue())) {
+            String body = JakartaServletUtil.getBody(request);
+            if (StrUtil.isNotBlank(body) && JSONUtil.isTypeJSON(body)) {
+                JSONObject jsonObject = JSONUtil.parseObj(body);
+                pictureId = jsonObject.getLong("pictureId");
+            }
+        } else {
+            String pictureIdStr = JakartaServletUtil.getParamMap(request).get("pictureId");
+            if (StrUtil.isNotBlank(pictureIdStr)) {
+                pictureId = Long.valueOf(pictureIdStr);
+            }
+        }
+        if (ObjUtil.isNotNull(pictureId)) {
+            authRequest.setTargetType("picture");
+            authRequest.setTargetId(pictureId);
+        }
     }
 
     /**

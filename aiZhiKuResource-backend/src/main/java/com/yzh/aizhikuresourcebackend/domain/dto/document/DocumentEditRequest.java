@@ -1,6 +1,5 @@
 package com.yzh.aizhikuresourcebackend.domain.dto.document;
 
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
@@ -20,7 +19,6 @@ public class DocumentEditRequest implements Serializable {
     @NotNull(message = "id 不能为空")
     private Long id;
 
-    @NotBlank(message = "标题不能为空")
     @Size(max = 100)
     private String title;
 
@@ -29,8 +27,13 @@ public class DocumentEditRequest implements Serializable {
 
     private Long categoryId;
 
-    @Size(max = 5, message = "标签最多5个")
-    private List<Long> tagIds;
+    @Size(max = 5)
+    private List<String> tags;
+
+    /**
+     * 可见性 可以共享 / 私密
+     */
+    private String visibility;     // private / shared
 
     private static final long serialVersionUID = 1L;
 }

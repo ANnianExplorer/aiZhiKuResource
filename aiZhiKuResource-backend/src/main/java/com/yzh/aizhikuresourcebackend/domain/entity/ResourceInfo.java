@@ -35,5 +35,10 @@ public class ResourceInfo implements Serializable {
      */
     private Long authorId;
 
+    /**
+     * 新增：权限判断必需
+     */
+    private Long spaceId;
+
     private static final long serialVersionUID = 1L;
 }

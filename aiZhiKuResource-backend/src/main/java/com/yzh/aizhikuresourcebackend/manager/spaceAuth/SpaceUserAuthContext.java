@@ -1,13 +1,12 @@
 package com.yzh.aizhikuresourcebackend.manager.spaceAuth;
 
-import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
 import com.yzh.aizhikuresourcebackend.domain.entity.Space;
 import com.yzh.aizhikuresourcebackend.domain.entity.SpaceUser;
 import lombok.Data;
 
 /**
  * SpaceUserAuthContext
- * 表示用户在特定空间内的授权上下文，包括关联的图片、空间和用户信息。
+ * 表示用户在特定空间内的授权上下文，包括关联的资源、空间和用户信息。
  *
  * @author yzh
  * @since 2026/5/7
@@ -21,9 +20,20 @@ public class SpaceUserAuthContext {
     private Long id;
 
     /**
-     * 图片 ID
+     * 资源类型：picture / document / video（URI 推断不到时前端可显式传）
      */
-    private Long pictureId;
+    private String targetType;
+
+    /**
+     * 资源 ID（由 id + URI 推断，或前端直接传）
+     */
+    private Long targetId;
+
+
+//    /**
+//     * 图片 ID
+//     */
+//    private Long pictureId;
 
     /**
      * 空间 ID
@@ -35,10 +45,10 @@ public class SpaceUserAuthContext {
      */
     private Long spaceUserId;
 
-    /**
-     * 图片信息
-     */
-    private Picture picture;
+//    /**
+//     * 图片信息
+//     */
+//    private Picture picture;
 
     /**
      * 空间信息

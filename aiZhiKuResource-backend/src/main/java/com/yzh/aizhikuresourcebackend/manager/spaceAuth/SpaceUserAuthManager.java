@@ -4,10 +4,7 @@ import cn.hutool.core.io.resource.ResourceUtil;
 import cn.hutool.core.util.ObjUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONUtil;
-import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
-import com.yzh.aizhikuresourcebackend.domain.entity.Space;
-import com.yzh.aizhikuresourcebackend.domain.entity.SpaceUser;
-import com.yzh.aizhikuresourcebackend.domain.entity.User;
+import com.yzh.aizhikuresourcebackend.domain.entity.*;
 import com.yzh.aizhikuresourcebackend.domain.enums.SpaceRoleEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.SpaceTypeEnum;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.model.SpaceUserAuthConfig;
@@ -71,14 +68,14 @@ public class SpaceUserAuthManager {
 
 
     /**
-     * 获取用户权限列表 针对图片详情页的权限控制，图片详情页需要同时考虑空间和图片的权限，所以需要传 picture 参数
+     * 获取用户权限列表 针对资源详情页的权限控制，资源详情页需要同时考虑空间和资源的权限，所以需要传 authorId 参数
      *
      * @param space  空间
-     * @param picture 图片
+     * @param authorId 资源作者ID
      * @param loginUser 登录用户
      * @return 权限列表
      */
-    public List<String> getPermissionList(Space space, Picture picture, User loginUser) {
+    public List<String> getPermissionList(Space space, Long authorId, User loginUser) {
         if (loginUser == null) {
             return List.of();
         }
@@ -86,7 +83,7 @@ public class SpaceUserAuthManager {
         List<String> ADMIN_PERMISSIONS = getPermissionsByRole(SpaceRoleEnum.ADMIN.getValue());
         // 公共图库
         if (space == null) {
-            if (userService.isAdmin(loginUser) || ObjUtil.equals(picture.getUserId(), loginUser.getId())) {
+            if (userService.isAdmin(loginUser) || ObjUtil.equals(authorId, loginUser.getId())) {
                 return ADMIN_PERMISSIONS;
             }
             return List.of();

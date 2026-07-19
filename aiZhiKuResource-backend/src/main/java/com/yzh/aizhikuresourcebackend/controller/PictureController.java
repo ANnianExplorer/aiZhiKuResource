@@ -77,7 +77,7 @@ public class PictureController {
      * @return 图片信息
      */
     @PostMapping("/upload")
-    @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.PICTURE_UPLOAD)
+    @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.RESOURCE_UPLOAD)
     //@AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
     public BaseResponse<PictureVO> uploadPicture(
             @RequestPart("file") MultipartFile multipartFile,
@@ -91,7 +91,7 @@ public class PictureController {
      * 通过 URL 上传图片（可重新上传）
      */
     @PostMapping("/upload/url")
-    @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.PICTURE_UPLOAD)
+    @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.RESOURCE_UPLOAD)
     public BaseResponse<PictureVO> uploadPictureByUrl(
             @RequestBody PictureUploadRequest pictureUploadRequest,
             HttpServletRequest request) {
@@ -130,7 +130,7 @@ public class PictureController {
      * 删除图片
      */
     @PostMapping("/delete")
-    @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.PICTURE_DELETE)
+    @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.RESOURCE_DELETE)
     public BaseResponse<Boolean> deletePicture(@RequestBody DeleteRequest deleteRequest, HttpServletRequest request) {
         if (deleteRequest == null || deleteRequest.getId() <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "请求参数错误");
@@ -205,7 +205,7 @@ public class PictureController {
             ThrowUtils.throwIf(picture.getReviewStatus() != PictureReviewStatusEnum.PASS.getValue(), ErrorCode.NO_AUTH_ERROR, "图片未审核通过");
         } else {
             // 已经改为 Sa-Token 的方式校验权限
-            boolean hasPermission = StpKit.SPACE.hasPermission(SpaceUserPermissionConstant.PICTURE_VIEW);
+            boolean hasPermission = StpKit.SPACE.hasPermission(SpaceUserPermissionConstant.RESOURCE_VIEW);
             ThrowUtils.throwIf(!hasPermission, ErrorCode.NO_AUTH_ERROR);
             space = spaceService.getById(spaceId);
             ThrowUtils.throwIf(space == null, ErrorCode.NOT_FOUND_ERROR, "空间不存在");
@@ -215,7 +215,7 @@ public class PictureController {
 //        }
         // 获取权限列表
         User loginUser = userService.getCurrentUser(request);
-        List<String> permissionList = spaceUserAuthManager.getPermissionList(space, picture, loginUser);
+        List<String> permissionList = spaceUserAuthManager.getPermissionList(space, picture.getUserId(), loginUser);
         PictureVO pictureVO = pictureService.getPictureVO(picture, request);
         pictureVO.setPermissionList(permissionList);
         // 获取封装类
@@ -226,7 +226,7 @@ public class PictureController {
      * 编辑图片（给用户使用）
      */
     @PostMapping("/edit")
-    @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.PICTURE_EDIT)
+    @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.RESOURCE_EDIT)
     public BaseResponse<Boolean> editPicture(@RequestBody PictureEditRequest pictureEditRequest, HttpServletRequest request) {
         if (pictureEditRequest == null || pictureEditRequest.getId() <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
@@ -280,7 +280,7 @@ public class PictureController {
 //            if (ObjUtil.notEqual(space.getUserId(), currentUser.getId())) {
 //                throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无空间权限");
 //            }
-            boolean hasPermission = StpKit.SPACE.hasPermission(SpaceUserPermissionConstant.PICTURE_VIEW);
+            boolean hasPermission = StpKit.SPACE.hasPermission(SpaceUserPermissionConstant.RESOURCE_VIEW);
             ThrowUtils.throwIf(!hasPermission, ErrorCode.NO_AUTH_ERROR);
         }
 
@@ -488,7 +488,7 @@ public class PictureController {
      * 以主色调颜色搜图方式
      */
     @PostMapping("/search/color")
-    @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.PICTURE_VIEW)
+    @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.RESOURCE_VIEW)
     public BaseResponse<List<PictureVO>> searchPictureByColor(@RequestBody SearchPictureByColorRequest searchPictureByColorRequest, HttpServletRequest request) {
         ThrowUtils.throwIf(searchPictureByColorRequest == null, ErrorCode.PARAMS_ERROR);
         String picColor = searchPictureByColorRequest.getPicColor();
@@ -502,7 +502,7 @@ public class PictureController {
      * 批量编辑图片  空间中
      */
     @PostMapping("/edit/batch")
-    @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.PICTURE_EDIT)
+    @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.RESOURCE_EDIT)
     public BaseResponse<Boolean> editPictureByBatch(@RequestBody PictureEditByBatchRequest pictureEditByBatchRequest, HttpServletRequest request) {
         ThrowUtils.throwIf(pictureEditByBatchRequest == null, ErrorCode.PARAMS_ERROR);
         User loginUser = userService.getCurrentUser(request);
@@ -515,7 +515,7 @@ public class PictureController {
      * 创建任务
      */
     @PostMapping("/out_painting/create_task")
-    @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.PICTURE_EDIT)
+    @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.RESOURCE_EDIT)
     public BaseResponse<CreateOutPaintingTaskResponse> createOutPaintingTask(@RequestBody CreatePictureOutPaintingTaskRequest createTaskRequest, HttpServletRequest request) {
         ThrowUtils.throwIf(createTaskRequest == null, ErrorCode.PARAMS_ERROR);
         User currentUser = userService.getCurrentUser(request);

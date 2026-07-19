@@ -36,17 +36,18 @@ public interface DocumentService extends IService<Document> {
      * 更新文档信息
      *
      * @param request    更新请求
+     * @param adminId    管理员id
      */
-    void updateDocument(DocumentUpdateRequest request);
+    void updateDocument(DocumentUpdateRequest request, Long adminId);
 
     /**
      * 获取文档信息
      *
-     * @param id     文档id
-     * @param userId 用户id
+     * @param document 文档实体
+     * @param userId   用户id
      * @return 文档信息
      */
-    DocumentVO getDocumentVO(Long id, Long userId);
+    DocumentVO getDocumentVO(Document document, Long userId);
 
     /**
      * 获取公开文档信息
@@ -55,24 +56,6 @@ public interface DocumentService extends IService<Document> {
      * @return 文档信息
      */
     Page<DocumentVO> listPublicDocumentVoByPage(DocumentQueryRequest request);
-
-    /**
-     * 获取我的文档信息
-     *
-     * @param request    查询请求
-     * @param userId     用户id
-     * @return 文档信息
-     */
-    Page<DocumentVO> listMyDocumentVoByPage(DocumentQueryRequest request, Long userId);
-
-    /**
-     * 获取空间文档信息
-     *
-     * @param request    查询请求
-     * @param userId     用户id
-     * @return 文档信息
-     */
-    Page<DocumentVO> listSpaceDocumentVoByPage(DocumentQueryRequest request, Long userId);
 
     /**
      * 获取文档列表
@@ -89,13 +72,6 @@ public interface DocumentService extends IService<Document> {
      * @param userId 用户id
      */
     void deleteDocument(Long id, Long userId);
-
-    /**
-     * 删除文档（管理员）
-     *
-     * @param id     文档id
-     */
-    void deleteDocumentByAdmin(Long id);
 
     /**
      * 文档审核

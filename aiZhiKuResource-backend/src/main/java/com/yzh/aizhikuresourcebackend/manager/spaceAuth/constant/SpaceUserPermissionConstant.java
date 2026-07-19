@@ -13,22 +13,22 @@ public interface SpaceUserPermissionConstant {
     String SPACE_USER_MANAGE = "spaceUser:manage";
 
     /**
-     * 图片查看权限
+     * 资源查看权限
      */
-    String PICTURE_VIEW = "picture:view";
+    String RESOURCE_VIEW = "resource:view";
 
     /**
-     * 图片上传权限
+     * 资源上传权限
      */
-    String PICTURE_UPLOAD = "picture:upload";
+    String RESOURCE_UPLOAD = "resource:upload";
 
     /**
-     * 图片编辑权限
+     * 资源编辑权限
      */
-    String PICTURE_EDIT = "picture:edit";
+    String RESOURCE_EDIT = "resource:edit";
 
     /**
-     * 图片删除权限
+     * 资源删除权限
      */
-    String PICTURE_DELETE = "picture:delete";
+    String RESOURCE_DELETE = "resource:delete";
 }

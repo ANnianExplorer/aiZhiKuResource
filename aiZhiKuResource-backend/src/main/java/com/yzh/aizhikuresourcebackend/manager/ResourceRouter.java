@@ -4,9 +4,11 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.yzh.aizhikuresourcebackend.domain.entity.Document;
 import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
 import com.yzh.aizhikuresourcebackend.domain.entity.ResourceInfo;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
+import com.yzh.aizhikuresourcebackend.service.DocumentService;
 import com.yzh.aizhikuresourcebackend.service.PictureService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -42,7 +44,10 @@ public class ResourceRouter {
     @Resource
     private PictureService pictureService;
 
-    // todo 后续接入 documentService、videoService
+    @Resource
+    private DocumentService documentService;
+
+    // todo 后续接入videoService
 
     /**
      * 获取资源基本信息（单个）
@@ -77,7 +82,7 @@ public class ResourceRouter {
         if (typeEnum == null) return Collections.emptyMap();
         return switch (typeEnum) {
             case PICTURE -> batchGetPictureInfo(targetIds);
-            case DOCUMENT -> Collections.emptyMap();  // todo
+            case DOCUMENT -> batchGetDocumentInfo(targetIds);
             case VIDEO -> Collections.emptyMap();      // todo
         };
     }
@@ -96,7 +101,7 @@ public class ResourceRouter {
         if (typeEnum == null) return Collections.emptyList();
         return switch (typeEnum) {
             case PICTURE -> searchPictureIds(searchText);
-            case DOCUMENT -> Collections.emptyList();  // todo
+            case DOCUMENT -> searchDocumentIds(searchText);
             case VIDEO -> Collections.emptyList();      // todo
         };
     }
@@ -127,6 +132,7 @@ public class ResourceRouter {
         info.setDescription(picture.getIntroduction());
         info.setThumbnail(picture.getThumbnailUrl());
         info.setAuthorId(picture.getUserId());
+        info.setSpaceId(picture.getSpaceId());
         return info;
     }
 
@@ -134,26 +140,15 @@ public class ResourceRouter {
      * 批量获取 PictureInfo
      */
     private Map<Long, ResourceInfo> batchGetPictureInfo(Set<Long> pictureIds) {
-        // 只查需要的 4 个字段，不加载tags/color/spaceId 等无用字段
         List<Map<String, Object>> mapList = pictureService.getBaseMapper().selectMaps(new QueryWrapper<Picture>()
                 .in("id", pictureIds)
-                .select("id", "name","introduction",
-                        "userId",
-                        "thumbnailUrl"));
+                .select("id", "name", "introduction", "userId", "thumbnailUrl", "spaceId"));
 
         return mapList.stream()
                 .filter(map -> map.get("id") != null)
                 .collect(Collectors.toMap(
                         map -> Long.parseLong(map.get("id").toString()),
-                        map -> {
-                            ResourceInfo resourceInfo = new ResourceInfo();
-                            resourceInfo.setId(Long.parseLong(map.get("id").toString()));
-                            resourceInfo.setTitle(map.get("name") != null ? map.get("name").toString() : null);
-                            resourceInfo.setDescription(map.get("introduction") != null ? map.get("introduction").toString() : null);
-                            resourceInfo.setAuthorId(map.get("userId") != null ? Long.parseLong(map.get("userId").toString()) : null);
-                            resourceInfo.setThumbnail(map.get("thumbnailUrl") != null ? map.get("thumbnailUrl").toString() : null);
-                            return resourceInfo;
-                        }));
+                        this::mapToPictureResourceInfo));
     }
 
     /**
@@ -180,15 +175,92 @@ public class ResourceRouter {
                 .collect(Collectors.toList());
     }
 
-    // ==================== Document / Video 占位 ====================
+    // ==================== Document 实现 ====================
 
+    /**
+     * 获取 DocumentInfo
+     * 根据 documentId 查询 Document 表，返回 ResourceInfo
+     *
+     * @param documentId Document ID
+     * @return ResourceInfo
+     */
     private ResourceInfo getDocumentInfo(Long documentId) {
-        // todo 文档资源接入时实现
-        return null;
+        Document document = documentService.getById(documentId);
+        if (document == null) return null;
+        ResourceInfo info = new ResourceInfo();
+        info.setId(document.getId());
+        info.setTitle(document.getTitle());
+        info.setDescription(document.getDescription());
+        info.setThumbnail(document.getThumbnailUrl());
+        info.setAuthorId(document.getUserId());
+        info.setSpaceId(document.getSpaceId());
+        return info;
     }
+
+    /**
+     * 批量获取 DocumentInfo
+     */
+    private Map<Long, ResourceInfo> batchGetDocumentInfo(Set<Long> documentIds) {
+        List<Map<String, Object>> mapList = documentService.getBaseMapper().selectMaps(new QueryWrapper<Document>()
+                .in("id", documentIds)
+                .select("id", "title", "description", "userId", "thumbnailUrl", "spaceId"));
+
+        return mapList.stream()
+                .filter(map -> map.get("id") != null)
+                .collect(Collectors.toMap(
+                        map -> Long.parseLong(map.get("id").toString()),
+                        this::mapToDocumentResourceInfo));
+    }
+
+    /**
+     * 得到 Document ID 列表，供搜索使用
+     */
+    private List<Long> searchDocumentIds(String searchText) {
+        LambdaQueryWrapper<Document> wrapper = new LambdaQueryWrapper<Document>()
+                .and(w -> w.like(Document::getTitle, searchText)
+                        .or()
+                        .like(Document::getDescription, searchText))
+                .select(Document::getId);
+
+        List<Map<String, Object>> mapList = documentService.getBaseMapper().selectMaps(wrapper);
+
+        return mapList.stream()
+                .map(map -> Long.parseLong(map.get("id").toString()))
+                .collect(Collectors.toList());
+    }
+
+    // ==================== Video 占位 ====================
 
     private ResourceInfo getVideoInfo(Long videoId) {
         // todo 视频资源接入时实现
         return null;
+    }
+
+    /**
+     * 将 Picture 表中的数据映射为 ResourceInfo
+     */
+    private ResourceInfo mapToPictureResourceInfo(Map<String, Object> map) {
+        ResourceInfo resourceInfo = new ResourceInfo();
+        resourceInfo.setId(Long.parseLong(map.get("id").toString()));
+        resourceInfo.setTitle(map.get("name") != null ? map.get("name").toString() : null);
+        resourceInfo.setDescription(map.get("introduction") != null ? map.get("introduction").toString() : null);
+        resourceInfo.setAuthorId(map.get("userId") != null ? Long.parseLong(map.get("userId").toString()) : null);
+        resourceInfo.setThumbnail(map.get("thumbnailUrl") != null ? map.get("thumbnailUrl").toString() : null);
+        resourceInfo.setSpaceId(map.get("spaceId") != null ? Long.parseLong(map.get("spaceId").toString()) : null);
+        return resourceInfo;
+    }
+
+    /**
+     * 将 Document 表中的数据映射为 ResourceInfo
+     */
+    private ResourceInfo mapToDocumentResourceInfo(Map<String, Object> map) {
+        ResourceInfo resourceInfo = new ResourceInfo();
+        resourceInfo.setId(Long.parseLong(map.get("id").toString()));
+        resourceInfo.setTitle(map.get("title") != null ? map.get("title").toString() : null);
+        resourceInfo.setDescription(map.get("description") != null ? map.get("description").toString() : null);
+        resourceInfo.setAuthorId(map.get("userId") != null ? Long.parseLong(map.get("userId").toString()) : null);
+        resourceInfo.setThumbnail(map.get("thumbnailUrl") != null ? map.get("thumbnailUrl").toString() : null);
+        resourceInfo.setSpaceId(map.get("spaceId") != null ? Long.parseLong(map.get("spaceId").toString()) : null);
+        return resourceInfo;
     }
 }
