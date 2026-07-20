@@ -67,6 +67,8 @@ public interface FileConstant {
     // 需要 COS 文档预览接口处理的 Office 格式
 //    List<String> OFFICE_TYPE_LIST = List.of(DOC, DOCX, XLS, XLSX, PPT, PPTX);
     List<String> OFFICE_TYPE_LIST = List.of(DOC, DOCX);
+    /** 需走 COS CI doc-preview（dstType=html）嵌入预览的格式 */
+    List<String> DOC_CI_PREVIEW_TYPE_LIST = List.of(PDF, DOC, DOCX);
     // 视频类型列表
     List<String> VIDEO_TYPE_LIST = List.of(MP4, AVI, MKV, MOV, WMV, FLV, WEBM, MPG, MPEG);
 

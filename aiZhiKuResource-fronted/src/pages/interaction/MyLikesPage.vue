@@ -50,15 +50,13 @@
             @click="goToResource(item)"
           >
             <div class="card-cover">
-              <a-image
-                v-if="item.targetThumbnail"
-                :src="item.targetThumbnail"
-                :preview="false"
-                :fallback="fallbackImg"
+              <img
+                :src="getInteractionListCoverUrl(item)"
+                :alt="item.targetTitle || '资源封面'"
+                loading="lazy"
+                class="cover-img"
+                @error="handleInteractionCoverError($event, item)"
               />
-              <div v-else class="cover-placeholder">
-                <FileImageOutlined />
-              </div>
               <span class="type-badge">{{ targetTypeMap[item.targetType || ''] || item.targetType }}</span>
             </div>
             <div class="card-info">
@@ -88,8 +86,9 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
-import { FileImageOutlined } from '@ant-design/icons-vue'
 import { getMyLikes } from '@/api/resourceInteractionController'
+import { getInteractionListCoverUrl, handleInteractionCoverError } from '@/utils/documentCover'
+import { goToResourceDetail } from '@/utils/resourceNavigation'
 import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
 import 'dayjs/locale/zh-cn'
@@ -101,7 +100,6 @@ const router = useRouter()
 const loading = ref(false)
 const dataList = ref<API.MyLikeVO[]>([])
 const total = ref(0)
-const fallbackImg = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMjAwIiBoZWlnaHQ9IjIwMCIgZmlsbD0iI2Y1ZjVmNSIvPjx0ZXh0IHg9IjUwJSIgeT0iNTAlIiBkb21pbmFudC1iYXNlbGluZT0ibWlkZGxlIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmaWxsPSIjY2NjIiBmb250LXNpemU9IjE0Ij5ubyBpbWFnZTwvdGV4dD48L3N2Zz4='
 
 const targetTypeMap: Record<string, string> = {
   picture: '图片',
@@ -144,10 +142,7 @@ const doSearch = () => {
 }
 
 const goToResource = (item: API.MyLikeVO) => {
-  if (item.targetType === 'picture' && item.targetId) {
-    router.push(`/picture/${item.targetId}`)
-  }
-  // 后续扩展 document / video 跳转
+  goToResourceDetail(router, item)
 }
 
 onMounted(() => {
@@ -244,20 +239,16 @@ onMounted(() => {
 .card-cover {
   position: relative;
   width: 100%;
-  height: 160px;
+  height: 220px;
   overflow: hidden;
   background: rgba(255, 255, 255, 0.4);
 }
 
-.card-cover :deep(.ant-image) {
-  width: 100%;
-  height: 100%;
-}
-
-.card-cover :deep(.ant-image img) {
+.cover-img {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  background: var(--az-surface-muted);
 }
 
 .cover-placeholder {

@@ -8,6 +8,8 @@ import com.yzh.aizhikuresourcebackend.domain.entity.Document;
 import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
 import com.yzh.aizhikuresourcebackend.domain.entity.ResourceInfo;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
+import com.yzh.aizhikuresourcebackend.manager.upload.FileAccessService;
+import com.yzh.aizhikuresourcebackend.manager.upload.document.DocumentPreviewService;
 import com.yzh.aizhikuresourcebackend.service.DocumentService;
 import com.yzh.aizhikuresourcebackend.service.PictureService;
 import jakarta.annotation.Resource;
@@ -46,6 +48,9 @@ public class ResourceRouter {
 
     @Resource
     private DocumentService documentService;
+
+    @Resource
+    private FileAccessService fileAccessService;
 
     // todo 后续接入videoService
 
@@ -187,29 +192,59 @@ public class ResourceRouter {
     private ResourceInfo getDocumentInfo(Long documentId) {
         Document document = documentService.getById(documentId);
         if (document == null) return null;
-        ResourceInfo info = new ResourceInfo();
-        info.setId(document.getId());
-        info.setTitle(document.getTitle());
-        info.setDescription(document.getDescription());
-        info.setThumbnail(document.getThumbnailUrl());
-        info.setAuthorId(document.getUserId());
-        info.setSpaceId(document.getSpaceId());
-        return info;
+        return toDocumentResourceInfo(document);
     }
 
     /**
-     * 批量获取 DocumentInfo
+     * 批量获取 DocumentInfo（轻量：仅 select 必要列）
      */
     private Map<Long, ResourceInfo> batchGetDocumentInfo(Set<Long> documentIds) {
         List<Map<String, Object>> mapList = documentService.getBaseMapper().selectMaps(new QueryWrapper<Document>()
                 .in("id", documentIds)
-                .select("id", "title", "description", "userId", "thumbnailUrl", "spaceId"));
+                .select("id", "title", "description", "userId", "thumbnailUrl", "spaceId", "reviewStatus", "visibility", "fileFormat"));
 
         return mapList.stream()
                 .filter(map -> map.get("id") != null)
                 .collect(Collectors.toMap(
                         map -> Long.parseLong(map.get("id").toString()),
-                        this::mapToDocumentResourceInfo));
+                        this::mapToDocumentResourceInfo,
+                        (a, b) -> a));
+    }
+
+    private ResourceInfo toDocumentResourceInfo(Document document) {
+        ResourceInfo info = new ResourceInfo();
+        info.setId(document.getId());
+        info.setTitle(document.getTitle());
+        info.setDescription(document.getDescription());
+        info.setAuthorId(document.getUserId());
+        info.setSpaceId(document.getSpaceId());
+        info.setFileFormat(document.getFileFormat());
+        fillDocumentThumbnail(info, document.getThumbnailUrl(), document.getReviewStatus(), document.getVisibility());
+        return info;
+    }
+
+    /**
+     * 文档缩略图：与 DocumentServiceImpl.buildVO 一致，生成可访问 URL
+     */
+    private void fillDocumentThumbnail(ResourceInfo info, String thumbnailUrl, Integer reviewStatus, String visibility) {
+        if (StrUtil.isBlank(thumbnailUrl)) {
+            return;
+        }
+        Document doc = new Document();
+        doc.setReviewStatus(reviewStatus);
+        doc.setVisibility(visibility);
+        boolean isPublic = DocumentPreviewService.isDocumentPublic(doc);
+        info.setThumbnail(fileAccessService.getAccessUrl(thumbnailUrl, isPublic));
+    }
+
+    private Integer toInteger(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        return Integer.parseInt(value.toString());
     }
 
     /**
@@ -259,8 +294,10 @@ public class ResourceRouter {
         resourceInfo.setTitle(map.get("title") != null ? map.get("title").toString() : null);
         resourceInfo.setDescription(map.get("description") != null ? map.get("description").toString() : null);
         resourceInfo.setAuthorId(map.get("userId") != null ? Long.parseLong(map.get("userId").toString()) : null);
-        resourceInfo.setThumbnail(map.get("thumbnailUrl") != null ? map.get("thumbnailUrl").toString() : null);
         resourceInfo.setSpaceId(map.get("spaceId") != null ? Long.parseLong(map.get("spaceId").toString()) : null);
+        resourceInfo.setFileFormat(map.get("fileFormat") != null ? map.get("fileFormat").toString() : null);
+        String thumbnailUrl = map.get("thumbnailUrl") != null ? map.get("thumbnailUrl").toString() : null;
+        fillDocumentThumbnail(resourceInfo, thumbnailUrl, toInteger(map.get("reviewStatus")), map.get("visibility") != null ? map.get("visibility").toString() : null);
         return resourceInfo;
     }
 }

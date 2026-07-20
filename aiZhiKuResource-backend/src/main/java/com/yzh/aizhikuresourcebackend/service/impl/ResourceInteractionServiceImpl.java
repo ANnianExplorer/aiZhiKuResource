@@ -353,6 +353,7 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
                             if (info != null) {
                                 vo.setTargetTitle(info.getTitle());
                                 vo.setTargetThumbnail(info.getThumbnail());
+                                vo.setTargetFileFormat(info.getFileFormat());
                             }
                             return vo;
                         }).collect(Collectors.toList())

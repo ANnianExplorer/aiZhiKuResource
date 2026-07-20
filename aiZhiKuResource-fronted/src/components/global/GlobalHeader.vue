@@ -3,7 +3,7 @@
     <div class="global-header">
       <RouterLink to="/" class="brand">
         <span class="brand-mark">
-          <img class="logo" src="../../assets/logo.png" alt="logo" />
+          <img class="logo" src="/public/logo.png" alt="logo" />
         </span>
         <span class="brand-text">
           <strong>aiZhiKu</strong>
@@ -25,11 +25,8 @@
       </nav>
 
       <div class="header-actions">
-        <a-button class="ghost-action" shape="round" @click="showComingSoon('搜索')">
-          搜索
-        </a-button>
-        <a-button type="primary" shape="round" @click="router.push('/add_picture')">
-          上传资源
+        <a-button type="primary" shape="round" @click="router.push('/about')">
+          关于平台介绍
         </a-button>
 
         <a-dropdown v-if="loginUserStore.loginUser.id" trigger="click">
@@ -696,12 +693,6 @@ const handleUpdateUserInfo = async () => {
   gap: 10px;
 }
 
-.ghost-action {
-  color: var(--az-text-secondary);
-  border-color: var(--az-border-subtle);
-  background: rgba(255, 255, 255, 0.38);
-}
-
 .user-chip {
   height: 42px;
   display: inline-flex;
@@ -814,10 +805,6 @@ const handleUpdateUserInfo = async () => {
     width: 100%;
     justify-content: flex-start;
     overflow-x: auto;
-  }
-
-  .ghost-action {
-    display: none;
   }
 }
 

@@ -34,8 +34,8 @@ public class FileAccessService {
      * 公开资源 → CDN 加速 URL；私有资源 → 预签名 URL（2 小时有效期）
      *
      * @param storedUrl COS 完整存储 URL 或纯 object key（两种格式均兼容）
-     * @param isPublic  是否为公开资源，**必须由资源 ACL 判定**（reviewStatus==1 && spaceId==null），
-     *                  ⚠️ 不能直接透传前端参数，否则攻击者可强制绕过私有鉴权
+     * @param isPublic  是否为公开资源，须由服务端 ACL 判定（见 DocumentPreviewService.isDocumentPublic），
+     *                  审核通过且 visibility=shared；禁止透传前端参数
      */
     public String getAccessUrl(String storedUrl, boolean isPublic) {
         if (StrUtil.isBlank(storedUrl)) return null;
@@ -49,6 +49,15 @@ public class FileAccessService {
         }
         // 私有资源：预签名 URL，2 小时有效
         return cosManager.generatePresignedUrl(cosKey, Duration.ofHours(2));
+    }
+
+    /**
+     * 获取文档 COS CI 预览 URL（dstType=html，可嵌入 iframe）
+     * 统一走 COS 预签名 + CI 参数；CDN 直链通常不支持 ci-process
+     */
+    public String getDocPreviewUrl(String storedUrl) {
+        if (StrUtil.isBlank(storedUrl)) return null;
+        return cosManager.generateDocPreviewUrl(toCosKey(storedUrl));
     }
 
     /**

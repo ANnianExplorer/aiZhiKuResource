@@ -2,11 +2,11 @@
   <div id="homePage" class="az-page">
     <section class="hero az-glass">
       <div class="hero-content">
-        <span class="az-pill">AI 智库资源空间</span>
-        <h1>发现、沉淀和共享你的灵感资源</h1>
+        <h1>
+          <span class="az-pill">AI 智库资源空间</span>
+        </h1>
         <p>
-          从图片素材开始，逐步扩展到文档、视频、模板和 AI 知识资源。
-          让个人空间和团队空间成为可探索的资料馆。
+          汇聚图片、文档与视频资源，让个人空间和团队空间成为可探索的资料馆。
         </p>
         <div class="hero-actions">
           <a-button type="primary" size="large" shape="round" @click="scrollToResources">开始探索</a-button>
@@ -19,12 +19,22 @@
           <img :src="heroImage" alt="精选资源" />
           <div class="preview-overlay">
             <span>今日精选</span>
-            <strong>{{ dataList[0]?.name || '高质量资源封面' }}</strong>
+            <strong>{{ heroTitle }}</strong>
           </div>
         </div>
         <div class="floating-stat">
-          <strong>{{ total }}</strong>
-          <span>已收录资源</span>
+          <template v-if="activeResourceType === 'all'">
+            <strong class="stat-split">
+              <span>{{ pictureTotal }}</span>
+              <span class="stat-divider">·</span>
+              <span>{{ documentTotal }}</span>
+            </strong>
+            <span>图片库 · 文档库</span>
+          </template>
+          <template v-else>
+            <strong>{{ total }}</strong>
+            <span>已收录资源</span>
+          </template>
         </div>
       </div>
     </section>
@@ -32,18 +42,16 @@
     <section class="search-panel az-glass">
       <a-input-search
         v-model:value="searchParams.searchText"
-        placeholder="搜索图片、文档、视频、模板或灵感合集"
+        placeholder="搜索图片、文档或视频"
         enter-button="搜索"
         size="large"
         @search="doSearch"
       />
       <div class="resource-types">
-        <button class="type-item active">全部</button>
-        <button class="type-item active-soft">图片</button>
-        <button class="type-item disabled">视频</button>
-        <button class="type-item disabled">文档</button>
-        <button class="type-item disabled">模板</button>
-        <button class="type-item disabled">AI 资源</button>
+        <button class="type-item" :class="{ active: activeResourceType === 'all' }" @click="switchResourceType('all')">全部</button>
+        <button class="type-item" :class="{ active: activeResourceType === 'picture' }" @click="switchResourceType('picture')">图片</button>
+        <button class="type-item" :class="{ active: activeResourceType === 'document' }" @click="switchResourceType('document')">文档</button>
+        <button class="type-item" @click="switchResourceType('video')">视频</button>
       </div>
     </section>
 
@@ -125,14 +133,30 @@
     <section ref="resourceSectionRef" class="content-toolbar">
       <div>
         <h2 class="az-section-title">推荐资源</h2>
-        <p class="az-muted">基于当前图片资源接口展示，后续将接入视频、文档和热点排序。</p>
+        <p class="az-muted">
+          {{
+            activeResourceType === 'document'
+              ? '文档资源列表'
+              : activeResourceType === 'picture'
+                ? '图片资源列表'
+                : '图片与文档混合展示（分页为近似）'
+          }}
+        </p>
       </div>
       <div class="toolbar-stats">
         <span>{{ searchParams.current || 1 }} / {{ totalPages || 1 }}</span>
       </div>
     </section>
 
-    <PictureList :dataList="dataList" :loading="loading" :show-op="true" />
+    <PictureList v-if="activeResourceType === 'picture'" :dataList="dataList" :loading="loading" :show-op="true" />
+    <DocumentList
+      v-else-if="activeResourceType === 'document'"
+      :data-list="documentDataList"
+      :loading="loading"
+      :show-op="true"
+      nav-from="home"
+    />
+    <MixedResourceList v-else :data-list="mixedResourceList" :loading="loading" nav-from="home" />
 
     <div class="pagination-wrap az-glass">
       <button class="page-jump-btn" :disabled="(searchParams.current || 1) <= 1" @click="onPageChange((searchParams.current || 1) - 1, searchParams.pageSize || 12)">
@@ -141,7 +165,7 @@
       <a-pagination
         v-model:current="searchParams.current"
         v-model:pageSize="searchParams.pageSize"
-        :total="total"
+        :total="paginationBindTotal"
         :show-size-changer="false"
         :show-total="showPaginationTotal"
         @change="onPageChange"
@@ -156,26 +180,82 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { getPictureVoList } from '@/api/pictureController'
+import { getDocumentVoList } from '@/api/documentController'
 import { listCategoryForUser } from '@/api/categoryController'
 import { listTags } from '@/api/tagController'
 import { message } from 'ant-design-vue'
 import PictureList from '@/components/picture/PictureList.vue'
+import DocumentList from '@/components/document/DocumentList.vue'
+import MixedResourceList from '@/components/resource/MixedResourceList.vue'
 import TagExplorer from '@/components/tag/TagExplorer.vue'
+import { mergeResourceCards } from '@/utils/resourceAdapter'
+import { getDocumentCoverUrl } from '@/utils/documentCover'
+import { showComingSoon } from '@/utils/featureFlag'
+import type { ResourceCardModel } from '@/types/resource'
 import { useRoute } from 'vue-router'
 import defaultLogo from '@/assets/logo.png'
 
 const route = useRoute()
 
+const normalizeTotal = (value: unknown): number => {
+  const num = Number(value)
+  return Number.isFinite(num) && num >= 0 ? num : 0
+}
+
 // 定义数据
+const activeResourceType = ref<'all' | 'picture' | 'document'>('all')
 const dataList = ref<API.PictureVO[]>([])
+const documentDataList = ref<API.DocumentVO[]>([])
+const mixedResourceList = ref<ResourceCardModel[]>([])
+const pictureTotal = ref(0)
+const documentTotal = ref(0)
 const total = ref(0)
 const loading = ref(true)
 const resourceSectionRef = ref<HTMLElement | null>(null)
 
-const heroImage = computed(() => dataList.value[0]?.thumbnailUrl || dataList.value[0]?.url || defaultLogo)
-const totalPages = computed(() => Math.ceil(total.value / (searchParams.pageSize || 12)))
-const showPaginationTotal = (totalCount: number) => {
-  return `第 ${searchParams.current || 1} / ${totalPages.value || 1} 页 · 共 ${totalCount} 条`
+const heroTitle = computed(() => {
+  if (activeResourceType.value === 'document') {
+    return documentDataList.value[0]?.name || '高质量资源封面'
+  }
+  if (activeResourceType.value === 'picture') {
+    return dataList.value[0]?.name || '高质量资源封面'
+  }
+  return mixedResourceList.value[0]?.title || '高质量资源封面'
+})
+
+const heroImage = computed(() => {
+  if (activeResourceType.value === 'document') {
+    const doc = documentDataList.value[0]
+    return getDocumentCoverUrl(doc)
+  }
+  if (activeResourceType.value === 'picture') {
+    return dataList.value[0]?.thumbnailUrl || dataList.value[0]?.url || defaultLogo
+  }
+  return mixedResourceList.value[0]?.coverUrl || defaultLogo
+})
+const totalPages = computed(() => {
+  const pageSize = searchParams.pageSize || 12
+  if (activeResourceType.value === 'all') {
+    const picPages = pictureTotal.value > 0 ? Math.ceil(pictureTotal.value / pageSize) : 0
+    const docPages = documentTotal.value > 0 ? Math.ceil(documentTotal.value / pageSize) : 0
+    return Math.max(picPages, docPages, 1)
+  }
+  return Math.ceil(total.value / pageSize) || 1
+})
+
+/** 混合列表分页绑定值（不用两库 total 相加） */
+const paginationBindTotal = computed(() => {
+  if (activeResourceType.value === 'all') {
+    return totalPages.value * (searchParams.pageSize || 12)
+  }
+  return total.value
+})
+
+const showPaginationTotal = () => {
+  if (activeResourceType.value === 'all') {
+    return `第 ${searchParams.current || 1} / ${totalPages.value} 页 · 本页 ${mixedResourceList.value.length} 条 · 图片库 ${pictureTotal.value} · 文档库 ${documentTotal.value}`
+  }
+  return `第 ${searchParams.current || 1} / ${totalPages.value} 页 · 共 ${total.value} 条`
 }
 
 // 搜索条件
@@ -187,13 +267,11 @@ const searchParams = reactive<API.PictureQueryRequest>({
 })
 
 // 获取数据
-const fetchData = async () => {
-  loading.value = true
+const buildPictureQueryParams = (): API.PictureQueryRequest => {
   const params: API.PictureQueryRequest = {
     ...searchParams,
     tags: [] as string[],
   }
-  // 分类过滤：优先用 categoryId，回退到 category 名称字符串
   if (selectedCategoryId.value !== null) {
     const name = findCategoryName(categoryTree.value, selectedCategoryId.value)
     if (name) params.category = name
@@ -201,20 +279,105 @@ const fetchData = async () => {
     const name = findCategoryName(categoryTree.value, selectedParentId.value)
     if (name) params.category = name
   }
-  // 标签过滤：多标签 AND
   if (selectedTagIds.value.size > 0) {
     params.tags = tagList.value
       .filter((t) => t.id && selectedTagIds.value.has(t.id))
       .map((t) => t.name!)
   }
-  const res = await getPictureVoList(params)
+  return params
+}
+
+const buildDocumentQueryParams = (): API.DocumentQueryRequest => {
+  const params: API.DocumentQueryRequest = {
+    current: searchParams.current,
+    pageSize: searchParams.pageSize,
+    sortField: searchParams.sortField,
+    sortOrder: searchParams.sortOrder,
+    searchText: searchParams.searchText,
+    tags: [],
+  }
+  if (selectedCategoryId.value !== null) {
+    params.categoryId = selectedCategoryId.value
+  }
+  if (selectedTagIds.value.size > 0) {
+    params.tags = tagList.value
+      .filter((t) => t.id && selectedTagIds.value.has(t.id))
+      .map((t) => t.name!)
+  }
+  return params
+}
+
+const fetchData = async () => {
+  if (activeResourceType.value === 'document') {
+    await fetchDocumentData()
+    return
+  }
+  if (activeResourceType.value === 'all') {
+    await fetchAllData()
+    return
+  }
+  loading.value = true
+  const res = await getPictureVoList(buildPictureQueryParams())
   if (res.data.code === 0 && res.data.data) {
     dataList.value = res.data.data.records ?? []
-    total.value = res.data.data.total ?? 0
+    total.value = normalizeTotal(res.data.data.total)
   } else {
     message.error('获取数据失败，' + res.data.message)
   }
   loading.value = false
+}
+
+const fetchAllData = async () => {
+  loading.value = true
+  const [pictureRes, documentRes] = await Promise.all([
+    getPictureVoList(buildPictureQueryParams()),
+    getDocumentVoList(buildDocumentQueryParams()),
+  ])
+
+  let hasError = false
+  if (pictureRes.data.code === 0 && pictureRes.data.data) {
+    dataList.value = pictureRes.data.data.records ?? []
+    pictureTotal.value = normalizeTotal(pictureRes.data.data.total)
+  } else {
+    hasError = true
+    message.error('获取图片失败，' + pictureRes.data.message)
+  }
+
+  if (documentRes.data.code === 0 && documentRes.data.data) {
+    documentDataList.value = documentRes.data.data.records ?? []
+    documentTotal.value = normalizeTotal(documentRes.data.data.total)
+  } else {
+    hasError = true
+    message.error('获取文档失败，' + documentRes.data.message)
+  }
+
+  if (!hasError) {
+    const merged = mergeResourceCards(dataList.value, documentDataList.value)
+    mixedResourceList.value = merged.slice(0, searchParams.pageSize || 12)
+  }
+  loading.value = false
+}
+
+const fetchDocumentData = async () => {
+  loading.value = true
+  const res = await getDocumentVoList(buildDocumentQueryParams())
+  if (res.data.code === 0 && res.data.data) {
+    documentDataList.value = res.data.data.records ?? []
+    total.value = normalizeTotal(res.data.data.total)
+  } else {
+    message.error('获取文档失败，' + res.data.message)
+  }
+  loading.value = false
+}
+
+const switchResourceType = (type: 'all' | 'picture' | 'document' | 'video') => {
+  if (type === 'video') {
+    showComingSoon('视频')
+    return
+  }
+  activeResourceType.value = type
+  searchParams.current = 1
+  fetchData()
 }
 
 // 页面加载：先恢复标签选中态，再搜索（保证 URL query.tag 生效）
@@ -549,6 +712,20 @@ const getTagCategoryOptions = async () => {
   font-size: 12px;
 }
 
+.stat-split {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px;
+  font-size: 24px;
+}
+
+.stat-divider {
+  color: var(--az-text-tertiary);
+  font-size: 18px;
+  font-weight: 400;
+}
+
 .search-panel {
   display: grid;
   grid-template-columns: minmax(280px, 1fr) auto;
@@ -589,8 +766,37 @@ const getTagCategoryOptions = async () => {
   filter: blur(22px);
 }
 
+.search-panel :deep(.ant-input-search) {
+  width: 100%;
+  border-radius: var(--az-radius-pill);
+  overflow: hidden;
+}
+
+.search-panel :deep(.ant-input-search .ant-input-group),
+.search-panel :deep(.ant-input-search .ant-input-wrapper) {
+  border-radius: inherit;
+  overflow: hidden;
+}
+
+.search-panel :deep(.ant-input-search .ant-input),
+.search-panel :deep(.ant-input-search .ant-input-affix-wrapper) {
+  border-start-start-radius: var(--az-radius-pill) !important;
+  border-end-start-radius: var(--az-radius-pill) !important;
+  border-start-end-radius: 0 !important;
+  border-end-end-radius: 0 !important;
+}
+
+.search-panel :deep(.ant-input-search .ant-input-group-addon:last-child) {
+  border-start-end-radius: var(--az-radius-pill);
+  border-end-end-radius: var(--az-radius-pill);
+  overflow: hidden;
+}
+
 .search-panel :deep(.ant-input-search-button) {
-  border-radius: 0 var(--az-radius-md) var(--az-radius-md) 0 !important;
+  border-start-end-radius: var(--az-radius-pill) !important;
+  border-end-end-radius: var(--az-radius-pill) !important;
+  border-start-start-radius: 0 !important;
+  border-end-start-radius: 0 !important;
 }
 
 .resource-types,

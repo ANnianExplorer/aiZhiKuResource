@@ -85,8 +85,8 @@ a {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: 32px;
+  gap: 10px;
+  min-height: 36px;
   padding: 0 14px;
   border-radius: var(--az-radius-pill);
   color: var(--az-text-secondary);

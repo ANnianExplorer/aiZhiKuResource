@@ -36,9 +36,14 @@ public class ResourceInfo implements Serializable {
     private Long authorId;
 
     /**
-     * 新增：权限判断必需
+     * 空间 ID（权限判断）
      */
     private Long spaceId;
+
+    /**
+     * 资源格式（文档 fileFormat / 图片 picFormat 等，按资源类型语义使用）
+     */
+    private String fileFormat;
 
     private static final long serialVersionUID = 1L;
 }

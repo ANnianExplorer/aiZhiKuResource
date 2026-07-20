@@ -1,5 +1,6 @@
 package com.yzh.aizhikuresourcebackend.controller;
 
+import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yzh.aizhikuresourcebackend.annotation.AuthCheck;
@@ -12,15 +13,13 @@ import com.yzh.aizhikuresourcebackend.domain.dto.document.*;
 import com.yzh.aizhikuresourcebackend.domain.entity.Document;
 import com.yzh.aizhikuresourcebackend.domain.entity.Space;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
-import com.yzh.aizhikuresourcebackend.domain.enums.DocumentReviewStatusEnum;
-import com.yzh.aizhikuresourcebackend.domain.enums.ResourceVisibilityEnum;
 import com.yzh.aizhikuresourcebackend.domain.vo.document.DocumentVO;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.manager.cache.CacheManager;
+import com.yzh.aizhikuresourcebackend.manager.upload.document.DocumentPreviewService;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.SpaceUserAuthManager;
-import com.yzh.aizhikuresourcebackend.manager.spaceAuth.StpKit;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.annotation.SaSpaceCheckPermission;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.constant.SpaceUserPermissionConstant;
 import com.yzh.aizhikuresourcebackend.service.DocumentService;
@@ -32,7 +31,6 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
-import java.util.Objects;
 
 /**
  * 文档接口
@@ -58,6 +56,9 @@ public class DocumentController {
 
     @Resource
     private SpaceUserAuthManager spaceUserAuthManager;
+
+    @Resource
+    private DocumentPreviewService documentPreviewService;
 
     /**
      * 上传文档接口
@@ -130,26 +131,44 @@ public class DocumentController {
                 .eq(Document::getId, id);
         Document document = documentService.getOne(queryWrapper);
         ThrowUtils.throwIf(document == null, ErrorCode.NOT_FOUND_ERROR, "文档不存在");
+        Long viewerId = UserContext.getUserIdOrNull();
+        documentPreviewService.assertDocumentViewable(document, viewerId);
         Long spaceId = document.getSpaceId();
-        Space space = null;
-        if (spaceId == null) {
-            // 公共
-            ThrowUtils.throwIf(!Objects.equals(DocumentReviewStatusEnum.PASS.getValue(), document.getReviewStatus()), ErrorCode.NO_AUTH_ERROR, "文档未审核通过");
-            ThrowUtils.throwIf(!document.getVisibility().equals(ResourceVisibilityEnum.SHARED.getValue()), ErrorCode.NO_AUTH_ERROR, "文档未公开");
-        } else {
-            // 已经改为 Sa-Token 的方式校验权限
-            boolean hasPermission = StpKit.SPACE.hasPermission(SpaceUserPermissionConstant.RESOURCE_VIEW);
-            ThrowUtils.throwIf(!hasPermission, ErrorCode.NO_AUTH_ERROR);
-            space = spaceService.getById(spaceId);
+        Space space = spaceId != null ? spaceService.getById(spaceId) : null;
+        if (spaceId != null) {
             ThrowUtils.throwIf(space == null, ErrorCode.NOT_FOUND_ERROR, "空间不存在");
         }
         // 获取权限列表
-        User loginUser = userService.getById(UserContext.getUserId());
+        User loginUser = viewerId != null ? userService.getById(viewerId) : null;
         List<String> permissionList = spaceUserAuthManager.getPermissionList(space, document.getUserId(), loginUser);
-        DocumentVO documentVO = documentService.getDocumentVO(document, UserContext.getUserId());
+        DocumentVO documentVO = documentService.getDocumentVO(document, viewerId);
         documentVO.setPermissionList(permissionList);
         // 获取封装类
         return ResultUtils.success(documentVO);
+    }
+
+    /**
+     * 获取文档在线预览 URL（COS CI doc-preview，与下载 url 分离）
+     */
+    @GetMapping("/preview/url")
+    public BaseResponse<String> getDocumentPreviewUrl(long id) {
+        ThrowUtils.throwIf(id <= 0, ErrorCode.PARAMS_ERROR);
+        Long userId = UserContext.getUserIdOrNull();
+        String previewUrl = documentPreviewService.generatePreviewUrl(id, userId);
+        ThrowUtils.throwIf(StrUtil.isBlank(previewUrl), ErrorCode.OPERATION_ERROR, "该格式暂不支持在线预览");
+        return ResultUtils.success(previewUrl);
+    }
+
+    /**
+     * 获取文档原文件下载 URL（短效预签名，用户主动点击下载时签发）
+     */
+    @GetMapping("/download/url")
+    public BaseResponse<String> getDocumentDownloadUrl(long id) {
+        ThrowUtils.throwIf(id <= 0, ErrorCode.PARAMS_ERROR);
+        Long userId = UserContext.getUserIdOrNull();
+        String downloadUrl = documentPreviewService.generateDownloadUrl(id, userId);
+        ThrowUtils.throwIf(StrUtil.isBlank(downloadUrl), ErrorCode.OPERATION_ERROR, "下载链接生成失败");
+        return ResultUtils.success(downloadUrl);
     }
 
     /**

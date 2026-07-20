@@ -3,25 +3,25 @@
     <section class="upload-hero az-glass">
       <div>
         <span class="az-pill">{{ route.query.id ? '编辑资源' : '创作上传' }}</span>
-        <h1>{{ route.query.id ? '完善这张图片的资源信息' : '上传一个新的灵感资源' }}</h1>
-        <p>
-          当前阶段支持图片上传，后续会继续扩展文档、视频、模板和 AI 资源。
-          先把封面、标题、标签和空间归属整理好。
-        </p>
+        <h2>{{ route.query.id ? '完善这张图片的资源信息' : '上传一个新的图片' }}</h2>
       </div>
       <a-button shape="round" @click="goBack">返回上一页</a-button>
     </section>
 
     <section class="type-strip az-glass">
       <button class="type-chip active">图片</button>
-      <button class="type-chip disabled" @click="showComingSoon('文档上传')">文档</button>
+      <button class="type-chip" @click="router.push(spaceId ? `/add_document?spaceId=${spaceId}` : '/add_document')">文档</button>
       <button class="type-chip disabled" @click="showComingSoon('视频上传')">视频</button>
       <button class="type-chip disabled" @click="showComingSoon('模板资源')">模板</button>
       <button class="type-chip disabled" @click="showComingSoon('AI 资源')">AI 资源</button>
-      <span v-if="spaceId" class="space-target">
-        上传至 <a :href="`/space/${spaceId}`">{{ spaceName || '当前空间' }}</a>
-      </span>
     </section>
+
+    <UploadTargetFloat
+      resource-label="图片"
+      :space-id="effectiveSpaceId"
+      :space-type="space?.spaceType"
+      :is-edit="!!route.query.id"
+    />
 
     <section class="upload-workspace">
       <div class="upload-card az-glass">
@@ -115,6 +115,7 @@ import ImageOutPainting from '@/components/picture/outpainting/ImageOutPaintingM
 import ImageCropperNew from '@/components/picture/cropper/ImageCropperNew.vue'
 import UrlPictureUpload from '@/components/picture/upload/URLPictureUpload.vue'
 import TagSelector from '@/components/tag/TagSelector.vue'
+import UploadTargetFloat from '@/components/upload/UploadTargetFloat.vue'
 import { MAX_TAGS_PER_RESOURCE } from '@/constants/tag'
 import { computed, h, onMounted, reactive, ref, watchEffect } from 'vue'
 import { message } from 'ant-design-vue'
@@ -144,9 +145,15 @@ const pictureForm = reactive<API.PictureEditRequest>({})
 const route = useRoute()
 // 获取空间ID
 const spaceId = computed(() => {
-  return route.query?.spaceId
+  return route.query?.spaceId as string | undefined
 })
 const spaceName = ref<string>('')
+
+const effectiveSpaceId = computed(() => {
+  if (spaceId.value) return String(spaceId.value)
+  if (picture.value?.spaceId != null) return String(picture.value.spaceId)
+  return undefined
+})
 
 const getSpaceName = async () => {
   // 获取空间名称

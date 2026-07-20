@@ -29,6 +29,11 @@ import MyFavoritesPage from '@/pages/interaction/MyFavoritesPage.vue'
 import MyCommentsPage from '@/pages/interaction/MyCommentsPage.vue'
 import InteractionManagePage from '@/pages/admin/InteractionManagePage.vue'
 import CommentManagePage from '@/pages/admin/CommentManagePage.vue'
+import AddDocumentPage from '@/pages/document/AddDocumentPage.vue'
+import DocumentDetailPage from '@/pages/document/DocumentDetailPage.vue'
+import DocumentListPage from '@/pages/document/DocumentListPage.vue'
+import DocumentManagePage from '@/pages/admin/DocumentManagePage.vue'
+import AboutPage from '@/pages/AboutPage.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -52,6 +57,11 @@ const router = createRouter({
       path: '/',
       name: '主页',
       component: HomePage,
+    },
+    {
+      path: '/about',
+      name: '关于平台',
+      component: AboutPage,
     },
     {
       path: '/user/login',
@@ -173,6 +183,15 @@ const router = createRouter({
       },
     },
     {
+      path: '/admin/documentManage',
+      name: '文档管理',
+      component: DocumentManagePage,
+      meta: {
+        access: ACCESS_ENUM.ADMIN,
+        title: '文档管理',
+      },
+    },
+    {
       path: '/admin/spaceManage',
       name: '空间管理',
       component: SpaceManagePage,
@@ -246,6 +265,28 @@ const router = createRouter({
       path: '/add_picture',
       name: '创建图片',
       component: AddPicturePage,
+      meta: {
+        access: ACCESS_ENUM.USER,
+      },
+    },
+    {
+      path: '/add_document',
+      name: '上传文档',
+      component: AddDocumentPage,
+      meta: {
+        access: ACCESS_ENUM.USER,
+      },
+    },
+    {
+      path: '/document',
+      name: '文档广场',
+      component: DocumentListPage,
+    },
+    {
+      path: '/document/:id',
+      name: '文档详情',
+      component: DocumentDetailPage,
+      props: true,
       meta: {
         access: ACCESS_ENUM.USER,
       },

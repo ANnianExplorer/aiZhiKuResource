@@ -262,8 +262,12 @@ public class CommonCacheManager {
         // 1. 从 Redis 读取
         String cached = redisCacheManager.get(cacheName, key);
         if (cached != null) {
-            // JSON 字符串 → 对象
-            return JSONUtil.toBean(cached, (Class<T>) Object.class);
+            try {
+                return deserializeRedisValue(cached);
+            } catch (Exception e) {
+                log.warn("Redis 缓存反序列化失败，清除脏数据 cacheName={} key={}", cacheName, key, e);
+                redisCacheManager.invalidate(cacheName, key);
+            }
         }
         // 2. 缓存未命中，调用 loader
         T loaded = loader.get();
@@ -334,10 +338,16 @@ public class CommonCacheManager {
         // 2. 查 L2（Redis）
         String redisValue = redisCacheManager.get(cacheName, key);
         if (redisValue != null) {
-            // L2 命中，反序列化后写回 L1，下次访问直接走 L1
-            T value = JSONUtil.toBean(redisValue, (Class<T>) Object.class);
-            caffeineCacheManager.put(cacheName, key, value, expireMinutes);
-            return value;
+            try {
+                // L2 命中，反序列化后写回 L1，下次访问直接走 L1
+                T value = deserializeRedisValue(redisValue);
+                caffeineCacheManager.put(cacheName, key, value, expireMinutes);
+                return value;
+            } catch (Exception e) {
+                log.warn("Redis 缓存反序列化失败，清除脏数据 cacheName={} key={}", cacheName, key, e);
+                redisCacheManager.invalidate(cacheName, key);
+                caffeineCacheManager.invalidate(cacheName, key);
+            }
         }
 
         // 3. L1 + L2 都未命中，调用 loader 从数据源加载
@@ -350,6 +360,24 @@ public class CommonCacheManager {
         return loaded;
     }
 
+
+    /**
+     * Redis JSON 反序列化：兼容对象 {@code {...}} 与数组 {@code [...]}（如 List&lt;TagVO&gt; 缓存）
+     */
+    @SuppressWarnings("unchecked")
+    private <T> T deserializeRedisValue(String redisValue) {
+        if (redisValue == null) {
+            return null;
+        }
+        String trimmed = redisValue.trim();
+        if (trimmed.startsWith("[")) {
+            return (T) JSONUtil.parseArray(trimmed);
+        }
+        if (trimmed.startsWith("{")) {
+            return JSONUtil.toBean(trimmed, (Class<T>) Object.class);
+        }
+        return (T) JSONUtil.parse(trimmed);
+    }
 
     // ==================== 计数器 API 仅 DISTRIBUTED 有效 ====================
 

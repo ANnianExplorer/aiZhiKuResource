@@ -32,7 +32,8 @@ public class DocumentVO implements Serializable {
     private String categoryName;      // 冗余字段，避免前端再查（§17.9）
     private String title;
     private String description;
-    private String url;               // 安全访问 URL（CDN 或预签名），不是裸 COS 地址
+    private String url;               // 用户端 VO 不返回；仅服务端内部使用 COS 存储路径
+    private String previewUrl;        // 用户端 VO 不返回；预览走 GET /document/preview/url
     private String thumbnailUrl;
     private Long fileSize;
     private String fileFormat;

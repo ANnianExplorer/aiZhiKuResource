@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="400" y2="300" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f7f2fc"/>
+      <stop offset="1" stop-color="#e7d9f4"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg)"/>
+  <rect x="118" y="52" width="164" height="196" rx="14" fill="#fff" fill-opacity="0.94"/>
+  <path d="M134 88h100v8H134zm0 20h88v6H134zm0 18h96v6H134zm0 18h72v6H134z" fill="#6f3fb5" fill-opacity="0.22"/>
+  <text x="200" y="272" text-anchor="middle" font-family="system-ui, sans-serif" font-size="15" font-weight="800" fill="#6f3fb5">MD</text>
+</svg>

@@ -1,6 +1,6 @@
 export type ResourceType = 'picture' | 'document' | 'video' | 'template' | 'material' | 'ai'
 
-export interface ResourceCardModel {
+export interface ResourceCardModel<T = API.PictureVO | API.DocumentVO /* | API.VideoVO */> {
   id?: string | number
   type: ResourceType
   title: string
@@ -11,5 +11,6 @@ export interface ResourceCardModel {
   authorName: string
   authorAvatar?: string
   metaText: string
-  raw: API.PictureVO
+  fileSize?: number
+  raw: T
 }

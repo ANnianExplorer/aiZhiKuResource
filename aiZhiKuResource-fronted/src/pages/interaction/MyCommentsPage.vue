@@ -99,6 +99,7 @@ import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { CloseCircleOutlined, RightOutlined } from '@ant-design/icons-vue'
 import { getMyComments } from '@/api/commentController'
+import { goToResourceDetail } from '@/utils/resourceNavigation'
 import {
   COMMENT_STATUS,
   COMMENT_STATUS_COLOR,
@@ -163,10 +164,7 @@ const doSearch = () => {
 }
 
 const goToResource = (item: API.MyCommentVO) => {
-  if (item.targetType === 'picture' && item.targetId) {
-    router.push(`/picture/${item.targetId}`)
-  }
-  // 后续扩展 document / video 跳转
+  goToResourceDetail(router, item)
 }
 
 onMounted(() => {

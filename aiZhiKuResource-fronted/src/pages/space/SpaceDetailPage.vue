@@ -9,7 +9,10 @@
           <a-button type="primary" shape="round" :href="`/add_picture?spaceId=${id}`" v-if="canUploadResource">
             + 创建图片
           </a-button>
-          <a-button shape="round" :icon="h(EditOutlined)" @click="doBatchEdit" v-if="canEditResource">
+          <a-button shape="round" :href="`/add_document?spaceId=${id}`" v-if="canUploadResource">
+            + 上传文档
+          </a-button>
+          <a-button shape="round" :icon="h(EditOutlined)" @click="doBatchEdit" v-if="canEditResource && activeResourceType === 'picture'">
             批量编辑
           </a-button>
         </div>
@@ -18,7 +21,7 @@
       <div class="space-stats">
         <div class="stat-card">
           <span>资源数量</span>
-          <strong>{{ total }}</strong>
+          <strong>{{ space.totalCount ?? 0 }}</strong>
         </div>
         <div class="stat-card">
           <span>容量使用</span>
@@ -54,22 +57,30 @@
     </section>
 
     <section class="search-card az-glass">
-      <PictureSearchForm :onSearch="onSearch" />
-      <div class="color-search">
-        <span>按颜色搜索</span>
-        <color-picker format="hex" @pureColorChange="onColorChange" />
-      </div>
+      <DocumentSearchForm v-if="activeResourceType === 'document'" :on-search="onDocumentSearch" />
+      <template v-else>
+        <PictureSearchForm :onSearch="onSearch" />
+        <div class="color-search">
+          <span>按颜色搜索</span>
+          <color-picker format="hex" @pureColorChange="onColorChange" />
+        </div>
+      </template>
     </section>
 
     <section class="space-toolbar">
       <div>
         <h2 class="az-section-title">空间资源</h2>
-        <p class="az-muted">当前空间内的图片资源，后续将支持文档、视频和素材包。</p>
+        <a-tabs v-model:activeKey="activeResourceType" @change="onResourceTypeChange">
+          <a-tab-pane key="picture" tab="图片" />
+          <a-tab-pane key="document" tab="文档" />
+          <a-tab-pane key="video" tab="视频" disabled />
+        </a-tabs>
       </div>
-      <span class="az-pill">第 {{ searchParams.current || 1 }} 页</span>
+      <span class="az-pill">{{ paginationCurrent }} / {{ totalPages || 1 }}</span>
     </section>
 
     <PictureList
+      v-if="activeResourceType === 'picture'"
       :dataList="dataList"
       :loading="loading"
       :show-op="true"
@@ -78,16 +89,40 @@
       :canDelete="canDeleteResource"
       :onReload="fetchData"
     />
+    <DocumentList
+      v-else-if="activeResourceType === 'document'"
+      :data-list="documentDataList"
+      :loading="loading"
+      :show-op="true"
+      :can-edit="canEditResource"
+      :can-delete="canDeleteResource"
+      :on-reload="fetchDocumentData"
+      nav-from="space"
+    />
 
     <div class="space-pagination az-glass">
+      <button
+        class="page-jump-btn"
+        :disabled="paginationCurrent <= 1"
+        @click="onPageChange(paginationCurrent - 1, paginationPageSize)"
+      >
+        上一页
+      </button>
       <a-pagination
-        v-model:current="searchParams.current"
-        v-model:pageSize="searchParams.pageSize"
+        v-model:current="paginationCurrent"
+        v-model:pageSize="paginationPageSize"
         :total="total"
         :show-size-changer="false"
-        :show-total="() => `图片总数 ${total} / ${space.maxCount || 0}`"
+        :show-total="showPaginationTotal"
         @change="onPageChange"
       />
+      <button
+        class="page-jump-btn"
+        :disabled="paginationCurrent >= (totalPages || 1)"
+        @click="onPageChange(paginationCurrent + 1, paginationPageSize)"
+      >
+        下一页
+      </button>
     </div>
 
     <EditBatchPictureModal
@@ -110,6 +145,9 @@ import { computed, h, onMounted, reactive, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import { formatSize } from '@/utils'
 import PictureList from '@/components/picture/PictureList.vue'
+import DocumentList from '@/components/document/DocumentList.vue'
+import DocumentSearchForm from '@/components/document/DocumentSearchForm.vue'
+import { getDocumentVoList } from '@/api/documentController'
 import { EditOutlined, BarChartOutlined, TeamOutlined } from '@ant-design/icons-vue'
 import PictureSearchForm from '@/components/picture/PictureSearchForm.vue'
 import { ColorPicker } from 'vue3-colorpicker'
@@ -143,9 +181,18 @@ const fetchSpaceDetail = async () => {
   }
 }
 // 数据
-const dataList = ref([])
+const activeResourceType = ref<'picture' | 'document' | 'video'>('picture')
+const dataList = ref<API.PictureVO[]>([])
+const documentDataList = ref<API.DocumentVO[]>([])
 const total = ref(0)
 const loading = ref(true)
+
+const documentSearchParams = ref<API.DocumentQueryRequest>({
+  current: 1,
+  pageSize: 12,
+  sortField: 'createTime',
+  sortOrder: 'descend',
+})
 
 const spaceUsagePercent = computed(() => {
   if (!space.value.maxSize || !space.value.totalSize) {
@@ -153,6 +200,40 @@ const spaceUsagePercent = computed(() => {
   }
   return Number(((space.value.totalSize * 100) / space.value.maxSize).toFixed(1))
 })
+
+const paginationCurrent = computed({
+  get: () =>
+    activeResourceType.value === 'document'
+      ? documentSearchParams.value.current ?? 1
+      : searchParams.value.current ?? 1,
+  set: (page: number) => {
+    if (activeResourceType.value === 'document') {
+      documentSearchParams.value.current = page
+    } else {
+      searchParams.value.current = page
+    }
+  },
+})
+
+const paginationPageSize = computed({
+  get: () =>
+    activeResourceType.value === 'document'
+      ? documentSearchParams.value.pageSize ?? 12
+      : searchParams.value.pageSize ?? 12,
+  set: (pageSize: number) => {
+    if (activeResourceType.value === 'document') {
+      documentSearchParams.value.pageSize = pageSize
+    } else {
+      searchParams.value.pageSize = pageSize
+    }
+  },
+})
+
+const totalPages = computed(() => Math.ceil(total.value / (paginationPageSize.value || 12)))
+
+const showPaginationTotal = (totalCount: number) => {
+  return `第 ${paginationCurrent.value} / ${totalPages.value || 1} 页 · 共 ${totalCount} 条`
+}
 
 // 搜索条件
 const searchParams = ref<API.PictureQueryRequest>({
@@ -162,8 +243,13 @@ const searchParams = ref<API.PictureQueryRequest>({
   sortOrder: 'descend'
 })
 
-// 分页参数
-const onPageChange = (page, pageSize) => {
+const onPageChange = (page: number, pageSize: number) => {
+  if (activeResourceType.value === 'document') {
+    documentSearchParams.value.current = page
+    documentSearchParams.value.pageSize = pageSize
+    fetchDocumentData()
+    return
+  }
   searchParams.value.current = page
   searchParams.value.pageSize = pageSize
   fetchData()
@@ -189,24 +275,53 @@ const onColorChange = async (color: string) => {
 // 获取数据
 const fetchData = async () => {
   loading.value = true
-  // 转换搜索参数
   const params = {
-    ...searchParams.value
+    ...searchParams.value,
+    spaceId: props.id,
   }
-  params.spaceId = props.id
-  console.log('params', params)
   const res = await getPictureVoList(params)
-  console.log('res', res)
   if (res.data.data) {
-    console.log('res.data.data', res.data.data)
     dataList.value = res.data.data.records ?? []
-    console.log('dataList.value', dataList.value)
     total.value = res.data.data.total ?? 0
   } else {
     message.error('获取数据失败，' + res.data.message)
   }
-  console.log('dataList', dataList.value)
   loading.value = false
+}
+
+const fetchDocumentData = async () => {
+  loading.value = true
+  const params: API.DocumentQueryRequest = {
+    ...documentSearchParams.value,
+    spaceId: props.id as unknown as number,
+  }
+  const res = await getDocumentVoList(params)
+  if (res.data.code === 0 && res.data.data) {
+    documentDataList.value = res.data.data.records ?? []
+    total.value = res.data.data.total ?? 0
+  } else {
+    message.error('获取文档失败，' + res.data.message)
+  }
+  loading.value = false
+}
+
+const onResourceTypeChange = (key: string) => {
+  searchParams.value.current = 1
+  documentSearchParams.value.current = 1
+  if (key === 'document') {
+    fetchDocumentData()
+  } else if (key === 'picture') {
+    fetchData()
+  }
+}
+
+const onDocumentSearch = (params: API.DocumentQueryRequest) => {
+  documentSearchParams.value = {
+    ...documentSearchParams.value,
+    ...params,
+    current: 1,
+  }
+  fetchDocumentData()
 }
 // 搜索
 const onSearch = (newSearchParams: API.PictureQueryRequest) => {
@@ -393,8 +508,38 @@ onMounted(() => {
 .space-pagination {
   display: flex;
   justify-content: center;
+  align-items: center;
+  gap: 14px;
   margin-top: 24px;
   padding: 14px 18px;
+}
+
+.space-pagination :deep(.ant-pagination) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.page-jump-btn {
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--az-border-subtle);
+  border-radius: var(--az-radius-pill);
+  color: var(--az-text-secondary);
+  background: rgba(255, 255, 255, 0.5);
+  cursor: pointer;
+  transition: all var(--az-duration-base) var(--az-ease-soft);
+}
+
+.page-jump-btn:not(:disabled):hover {
+  color: var(--az-text-primary);
+  background: rgba(255, 255, 255, 0.82);
+  transform: translateY(-2px);
+}
+
+.page-jump-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
 }
 
 @media (max-width: 960px) {

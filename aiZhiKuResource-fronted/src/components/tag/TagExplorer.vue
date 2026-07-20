@@ -342,65 +342,65 @@ onBeforeUnmount(() => {
 }
 </style>
 
-<style scoped>
-/* Teleport 到 body 的面板：使用 :deep() 穿透 scoped，BEM 前缀 az-te 防全局污染（T-F40） */
-:deep(.az-te__panel) {
+<!-- Teleport 到 body，必须用非 scoped 样式才能稳定生效 -->
+<style>
+.az-te__panel {
   position: fixed;
   width: 420px;
   max-height: 520px;
   overflow-y: auto;
   padding: 16px;
   border-radius: 20px;
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(20px) saturate(1.2);
-  -webkit-backdrop-filter: blur(20px) saturate(1.2);
-  border: 1px solid rgba(255, 255, 255, 0.85);
+  background: var(--az-surface-strong, rgba(255, 255, 255, 0.92));
+  backdrop-filter: blur(24px) saturate(1.25);
+  -webkit-backdrop-filter: blur(24px) saturate(1.25);
+  border: 1px solid var(--az-glass-border, rgba(255, 255, 255, 0.85));
   box-shadow:
-    0 24px 64px rgba(40, 60, 50, 0.2),
-    0 8px 24px rgba(0, 0, 0, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.7);
+    var(--az-shadow-float, 0 24px 60px rgba(40, 60, 50, 0.16)),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72);
   z-index: 99999;
   scrollbar-width: none;
 }
-:deep(.az-te__panel)::-webkit-scrollbar {
+.az-te__panel::-webkit-scrollbar {
   display: none;
 }
 
-:deep(.az-te__overlay) {
+.az-te__overlay {
   position: fixed;
   inset: 0;
   z-index: 99998;
-  background: transparent;
+  background: rgba(18, 28, 22, 0.12);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
 }
 
-/* 进入/离开动画 */
-:deep(.panel-fade-enter-active) {
+.panel-fade-enter-active {
   transition: all 0.25s cubic-bezier(0.22, 1, 0.36, 1);
 }
-:deep(.panel-fade-leave-active) {
+.panel-fade-leave-active {
   transition: all 0.15s ease-in;
 }
-:deep(.panel-fade-enter-from) {
+.panel-fade-enter-from {
   opacity: 0;
   transform: translateY(-8px) scale(0.96);
 }
-:deep(.panel-fade-leave-to) {
+.panel-fade-leave-to {
   opacity: 0;
   transform: translateY(-4px) scale(0.98);
 }
 
-:deep(.az-te__search) {
+.az-te__search {
   margin-bottom: 12px;
 }
 
-:deep(.az-te__section) {
+.az-te__section {
   margin-bottom: 14px;
 }
-:deep(.az-te__section:last-child) {
+.az-te__section:last-child {
   margin-bottom: 0;
 }
 
-:deep(.az-te__section-title) {
+.az-te__section-title {
   font-size: 12px;
   font-weight: 600;
   color: var(--az-text-tertiary);
@@ -409,13 +409,13 @@ onBeforeUnmount(() => {
   align-items: center;
 }
 
-:deep(.az-te__grid) {
+.az-te__grid {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 
-:deep(.az-te__tag) {
+.az-te__tag {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -423,24 +423,24 @@ onBeforeUnmount(() => {
   min-height: 26px;
   border: 1px solid var(--az-border-subtle);
   border-radius: var(--az-radius-pill);
-  background: rgba(255, 255, 255, 0.6);
+  background: rgba(255, 255, 255, 0.78);
   color: var(--az-text-secondary);
   font-size: 12px;
   cursor: pointer;
   transition: all 0.2s ease;
 }
-:deep(.az-te__tag:hover) {
+.az-te__tag:hover {
   transform: translateY(-1px);
-  background: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.95);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
   color: var(--az-text-primary);
 }
 
-:deep(.az-te__tag-icon) {
+.az-te__tag-icon {
   font-size: 12px;
 }
 
-:deep(.az-te__tag-dot) {
+.az-te__tag-dot {
   display: inline-block;
   width: 6px;
   height: 6px;
@@ -448,7 +448,7 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
-:deep(.az-te__tag-count) {
+.az-te__tag-count {
   font-size: 10px;
   color: var(--az-text-tertiary);
   margin-left: 2px;

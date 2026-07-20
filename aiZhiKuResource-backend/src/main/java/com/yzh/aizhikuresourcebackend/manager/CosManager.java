@@ -163,18 +163,30 @@ public class CosManager {
      */
     public String generatePresignedUrl(String key, Duration expiration) {
         GeneratePresignedUrlRequest req = new GeneratePresignedUrlRequest(
-                cosClientConfig.getBucket(), key, HttpMethodName.GET);
+                cosClientConfig.getBucket(), stripQuery(key), HttpMethodName.GET);
         req.setExpiration(new Date(System.currentTimeMillis() + expiration.toMillis()));
         return cosClient.generatePresignedUrl(req).toString();
     }
 
     /**
-     * COS CI 文档预览 URL（Office 格式专用）
-     * 内部拼接 ci-process 参数，并对拼接后的 URL 做一次签名
+     * COS CI 文档预览 URL（dstType=html，可嵌入 iframe）
+     * ci-process 必须作为 URL 查询参数参与签名，不能拼进 object key
      */
     public String generateDocPreviewUrl(String key) {
-        String processedKey = key + "?ci-process=doc-preview&dstType=html";
-        return generatePresignedUrl(processedKey, Duration.ofMinutes(30));
+        GeneratePresignedUrlRequest req = new GeneratePresignedUrlRequest(
+                cosClientConfig.getBucket(), stripQuery(key), HttpMethodName.GET);
+        req.setExpiration(new Date(System.currentTimeMillis() + Duration.ofMinutes(30).toMillis()));
+        req.addRequestParameter("ci-process", "doc-preview");
+        req.addRequestParameter("dstType", "html");
+        return cosClient.generatePresignedUrl(req).toString();
+    }
+
+    private static String stripQuery(String key) {
+        if (key == null) {
+            return null;
+        }
+        int q = key.indexOf('?');
+        return q > 0 ? key.substring(0, q) : key;
     }
 
     /**

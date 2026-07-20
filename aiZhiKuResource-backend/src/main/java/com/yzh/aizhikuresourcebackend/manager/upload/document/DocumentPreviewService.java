@@ -3,92 +3,111 @@ package com.yzh.aizhikuresourcebackend.manager.upload.document;
 import cn.hutool.core.util.StrUtil;
 import com.yzh.aizhikuresourcebackend.constant.FileConstant;
 import com.yzh.aizhikuresourcebackend.domain.entity.Document;
+import com.yzh.aizhikuresourcebackend.domain.enums.DocumentReviewStatusEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.ResourceVisibilityEnum;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
-import com.yzh.aizhikuresourcebackend.manager.CosManager;
+import com.yzh.aizhikuresourcebackend.manager.spaceAuth.StpKit;
+import com.yzh.aizhikuresourcebackend.manager.spaceAuth.constant.SpaceUserPermissionConstant;
 import com.yzh.aizhikuresourcebackend.manager.upload.FileAccessService;
 import com.yzh.aizhikuresourcebackend.service.DocumentService;
-import com.yzh.aizhikuresourcebackend.service.SpaceService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
-import java.time.Duration;
 import java.util.Objects;
 
 /**
- * 文档预览服务
- * ⚠️ 前置依赖：CosManager.generatePresignedUrl / generateDocPreviewUrl（见 §17.2）
- *
- * @author yzh
- * @since 2026/7/7
- }
+ * 文档预览服务 — 预览/下载 URL 生成与访问鉴权的统一入口
  */
 @Service
 @Slf4j
 public class DocumentPreviewService {
 
-    @Resource
-    private CosManager cosManager;
-
+    @Lazy
     @Resource
     private DocumentService documentService;
 
     @Resource
     private FileAccessService fileAccessService;
 
-    @Resource
-    private SpaceService spaceService;
+    /**
+     * 校验当前用户是否可查看文档（与 DocumentController.get/vo 一致）
+     */
+    public void assertDocumentViewable(Document document, Long viewerId) {
+        ThrowUtils.throwIf(document == null, ErrorCode.NOT_FOUND_ERROR, "文档不存在");
+        boolean isDocumentPublic = isDocumentPublic(document);
+        boolean isOwner = viewerId != null && Objects.equals(document.getUserId(), viewerId);
+        Long spaceId = document.getSpaceId();
+        if (spaceId == null) {
+            ThrowUtils.throwIf(!isDocumentPublic, ErrorCode.NO_AUTH_ERROR, "文档未公开");
+            return;
+        }
+        boolean hasPermission = StpKit.SPACE.hasPermission(SpaceUserPermissionConstant.RESOURCE_VIEW);
+        ThrowUtils.throwIf(!hasPermission && !isDocumentPublic && !isOwner, ErrorCode.NO_AUTH_ERROR);
+    }
 
     /**
-     * 生成文档预览 URL
-     * 统一策略：公开文档 → CDN；私有文档 → 预签名 URL（30 分钟）；Office → COS 文档预览
-     * ⚠️ 严禁直接返回裸 COS URL，否则私有文档链接永久泄露、绕过权限校验
+     * 按文档实体解析下载 URL（不做权限校验，调用方须已鉴权）
      */
-    public String generatePreviewUrl(Long documentId, Long userId) {
-        // 1. 校验文档存在性
+    public String resolveDownloadUrl(Document document, boolean isPublic) {
+        if (document == null || StrUtil.isBlank(document.getUrl())) {
+            return null;
+        }
+        return fileAccessService.getAccessUrl(document.getUrl(), isPublic);
+    }
+
+    /**
+     * 生成文档下载 URL（含权限校验，供独立下载接口使用）
+     */
+    public String generateDownloadUrl(Long documentId, Long userId) {
         ThrowUtils.throwIf(documentId == null, ErrorCode.PARAMS_ERROR);
         Document document = documentService.getById(documentId);
         ThrowUtils.throwIf(document == null, ErrorCode.NOT_FOUND_ERROR, "文档不存在");
-
-        // 2. 判断文档是否为公开资源
-        boolean isPublic = isDocumentPublic(document);
-        if (!isPublic) {
-            ThrowUtils.throwIf(userId == null, ErrorCode.NOT_LOGIN_ERROR, "请先登录");
-            // 3. 校验用户是否有权限访问文档（私有文档）
-            // TODO: 2026/7/7 还要校验空间权限 =====> 这里可以结合 sa-token 的角色权限
-            boolean isOwner = Objects.equals(document.getUserId(), userId);
-            boolean isSpaceMember = document.getSpaceId() != null
-                    && spaceService.isSpaceMember(document.getSpaceId(), userId);
-            ThrowUtils.throwIf(!isOwner && !isSpaceMember,
-                    ErrorCode.NO_AUTH_ERROR, "无权访问该文档");
-        }
-        // 4. 生成预览 URL
-        String cosKey = fileAccessService.toCosKey(document.getUrl());
-        String suffix = StrUtil.blankToDefault(document.getFileFormat(), "").toLowerCase();
-
-        // 5. 预览方式区分
-        // 5.1 公开文档，走 CDN 直链（无需预签名）
-        if (isPublic) {
-            return fileAccessService.getAccessUrl(cosKey, true);
-        }
-        // 5.2 私有文档，走 COS 文档预览（30 分钟有效） 预签名 URL
-        if (FileConstant.OFFICE_TYPE_LIST.contains(suffix)) {
-            return cosManager.generateDocPreviewUrl(cosKey);
-        }
-        return cosManager.generatePresignedUrl(cosKey, Duration.ofMinutes(30));
+        assertDocumentViewable(document, userId);
+        return resolveDownloadUrl(document, isDocumentPublic(document));
     }
 
-
+    /**
+     * 按文档实体解析预览 URL（不做权限校验，调用方须已鉴权）
+     */
+    public String resolvePreviewUrl(Document document, boolean isPublic) {
+        if (document == null || StrUtil.isBlank(document.getUrl())) {
+            return null;
+        }
+        String suffix = StrUtil.blankToDefault(document.getFileFormat(), "").toLowerCase();
+        if (FileConstant.DOC_CI_PREVIEW_TYPE_LIST.contains(suffix)) {
+            return fileAccessService.getDocPreviewUrl(document.getUrl());
+        }
+        if (FileConstant.TXT.equals(suffix) || FileConstant.MD.equals(suffix)) {
+            // 公开走 CDN，私有走短效预签名（30min，仅用于预览场景）
+            return isPublic
+                    ? fileAccessService.getAccessUrl(document.getUrl(), true)
+                    : fileAccessService.getPreviewUrl(document.getUrl());
+        }
+        return null;
+    }
 
     /**
-     * 判断文档是否为公开资源
-     * 抽出独立方法便于 Service 层复用，避免"应该在实体上定义 isPublic 但又不想污染实体"的取舍
+     * 生成文档预览 URL（含权限校验，供独立预览接口使用）
+     */
+    public String generatePreviewUrl(Long documentId, Long userId) {
+        ThrowUtils.throwIf(documentId == null, ErrorCode.PARAMS_ERROR);
+        Document document = documentService.getById(documentId);
+        ThrowUtils.throwIf(document == null, ErrorCode.NOT_FOUND_ERROR, "文档不存在");
+        assertDocumentViewable(document, userId);
+        return resolvePreviewUrl(document, isDocumentPublic(document));
+    }
+
+    /**
+     * 判断文档是否对游客公开（审核通过 + visibility=shared，含空间内已共享文档）
      */
     public static boolean isDocumentPublic(Document doc) {
-        if (doc == null) return false;
-        return Objects.equals(doc.getReviewStatus(), 1)
-                && "shared".equals(doc.getVisibility())
-                && doc.getSpaceId() == null;
+        if (doc == null) {
+            return false;
+        }
+        return Objects.equals(doc.getReviewStatus(), DocumentReviewStatusEnum.PASS.getValue())
+                && ResourceVisibilityEnum.SHARED.getValue().equals(doc.getVisibility());
     }
 }

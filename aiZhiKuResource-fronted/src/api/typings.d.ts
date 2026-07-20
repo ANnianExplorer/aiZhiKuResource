@@ -73,6 +73,18 @@ declare namespace API {
     message?: string
   }
 
+  type BaseResponseDocument = {
+    code?: number
+    data?: Document
+    message?: string
+  }
+
+  type BaseResponseDocumentVO = {
+    code?: number
+    data?: DocumentVO
+    message?: string
+  }
+
   type BaseResponseFavoriteFolderVO = {
     code?: number
     data?: FavoriteFolderVO
@@ -262,6 +274,18 @@ declare namespace API {
   type BaseResponsePageCommentVO = {
     code?: number
     data?: PageCommentVO
+    message?: string
+  }
+
+  type BaseResponsePageDocument = {
+    code?: number
+    data?: PageDocument
+    message?: string
+  }
+
+  type BaseResponsePageDocumentVO = {
+    code?: number
+    data?: PageDocumentVO
     message?: string
   }
 
@@ -642,6 +666,116 @@ declare namespace API {
     id?: number
   }
 
+  type Document = {
+    id?: number
+    userId?: number
+    spaceId?: number
+    categoryId?: number
+    title?: string
+    description?: string
+    url?: string
+    thumbnailUrl?: string
+    fileSize?: number
+    fileFormat?: string
+    sha256?: string
+    pageCount?: number
+    wordCount?: number
+    tags?: Record<string, any>
+    color?: string
+    metadata?: Record<string, any>
+    visibility?: string
+    reviewStatus?: number
+    reviewMessage?: string
+    reviewerId?: number
+    reviewTime?: string
+    publishTime?: string
+    viewCount?: number
+    downloadCount?: number
+    isTop?: number
+    isFeatured?: number
+    createTime?: string
+    editTime?: string
+    updateTime?: string
+    isDelete?: number
+  }
+
+  type DocumentEditRequest = {
+    id: number
+    title?: string
+    description?: string
+    categoryId?: number
+    tags?: string[]
+    visibility?: string
+  }
+
+  type DocumentQueryRequest = {
+    current?: number
+    pageSize?: number
+    sortField?: string
+    sortOrder?: string
+    id?: number
+    title?: string
+    searchText?: string
+    fileFormat?: string
+    categoryId?: number
+    tags?: string[]
+    reviewStatus?: number
+    spaceId?: number
+    visibility?: string
+    userId?: number
+    startTime?: string
+    endTime?: string
+    bePublic?: boolean
+    beSpace?: boolean
+  }
+
+  type DocumentReviewRequest = {
+    id?: number
+    reviewStatus?: number
+    reviewMessage?: string
+  }
+
+  type DocumentUpdateRequest = {
+    id: number
+    title?: string
+    description?: string
+    categoryId?: number
+    tags?: string[]
+  }
+
+  type DocumentUploadRequest = {
+    id?: number
+    title: string
+    spaceId?: number
+  }
+
+  type DocumentVO = {
+    id?: number
+    userId?: number
+    spaceId?: number
+    categoryId?: number
+    categoryName?: string
+    title?: string
+    description?: string
+    url?: string
+    previewUrl?: string
+    thumbnailUrl?: string
+    fileSize?: number
+    fileFormat?: string
+    pageCount?: number
+    wordCount?: number
+    reviewStatus?: number
+    reviewMessage?: string
+    visibility?: string
+    publishTime?: string
+    createTime?: string
+    editTime?: string
+    updateTime?: string
+    user?: UserVO
+    tags?: TagVO[]
+    permissionList?: string[]
+  }
+
   type downloadParams = {
     filePath: string
   }
@@ -691,6 +825,22 @@ declare namespace API {
   }
 
   type getCategoryStatusParams = {
+    id: number
+  }
+
+  type getDocumentByIdParams = {
+    id: number
+  }
+
+  type getDocumentDownloadUrlParams = {
+    id: number
+  }
+
+  type getDocumentPreviewUrlParams = {
+    id: number
+  }
+
+  type getDocumentVOByIdParams = {
     id: number
   }
 
@@ -861,6 +1011,7 @@ declare namespace API {
     createTime?: string
     targetTitle?: string
     targetThumbnail?: string
+    targetFileFormat?: string
     folderId?: number
   }
 
@@ -880,6 +1031,7 @@ declare namespace API {
     createTime?: string
     targetTitle?: string
     targetThumbnail?: string
+    targetFileFormat?: string
   }
 
   type OrderItem = {
@@ -942,6 +1094,34 @@ declare namespace API {
     orders?: OrderItem[]
     optimizeCountSql?: PageCommentVO
     searchCount?: PageCommentVO
+    optimizeJoinOfCountSql?: boolean
+    maxLimit?: number
+    countId?: string
+    pages?: number
+  }
+
+  type PageDocument = {
+    records?: Document[]
+    total?: number
+    size?: number
+    current?: number
+    orders?: OrderItem[]
+    optimizeCountSql?: PageDocument
+    searchCount?: PageDocument
+    optimizeJoinOfCountSql?: boolean
+    maxLimit?: number
+    countId?: string
+    pages?: number
+  }
+
+  type PageDocumentVO = {
+    records?: DocumentVO[]
+    total?: number
+    size?: number
+    current?: number
+    orders?: OrderItem[]
+    optimizeCountSql?: PageDocumentVO
+    searchCount?: PageDocumentVO
     optimizeJoinOfCountSql?: boolean
     maxLimit?: number
     countId?: string
@@ -1112,8 +1292,6 @@ declare namespace API {
     bestQuality?: boolean
     limitImageSize?: boolean
     addWatermark?: boolean
-    yscale?: number
-    xscale?: number
     xScale?: number
     yScale?: number
   }
@@ -1640,6 +1818,10 @@ declare namespace API {
 
   type unbindParams = {
     type: string
+  }
+
+  type uploadDocumentParams = {
+    documentUploadRequest: DocumentUploadRequest
   }
 
   type uploadPictureParams = {

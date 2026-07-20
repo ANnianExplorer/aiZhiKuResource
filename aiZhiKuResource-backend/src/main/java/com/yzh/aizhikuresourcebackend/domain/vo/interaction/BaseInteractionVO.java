@@ -19,6 +19,8 @@ public abstract class BaseInteractionVO implements Serializable {
     private Date createTime;
     private String targetTitle;
     private String targetThumbnail;
+    /** 资源格式（文档为 fileFormat，供前端默认封面按类型展示） */
+    private String targetFileFormat;
 
     private static final long serialVersionUID = 1L;
 }

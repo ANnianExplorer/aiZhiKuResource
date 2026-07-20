@@ -18,12 +18,15 @@ public enum ResourceVisibilityEnum {
     SHARED("shared", "共享"),
     TEAM("team", "团队");
 
-    private final String text;
+    /**
+     * 这里有一个问题就是，value是private / shared / team，text是中文的私有 / 共享 / 团队
+     */
     private final String value;
+    private final String text;
 
-    ResourceVisibilityEnum(String text, String value) {
-        this.text = text;
+    ResourceVisibilityEnum(String value, String text) {
         this.value = value;
+        this.text = text;
     }
 
     public static ResourceVisibilityEnum getEnumByValue(String value) {
