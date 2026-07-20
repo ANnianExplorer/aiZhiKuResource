@@ -1,38 +1,132 @@
 # aiZhiKuResource
 
-AI 智库资源网站，一个面向个人与团队的资源管理、共享与治理平台。
+<div align="center">
+  <img src="https://img.shields.io/badge/Java-17-ED8B00?logo=openjdk&logoColor=white" alt="Java 17" />
+  <img src="https://img.shields.io/badge/Spring_Boot-3.1.5-6DB33F?logo=springboot&logoColor=white" alt="Spring Boot" />
+  <img src="https://img.shields.io/badge/Vue-3.x-4FC08D?logo=vuedotjs&logoColor=white" alt="Vue 3" />
+  <img src="https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/MySQL-8-4479A1?logo=mysql&logoColor=white" alt="MySQL 8" />
+  <img src="https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white" alt="Redis" />
+  <img src="https://img.shields.io/badge/Tencent_COS-文件存储-0052CC?logo=tencentqq&logoColor=white" alt="COS" />
+</div>
 
-项目当前以图片资源为核心能力，已经完成资源网站方向的 UI 改造，并预留了文档、视频、模板、素材包、AI 资源、评论互动、AI 解析和审核工作流等扩展入口。它不是单纯的图片站，也不是单纯的后台系统，而是一个逐步演进为“多类型资源社区 + 团队资源空间 + 独立管理员平台”的全栈项目。
+<div align="center">
+  <img src="https://img.shields.io/badge/类型-图片_+_文档-8A2BE2" alt="resource types" />
+  <img src="https://img.shields.io/badge/行数-~68K-333?logo=codefactor&logoColor=white" alt="code lines" />
+  <img src="https://img.shields.io/badge/文件-~450-333?logo=files&logoColor=white" alt="files" />
+  <img src="https://img.shields.io/badge/文档-58_篇-0B8043?logo=readthedocs&logoColor=white" alt="docs" />
+</div>
+
+AI 智库资源网站，一个支持图片和文档的**多类型资源管理、共享与治理平台**，面向个人与团队。
+
+<br />
+
+## 技术亮点
+
+### 资源扩展架构
+
+| 亮点 | 说明 |
+|------|------|
+| **ResourceRouter 路由中枢** | `switch(ResourceTypeEnum)` 统一路由图片/文档/（预留视频），`getResourceInfo` / `getResourceInfoBatch` / `searchResourceIds` 三个入口覆盖标签查询、评论关联、互动数据全部场景——新增资源类型**只加 case 分支，不改调用方** |
+| **ResourceCardModel 泛型适配器** | 前端 `ResourceCardModel<T>` 统一卡片模型，`pictureToResourceCard` / `documentToResourceCard` 各自适配 + `mergeResourceCards` 时间排序混排，`MixedResourceList.vue` 一套组件渲染多种资源 |
+| **featureFlag 功能开关** | `isFeatureReady(type)` 基于 `Set` 判断，`'document'` 注释掉即全局隐藏，导航/上传/搜索联动——未完成功能零泄露 |
+
+### 文档模块
+
+| 亮点 | 说明 |
+|------|------|
+| **三层鉴权统一入口** | `assertDocumentViewable(document, viewerId)` 被 `GET /get/vo`、`GET /preview/url`、`GET /download/url` 三端点共用——公开资源游客可看、空间内走 Sa-Token RBAC、私有仅所有者，一处修改全局生效 |
+| **三态 URL 分发** | `FileAccessService` 按场景路由：公开 → CDN 直链（永久）、私有下载 → COS 预签名（2h）、私有预览 → COS CI 预签名（30min）、Office → `doc-preview` HTML 服务端渲染——杜绝裸 URL 泄露 |
+| **上传 = 新增 + 修改合一** | `uploadDocument` 同时处理新建和修改：`request.id` 为空则新增，非空则加载旧记录、校验空间一致性、差值更新容量、afterCommit 删旧 COS 文件——一个接口覆盖两种场景 |
+| **智能审核判定** | `fillReviewInfo(document, user)` 根据空间类型自动决定审核状态：公共库非管理员 → 待审 + 异步审核申请；团队空间 → 自动通过；私有空间 → 自动通过 + 限制 visibility 不可设为 TEAM |
+| **SVG 封面降级链** | `getDocumentCoverUrl()` → `isBrowserLoadableUrl`（缩略图可用则直接用）→ `DOCUMENT_COVER_BY_FORMAT`（按格式返回 SVG 图标）→ `DEFAULT_DOCUMENT_COVER`（兜底）——三段降级保证封面永不缺失 |
+
+### 事务与并发
+
+| 亮点 | 说明 |
+|------|------|
+| **TransactionTemplate 严格分层** | COS 上传（IO，事务外）→ Redisson 分布式锁 + SHA-256 秒传判定 → 事务内 DB 落库 + 空间原子操作 → `TransactionSynchronization.afterCommit` 异步删旧文件——杜绝"删了文件但 DB 回滚"和"DB 写成功但文件残留"两种不一致 |
+| **SHA-256 秒传** | 上传时计算文件 SHA-256 → `RedissonClient.getLock(CAS_LOCK_PREFIX + sha256)` → 查同用户是否已有相同哈希文件 → 有则复用 URL 并删除新上传的 COS 对象——并发上传同一文件时只有第一个落库，其余秒返回 |
+| **SQL 层原子容量约束** | `UPDATE space SET totalSize = totalSize + #{delta}, totalCount = totalCount + #{count} WHERE id = #{spaceId}`——check-then-act 合并为一条原子 UPDATE，InnoDB 行级锁天然防超容量，无需分布式锁 |
+
+### 缓存与计数
+
+| 亮点 | 说明 |
+|------|------|
+| **三级缓存门面** | `CacheManager` 接口 → `CaffeineCacheManager`（L1 本地热数据）+ `RedisCacheManager`（L2 分布式）+ `CommonCacheManager`（统一 facade）——业务层只依赖 `CommonCacheManager`，底层切换对上层透明 |
+| **Redis Delta + CASE WHEN 回写** | 点赞/评论点赞/资源查看/标签计数统一模式：高频写操作只 INCR Redis key（带 TTL），定时任务 `drainCounters` 后一条 `CASE WHEN` SQL 批量同步——避免高频 UPDATE 击穿 DB |
+| **标签查询双路径** | `searchResourceIdsByTags`：优先 Redis `SINTER`/`SMEMBERS`（毫秒级）→ 未命中降级 SQL `GROUP BY target_id HAVING COUNT(DISTINCT tag_id) = N`（兜底）——热数据走缓存、冷数据不走缓存穿透 |
+
+### 标签系统
+
+| 亮点 | 说明 |
+|------|------|
+| **全量替换 + Redis 增量同步** | `setResourceTags` 单事务内完成"删旧关联 → 插新关联 → Redis delta 增减 → 共现对更新"四步——保证 DB 与 Redis 计数最终一致 |
+| **标签共现网络** | 打标时对标签对 `(a, b)` 双向 `ZINCRBY tag:related:{a} 1 b`，30 天 TTL 自动过期冷数据——`ZREVRANGE` 取 Top-N 相关标签支撑"相关推荐"功能 |
+| **定时全量重建** | `rebuildAllTagResourceSets` 每小时从 `resource_tag` 表全量重建 `SET tag:resources:{tagId}:{targetType}`，修复 Redis 与 DB 不一致——Set 用于交集查询加速 |
+
+### 实时协作
+
+| 亮点 | 说明 |
+|------|------|
+| **LMAX Disruptor 无锁环形缓冲** | 256K RingBuffer + `PictureEditEventProducer` 发布 + `PictureEditEventWorkHandler` 消费——WebSocket 消息异步解耦，单线程消费消除锁竞争 |
+| **三种编辑消息类型** | `ENTER_EDIT`（进入编辑，通知其他用户）→ `EDIT_ACTION`（编辑操作广播）→ `EXIT_EDIT`（退出，释放编辑锁）——完整协同编辑生命周期 |
+
+### 鉴权体系
+
+| 亮点 | 说明 |
+|------|------|
+| **JWT + Sa-Token 双轨鉴权** | JWT 管理用户登录态（access 2min localStorage + refresh 7d HttpOnly cookie，队列式无感刷新）；Sa-Token `StpKit.SPACE` 自定义 StpLogic 管理空间级 RBAC——两套体系职责分离，互不干扰 |
+| **JWT 拦截器空间 Session 自愈** | `JwtInterceptor` 在 Sa-Token 空间 Session 过期时自动从 DB 重建，对请求透明——长时操作（如批量上传）不因 Session 过期中断 |
+| **多登录策略** | `PasswordLoginStrategy` / `EmailLoginStrategy` / `PhoneLoginStrategy` + 微信 QR 登录——策略模式，新增登录方式只需加一个类 |
+| **密码平滑升级** | 新用户 BCrypt，老用户 MD5(salt="yzh") → 登录成功后自动升级为 BCrypt 并写回 DB——零停机迁移 |
+
+### 前端工程
+
+| 亮点 | 说明 |
+|------|------|
+| **OpenAPI 自动生成客户端** | `npm run openapi` → `@umijs/openapi` 读取后端 Knife4j spec → 生成 `src/api/` 下 TypeScript 类型 + 请求函数——前后端接口契约自动同步，杜绝手写 API 层 |
+| **axios 队列式 Token 刷新** | 首个 401 → 发起 `/user/refresh-token`，并发 401 排队等待→拿到新 token 后批量重放——多标签页同时过期不触发多次刷新 |
+| **双外壳路由** | `BasicLayout`（用户端资源浏览/上传/空间/互动）+ `AdminLayout`（独立管理端 `/admin/*`）——`router.beforeEach` 按 `meta.layout` 分发，`meta.access` 控制 NOT_LOGIN / USER / ADMIN 三级权限 |
+| **CSS 变量主题体系** | `--az-*` 前缀变量（`--az-text-primary` / `--az-surface-muted` / `--az-border-subtle` 等）——全局统一换肤，毛玻璃卡片风格一致性保证 |
+
+## 项目代码量
+
+| 分层 | 文件数 | 代码行数 | 说明 |
+|------|--------|---------|------|
+| 后端 Controller | 19 | — | 用户端 + 管理端接口（含 `DocumentController` 单控制器 12 个端点） |
+| 后端 Service | 43 | — | 接口 + 实现（`DocumentServiceImpl` / `PictureServiceImpl` / `ResourceTagServiceImpl` 等） |
+| 后端 Mapper | 14 + 14 XML | — | MyBatis-Plus 数据访问层 |
+| 后端 Entity / DTO / VO / Enums | 151 | — | DTO 82 个（严格分层请求/响应）、VO 38 个、Entity 17 个、Enum 14 个 |
+| 后端 Manager | 41 | — | COS / 缓存 / 上传模板 / 空间认证 / 预览服务 / 登录策略等基础设施 |
+| 后端 Config / Common / AOP | 25 | — | Spring 配置、JWT 拦截器、异常处理、权限注解 |
+| 后端 SQL / 配置 | 20 | — | 建表 SQL、application.yml、JSON 权限配置 |
+| **后端小计** | **313** | **30,418** | Java 17 + Spring Boot 3.1.5 |
+| 前端 Pages | 31 | — | 含 4 个文档页面（上传/详情/列表/管理端）+ 空间/互动/图片页面 |
+| 前端 Components | 43 | — | 含 7+ 文档组件（Card/List/SearchForm/Upload/Preview/MarkdownPreview）+ MixedResourceList |
+| 前端 Utils / Constants / Types / Stores | 17 | — | resourceAdapter / documentCover / featureFlag / resourceNavigation 等 |
+| 前端 API / Router / Layout / Styles / Config | 34 | — | OpenAPI 生成接口、路由、BasicLayout/AdminLayout、主题变量、构建配置 |
+| **前端小计** | **125** | **37,944** | Vue 3 + Vite + TypeScript + Ant Design Vue |
+| **源码合计** | **~450** | **≈68,000** | 纯业务代码（不含 node_modules / target / .git） |
+| **方案文档** | **58** | **≈52,600** | Z-plan/ 技术方案与阶段记录 |
+| **项目总计** | **~510** | **≈121,000** | |
 
 ## 项目定位
 
-`aiZhiKuResource` 希望解决的问题是：把个人和团队散落的资源沉淀到统一平台中，支持上传、分类、检索、空间协作、权限控制、资源分析和后台治理。
+`aiZhiKuResource` 从"图片资源管理"起步，已扩展为**图片 + 文档的双类型资源平台**，并为视频、模板等资源类型预留完整架构。
 
-当前已落地：
+**当前已落地**：
 
-- 公共资源浏览与搜索
-- 图片资源上传、编辑、删除、分享、下载
-- 个人空间与团队空间
-- 空间成员管理与空间权限控制
-- 空间资源分析
-- 以图搜图
-- AI 扩图
-- 资源分类树管理
-- 独立管理员平台
-- 评论系统（发表/回复/审核/点赞，子回复分页，rootId 树查询）
-- 互动系统（资源点赞/收藏，收藏夹管理，互动数据统计）
-- 我的互动（我的点赞/收藏/评论历史）
-- 管理端互动管理（互动记录/资源统计/评论审核）
+- **图片资源**：上传、编辑、裁剪、AI 扩图、以图搜图、分享、下载、审核、CDN 分发
+- **文档资源**（v2.1）：上传（COS 秒传 + TransactionTemplate + afterCommit）、编辑、审核、删除、分页查询、COS CI 预览（PDF/DOC/DOCX）、下载预签名 URL
+- **个人空间与团队空间**：空间 CRUD、成员管理、容量统计、空间资源分析
+- **标签系统**：`resource_tag` 关联表 + Redis Set 交集查询 + 标签共现网络 + 定时 rebuild
+- **评论系统**：三层树结构（parentId / rootId / depth）、Redis Delta 点赞计数 + CASE WHEN 批量同步
+- **互动系统**：点赞/收藏 toggle、收藏夹管理、互动历史、管理端统计
+- **独立管理员平台**：`/admin/*` 路由、独立登录页、控制台、用户/图片/文档/空间/分类/互动/评论管理
+- **多类型扩展架构**：`ResourceRouter` 路由中枢 + `ResourceCardModel` 前端适配器 + `featureFlag` 功能开关
 
-后续计划扩展：
-
-- 文档、视频、模板、素材包等多类型资源
-- 浏览量、下载量统计
-- AI 资源解析、AI 审核、智能标签
-- 团队审核流与资源共享审批
-- 评论通知（comment_message 表已设计）
-- 举报处理（report 表已设计）
-- 后台统计监控与运营数据看板
+**后续计划**：视频资源（腾讯云 VOD 直传 + HLS 转码）、资源共享审核工作流、计数统计、AI 审核
 
 ## 项目截图
 
@@ -64,36 +158,31 @@ AI 智库资源网站，一个面向个人与团队的资源管理、共享与�
 
 ### 前端
 
-- Vue 3
-- Vite
-- TypeScript
-- Vue Router
-- Pinia
-- Ant Design Vue
-- Axios
-- ECharts / vue-echarts
-- cropper-next-vue / vue-cropper
-- vue3-colorpicker
-- OpenAPI 前端接口生成
+| 类别 | 技术 |
+|------|------|
+| 框架 | Vue 3、Vite、TypeScript |
+| 路由/状态 | Vue Router、Pinia |
+| UI | Ant Design Vue 4 |
+| 图表 | ECharts / vue-echarts |
+| 图片处理 | cropper-next-vue / vue-cropper、vue3-colorpicker |
+| 网络 | Axios（队列式 Token 刷新） |
+| 文档预览 | markdown-it |
+| API 生成 | `@umijs/openapi`（后端 OpenAPI spec → TypeScript 客户端） |
 
 ### 后端
 
-- Java 17
-- Spring Boot 3.1.5
-- Spring Web
-- MyBatis-Plus
-- MySQL
-- Redis
-- Spring Session Redis
-- Sa-Token
-- Knife4j / OpenAPI 3
-- Tencent Cloud COS
-- Aliyun SMS
-- Hutool
-- Jsoup
-- Caffeine
-- Disruptor
-- WebSocket
+| 类别 | 技术 |
+|------|------|
+| 语言/框架 | Java 17、Spring Boot 3.1.5 |
+| ORM | MyBatis-Plus + 自定义 XML Mapper |
+| 数据库 | MySQL 8 |
+| 缓存 | Redis + Caffeine（多级缓存门面） |
+| 鉴权 | Sa-Token（空间 RBAC）+ JWT（用户身份，双 Token 刷新） |
+| 文件存储 | 腾讯云 COS（含 CI 文档预览 + 图片压缩转 WebP） |
+| 消息推送 | 阿里云 SMS、SMTP 邮件 |
+| 实时通信 | WebSocket + LMAX Disruptor（图片协同编辑） |
+| 工具库 | Hutool、Jsoup、Apache Commons Codec |
+| API 文档 | Knife4j / OpenAPI 3 |
 
 ## 项目架构
 
@@ -101,8 +190,8 @@ AI 智库资源网站，一个面向个人与团队的资源管理、共享与�
 aiZhiKu
 ├── aiZhiKuResource-fronted/       # 前端 Vue 3 项目
 ├── aiZhiKuResource-backend/       # 后端 Spring Boot 项目
-├── Z-plan/                        # 阶段计划与完成记录
-├── Z-picture/                     # README 与展示截图
+├── Z-plan/                        # 技术方案与阶段计划（58 篇）
+├── Z-picture/                     # README 展示截图
 └── README.md
 ```
 
@@ -110,180 +199,128 @@ aiZhiKu
 
 ```text
 aiZhiKuResource-fronted/src
-├── access/              # 路由权限控制
-├── api/                 # OpenAPI 生成的接口请求
+├── access/              # 路由权限控制（ACCESS_ENUM：NOT_LOGIN / USER / ADMIN）
+├── api/                 # @umijs/openapi 生成的 TypeScript 接口客户端
 ├── assets/              # 静态资源
-├── components/          # 通用组件、资源组件、图片组件、评论面板
-├── constants/           # 常量与枚举（picture/space/credential/wechat）
-├── layouts/             # 用户端布局和管理员平台布局
+├── components/          # 通用组件
+│   ├── document/        #   文档组件（Card / List / SearchForm / Upload / Preview / MarkdownPreview）
+│   ├── picture/         #   图片组件
+│   ├── resource/        #   资源组件（MixedResourceList / InteractionBar / UploadTargetFloat）
+│   ├── comment/         #   评论面板
+│   ├── global/          #   全局导航/头部
+│   └── tag/             #   标签组件
+├── constants/           # 常量（picture / document / space / resource / credential / wechat）
+├── layouts/             # BasicLayout（用户端）+ AdminLayout（管理端）
 ├── pages/               # 页面
-│   ├── admin/           # 管理员平台页面（登录/控制台/图片管理/互动管理/评论管理/分类管理）
-│   ├── analyze/         # 空间分析页面
-│   ├── interaction/     # 互动页面（我的点赞/我的收藏/我的评论）
-│   ├── picture/         # 图片上传、详情等页面
-│   ├── space/           # 空间相关页面
-│   └── user/            # 登录注册 + 绑定手机/邮箱/微信
+│   ├── admin/           #   管理端（Dashboard / 图片管理 / 文档管理 / 空间管理 / 互动管理 / 评论管理）
+│   ├── document/        #   文档页面（上传 / 详情 / 列表）
+│   ├── interaction/     #   互动页面（我的点赞 / 收藏 / 评论）
+│   ├── picture/         #   图片页面
+│   ├── space/           #   空间页面
+│   └── user/            #   登录注册 + 绑定
 ├── router/              # 路由配置
 ├── stores/              # Pinia 状态
-├── styles/              # 全局主题样式
-├── types/               # 前端类型
-└── utils/               # 工具函数与资源适配
+├── styles/              # 全局主题（CSS 变量 --az-* 前缀）
+├── types/               # 前端类型（ResourceCardModel 泛型）
+└── utils/               # 工具函数（resourceAdapter / documentCover / featureFlag / resourceNavigation）
 ```
 
-前端目前分为两套主要外壳：
+前端采用双外壳路由：
 
-- 用户端资源网站：`BasicLayout`
-- 独立管理员平台：`AdminLayout`
-
-普通资源页面继续服务用户浏览、上传和空间协作；`/admin/**` 路由进入独立管理员平台，不再混在用户侧导航中。
+- **用户端** `BasicLayout`：首页、资源浏览、上传、空间、互动
+- **管理端** `AdminLayout`：独立登录页 `/admin/login`，登录后校验 `userRole === admin`
 
 ### 后端架构
 
 ```text
 aiZhiKuResource-backend/src/main/java/com/yzh/aizhikuresourcebackend
-├── annotation/          # 权限注解
-├── api/                 # 第三方能力封装，如以图搜图、AI 扩图
-├── common/              # 通用响应、删除请求等
-├── config/              # 项目配置
-├── constant/            # 常量
-├── controller/          # 接口控制器
-├── domain/              # Entity、DTO、VO、Enum
-├── exception/           # 异常处理
-├── manager/             # 文件、COS、缓存、空间权限等管理器
-├── mapper/              # MyBatis-Plus Mapper
-└── service/             # 业务服务层
+├── annotation/          # @AuthCheck 权限注解 + AOP 切面
+├── api/                 # 第三方 API（阿里云 AI 扩图 / 百度以图搜图 / 360 以图搜图）
+├── common/              # 通用响应（BaseResponse / ResultUtils / DeleteRequest）
+├── config/              # Spring Boot 配置 + auth（UserContext / JwtInterceptor）
+├── constant/            # 常量（UserConstant / FileConstant / ResourceTypeEnum）
+├── controller/          # 接口控制器（含 admin/ 子包）
+├── domain/              # dto/（82 个请求体） entity/（17 个实体） vo/（38 个视图） enums/（14 个枚举）
+├── exception/           # 全局异常处理（BusinessException / ErrorCode）
+├── manager/             # 基础设施层
+│   ├── CosManager           # COS 上传/下载/预签名/分片
+│   ├── cache/               # CacheManager → CaffeineCacheManager + RedisCacheManager + CommonCacheManager
+│   ├── upload/              # PictureUploadTemplate → FilePictureUpload / UrlPictureUpload
+│   │   └── document/        # DocumentUploadTemplate → FileDocumentUpload + DocumentPreviewService
+│   ├── spaceAuth/           # Sa-Token 空间 RBAC（StpKit / SpaceUserAuthManager / @SaSpaceCheckPermission）
+│   ├── login/               # 登录策略（Password / Email / Phone）
+│   ├── websocket/           # WebSocket + Disruptor 图片协同编辑
+│   └── ResourceRouter       # 多类型资源路由中枢
+├── mapper/              # MyBatis-Plus Mapper 接口（+ XML 在 resources/mapper/）
+└── service/             # 业务服务层（接口 + impl/）
 ```
-
-核心控制器：
-
-- `UserController`：注册、登录、注销、当前用户、用户资料更新
-- `PictureController`：图片上传、URL 上传、编辑、删除、审核、搜索、以图搜图、AI 扩图
-- `SpaceController`：空间创建、编辑、删除、查询、空间权限列表
-- `SpaceUserController`：团队空间成员管理
-- `SpaceAnalyzeController`：空间容量、分类、标签、用户上传行为、排行分析
-- `CategoryController`：资源分类树 CRUD、状态管理、资源数同步
-- `ResourceInteractionController`：点赞/收藏 toggle、互动状态查询、我的点赞/收藏、点赞用户列表
-- `FavoriteFolderController`：收藏夹 CRUD
-- `CommentController`：评论发表/编辑/删除、评论列表、我的评论
-- `CommentLikeController`：评论点赞/取消
-- `AdminResourceInteractionController`：管理端互动记录/资源统计/趋势/排行
-- `AdminCommentController`：管理端评论列表/审核/同步回复数/同步点赞数
-- `WechatController`：微信公众号 QR 登录、事件回调
-- `UserBindController`：手机/邮箱/微信绑定与解绑
-- `AdminUserController`：管理员用户管理
-- `FileController`：后台文件相关能力
 
 ## 核心功能
 
-### 资源浏览与检索
+### 图片资源
 
-- 首页资源推荐
-- 分类筛选
-- 标签筛选
-- 分页浏览
-- 图片资源卡片
-- 以图搜图结果页
+- 本地上传 + URL 上传
+- COS CI 压缩转 WebP + 缩略图生成
+- 图片编辑（名称/简介/标签/分类） + 裁剪 + AI 扩图
+- 以图搜图（百度 / 360 双源）
+- 审核流程（待审核 → 通过/拒绝）
+- CDN 分发 + 预签名私有访问
 
-### 资源上传与管理
+### 文档资源（v2.1 ✅）
 
-- 本地图片上传
-- URL 图片上传
-- 图片信息编辑
-- 图片裁剪
-- AI 扩图
-- 图片分享
-- 图片下载
-- 删除与权限控制
+- 上传：`@RequestPart` MultipartFile → DocumentUploadTemplate → COS → SHA-256 秒传 → TransactionTemplate 事务落库
+- 预览：PDF/DOC/DOCX → COS CI `doc-preview` HTML 嵌入；TXT/MD → CDN 或短效预签名前端渲染
+- 下载：`generateDownloadUrl` 含 `assertDocumentViewable` 鉴权 → 2h 预签名 URL
+- 鉴权：`assertDocumentViewable` 统一三态（公开/空间成员/所有者）
+- 封面降级：后端缩略图 CI 参数可能失效 → 前端 `documentCover.ts` SVG 图标 + `@error` handler
+- 管理端：审核 `DocumentReviewRequest`、删除、列表查询
 
-### 个人空间与团队空间
+### 空间体系
 
-- 我的空间跳转与创建引导
-- 空间详情页
-- 空间容量统计
-- 空间内资源列表
-- 团队成员管理
-- 空间权限控制
-- 空间分析
+- 个人空间 + 团队空间（私有 / 团队）
+- 空间容量统计（totalSize / totalCount / maxSize / maxCount）
+- 空间成员管理（viewer / editor / admin 三级角色）
+- `@SaSpaceCheckPermission` + `SpaceUserPermissionConstant` 声明式鉴权
+- 空间资源分析（分类/标签/上传行为/排行）
+
+### 标签系统
+
+- `resource_tag` 关联表（targetType + targetId + tagId）
+- Redis Set 交集查询（`tag:resources:{tagId}:{targetType}`）+ SQL `GROUP BY HAVING COUNT(DISTINCT)` 降级
+- 标签共现网络（Redis ZSet 双向加权）
+- 定时重建（`rebuildAllTagResourceSets` 每小时）
+- `ResourceRouter` 扩展后文档资源自动接入
+
+### 互动体系
+
+| 功能 | 实现 |
+|------|------|
+| 点赞 | Redis delta INCR/DECR + `CASE WHEN` 批量同步（评论点赞 72h TTL，资源点赞 2h TTL） |
+| 收藏 | 收藏夹 CRUD + 默认收藏夹 + toggle 操作 |
+| 评论 | 三层树结构（depth ≤ 2）+ 逻辑删除 + rootId 子树查询 + 子回复分页 |
+| 评论点赞 | 独立 `comment_like` 物理删除 + Redis delta |
+| 互动历史 | 我的点赞/收藏/评论统一页面 + 筛选 |
+| 管理端 | 互动记录/资源统计/评论审核 + 同步工具 |
 
 ### 独立管理员平台
 
-- `/admin/login` 管理员登录页（独立于用户登录）
-- `/admin/dashboard` 管理员控制台
-- 用户管理
-- 图片管理（支持按 ID 搜索跳转）
-- 空间管理 + 空间分析
-- 分类管理（树形分类 CRUD、状态开关、资源数同步）
-- 批量创建图片
-- 互动管理：互动数据（互动记录/资源统计）、评论管理（审核/同步工具）
-- 待开发模块入口：AI 审核、系统监控
+- `/admin/login` 独立登录页
+- `/admin/dashboard` 控制台
+- 用户管理、图片管理、**文档管理**、空间管理、空间分析
+- 分类管理（树形 CRUD + 状态开关 + 资源数同步）
+- 互动管理（互动记录 / 资源统计）、评论管理（审核 / 同步）
+- 待开发入口：AI 审核、系统监控
 
-管理员平台有独立登录页，登录后校验 `userRole === admin`。
+### 用户认证体系
 
-### AI 与智能能力
+- 密码登录（BCrypt + 旧 MD5 兼容升级）
+- 邮箱登录（SMTP 验证码）
+- 手机号登录（阿里云 SMS 验证码）
+- 微信公众号 QR 登录（轮询模式 + 事件回调）
+- 手机/邮箱/微信绑定与解绑
+- JWT 双 Token（access 2min localStorage + refresh 7d HttpOnly cookie，队列式无感刷新）
 
-已接入或预留：
-
-- AI 扩图
-- 以图搜图
-- AI 资源解析面板
-- AI 审核入口
-- 智能标签与摘要入口
-
-### 资源互动
-
-已完整实现前后端：
-
-- 资源点赞/取消（Redis 计数 + 定时同步 DB）
-- 资源收藏/取消（收藏夹分组管理）
-- 评论发表/编辑/删除（逻辑删除，15 分钟内可编辑）
-- 评论回复（支持三层深度，rootId 树查询，子回复分页）
-- 评论点赞（Redis delta 模式 + CASE WHEN 批量同步）
-- @回复显示（replyToUserName 批量填充）
-- 我的互动历史（我的点赞/收藏/评论，支持筛选）
-- 管理端互动管理（互动记录/资源统计/评论审核/同步工具）
-- 互动操作栏组件 `InteractionBar`（点赞 + 收藏 + 评论 + 分享，自主管理状态）
-
-## 资源网站 UI 改造
-
-项目已经完成三轮前端 UI 改造：
-
-### 第一阶段
-
-- 全局主题变量
-- 毛玻璃布局
-- 新顶部导航
-- 新侧边栏
-- 首页 Hero
-- 图片资源卡片
-- 沉浸式资源详情页
-
-### 第二阶段
-
-- 上传页资源创作入口化
-- 空间页资源空间化
-- 搜索结果页视觉统一
-- 后台管理页外层轻量统一
-- 路由切换滚动修复
-- 首页分页交互优化
-
-### 第三阶段
-
-- 独立管理员平台
-- 管理员登录页
-- 管理员控制台
-- 资源卡片模型抽象
-- 统一待开发提示
-- 详情页互动组件骨架
-
-阶段记录位于：
-
-```text
-Z-plan/A-completed/
-Z-plan/B-nextPlan/
-Z-plan/前端UI改造计划.md
-```
-
-## 本地启动
+## 快速开始
 
 ### 环境要求
 
@@ -295,82 +332,64 @@ Z-plan/前端UI改造计划.md
 
 ### 后端启动
 
-进入后端目录：
-
 ```bash
 cd aiZhiKuResource-backend
-```
 
-启动前需要准备：
-
-- MySQL 数据库
-- Redis 服务
-- 本地配置文件中的数据库、Redis、COS 等配置
-
-启动：
-
-```bash
+# 需要准备 MySQL 数据库 + Redis + COS 等配置
 mvn spring-boot:run
+# → http://localhost:9527/api
+# → Knife4j API 文档：http://localhost:9527/api/doc.html
 ```
-
-后端默认地址：
-
-```text
-http://localhost:9527/api
-```
-
-Knife4j / OpenAPI 文档可在后端启动后访问对应接口文档地址。
 
 ### 前端启动
 
-进入前端目录：
-
 ```bash
 cd aiZhiKuResource-fronted
-```
-
-安装依赖：
-
-```bash
 npm install
-```
-
-启动开发环境：
-
-```bash
 npm run dev
-```
-
-前端开发服务会通过 Vite 代理把 `/api` 转发到：
-
-```text
-http://localhost:9527
+# Vite 代理 /api → localhost:9527
 ```
 
 ### 前端构建
 
 ```bash
-npm run build-only
+npm run build-only    # 跳过 vue-tsc 类型检查（推荐）
+npm run build         # 含 vue-tsc（历史类型问题可能导致失败）
 ```
 
-说明：当前项目全量 `npm run build` 会执行 `vue-tsc`，仓库里仍有部分历史 TypeScript 类型问题，UI 改造阶段主要使用 `npm run build-only` 验证页面构建。
+### 生成 API 客户端
+
+```bash
+# 确保后端在 localhost:9527 运行
+cd aiZhiKuResource-fronted
+npm run openapi
+# 从后端 OpenAPI spec 生成 src/api/ 下的 TypeScript 客户端
+```
 
 ## 常用页面
 
 ```text
-/                         首页
-/picture/:id              资源详情
-/add_picture              上传资源
+# 用户端
+/                         首页（混合资源列表：图片 + 文档）
+/picture/:id              图片详情
+/document/:id              文档详情
+/add_picture              上传图片
+/add_document              上传文档
+/documents                 文档列表
 /my_space                 我的空间
 /space/:id                空间详情
-/search_picture           以图搜图结果
+/search_picture           以图搜图
 /my/likes                 我的点赞
 /my/favorites             我的收藏
 /my/comments              我的评论
+/about                    关于页面
+
+# 管理端（/admin/*）
 /admin/login              管理员登录
-/admin/dashboard          管理员控制台
+/admin/dashboard          控制台
 /admin/userManage         用户管理
 /admin/pictureManage      图片管理
+/admin/documentManage     文档管理
 /admin/spaceManage        空间管理
 /admin/spaceAnalyze       空间分析
 /admin/categoryManage     分类管理
@@ -380,15 +399,16 @@ npm run build-only
 
 ## 后续规划
 
-- 接入浏览量、下载量统计
-- 扩展文档、视频、模板、素材包等资源类型
-- 完善 AI 资源解析与 AI 审核
-- 评论通知系统（comment_message 表已设计）
-- 举报处理流程（report 表已设计）
-- 完善团队资源共享审批流
-- 管理员平台接入真实统计看板（趋势图表/热门排行已有 Stub）
-- 优化后台管理页移动端体验
+- **视频资源**：腾讯云 VOD 客户端直传 + HLS 转码 + TCPlayer 播放（方案已完备，见 `Z-plan/D-upgrade/video/视频模块开发方案.md`）
+- **资源共享审核工作流**：私有资源申请 → 团队管理员审 → 系统管理员终审（方案已完备，见 §7）
+- **计数统计**：资源浏览量/下载量 Redis delta 递增 + 定时回写（方案已写，见 `Z-plan/D-upgrade/document/文档查看下载计数方案.md`）
+- **AI 审核**：多 Agent 并行审核（文本 + 图片 + 综合评估）
+- **空间容量累加**：`updateSpaceUsedSize` 原子 SQL
+- **标签清理**：`removeResourceTags` 删除资源时清理 `resource_tag` 关联
+- 评论通知（`comment_message` 表已设计）
+- 举报处理（`report` 表已设计）
+- 后台统计看板接入真实数据
 
-## 项目说明
+---
 
-当前项目正处于从”图片资源管理系统”向”AI 智库资源网站”演进的阶段。图片是当前最完整的资源类型，互动功能（点赞/收藏/评论）已完整实现前后端，前端和架构已为多类型资源、AI 能力和后台治理预留扩展空间。
+*项目持续迭代中，文档方案位于 `Z-plan/` 目录。*
