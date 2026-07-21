@@ -22,7 +22,16 @@ public class AiZhiKuResourceBackendApplication {
         SpringApplication application = new SpringApplication(AiZhiKuResourceBackendApplication.class);
         ConfigurableEnvironment env = application.run(args).getEnvironment();
         log.info("success start!");
-        log.info("knife4j API URL: \thttp://localhost:{}/api/doc.html", env.getProperty("server.port"));
+        System.out.println("(♥◠‿◠)ﾉﾞ  启动成功   ლ(´ڡ`ლ)ﾞ");
+        String port = env.getProperty("server.port");
+        System.out.println("\n----------------------------------------------------------\n" +
+                " Application TJ-Manage is running! Access URLs:\n" +
+                " Local:        http://localhost:" + port + "/\n" +
+                " External:     http://localhost" +  ":" + port + "/\n" +
+                " Swagger文档:  http://localhost" + ":" + port + "/swagger-ui/index.html\n" +
+                " Knife4j文档:  http://localhost" +  ":" + port + "/api/doc.html" + "\n" +
+                "----------------------------------------------------------");
+
     }
 
 }

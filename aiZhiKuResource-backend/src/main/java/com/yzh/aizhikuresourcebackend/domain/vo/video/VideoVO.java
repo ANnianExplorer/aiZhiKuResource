@@ -1,0 +1,87 @@
+package com.yzh.aizhikuresourcebackend.domain.vo.video;
+
+import com.yzh.aizhikuresourcebackend.domain.entity.Video;
+import com.yzh.aizhikuresourcebackend.domain.vo.tag.TagVO;
+import com.yzh.aizhikuresourcebackend.domain.vo.user.UserVO;
+import lombok.Data;
+import org.springframework.beans.BeanUtils;
+
+import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+
+/**
+ * 视频 VO（返回给前端）
+ * 命名对齐 PictureVO：用户字段用 user 不用 userVO
+ * ⚠️ 不返回 hlsUrl（裸 HLS），播放必须通过云点播签名凭证 playTicket
+ *
+ * 注意：
+ * - tags 来自 resource_tag 表，objToVo 不填充，由 getVideoVO() 单独查询
+ * - hasLiked / hasFavorited 需要 viewerId 上下文，在 getVideoVO() 中按需填充
+ */
+@Data
+public class VideoVO implements Serializable {
+    private Long id;
+    private Long userId;
+    private Long spaceId;
+    private Long categoryId;
+    private String categoryName;       // 冗余字段，避免前端二次查（§17.9）
+    private String title;
+    private String description;
+    private String thumbnailUrl;       // 封面图（CDN 或预签名 URL）
+    private Long fileSize;
+    private String fileFormat;         // mp4 / mov ...
+    private Integer duration;          // 视频时长（秒）
+    private Integer width;
+    private Integer height;
+    private String transcodeStatus;    // pending / processing / completed / failed
+    private Integer reviewStatus;
+    private String reviewMessage;      // 审核不通过时告知原因（对齐 Picture 字段）
+    private String visibility;         // private / shared
+    private Date publishTime;          // 审核通过后公开时间（对齐 Picture 字段）
+    private Date createTime;
+    private Date editTime;             // 对齐 PictureVO.editTime
+    private Date updateTime;
+
+    // 关联用户信息（字段名 user 对齐 PictureVO）
+    private UserVO user;
+
+    // 标签（resource_tag 关联表，需在 Service 中手动填充，不在 objToVo 里 copy）
+    private List<TagVO> tags;
+
+    // 空间权限列表（Sa-Token 空间 RBAC，对齐 PictureVO.permissionList）
+    private List<String> permissionList = new ArrayList<>();
+
+    // 互动计数（P1 引入 InteractionCountService 后填充，默认 0）
+    private Integer viewCount;
+    private Integer likeCount;
+    private Integer favoriteCount;
+    private Integer commentCount;
+
+    // 当前用户视角状态（需 viewerId，游客默认 false）
+    private Boolean hasLiked;
+    private Boolean hasFavorited;
+
+    // 云点播签名播放凭证（时效 5 分钟，仅 transcodeStatus=completed 时下发）
+    private String playTicket;
+    // 云点播 fileId（前端 TCPlayer SDK 需要此字段）
+    private String vodFileId;
+
+    private static final long serialVersionUID = 1L;
+
+    /**
+     * 实体 → VO 基础字段转换
+     * tags / user / permissionList / hasLiked / hasFavorited 需在 Service 中额外填充
+     * vodFileId 从 transcodeTaskId 映射（两者在 VOD 场景下含义等价）
+     */
+    public static VideoVO objToVo(Video video) {
+        if (video == null) return null;
+        VideoVO vo = new VideoVO();
+        BeanUtils.copyProperties(video, vo);
+        // transcodeTaskId 即云点播的 fileId，前端 TCPlayer 需要
+        vo.setVodFileId(video.getTranscodeTaskId());
+        // tags 存在 resource_tag 表，不在实体里，由 Service 负责填充
+        return vo;
+    }
+}

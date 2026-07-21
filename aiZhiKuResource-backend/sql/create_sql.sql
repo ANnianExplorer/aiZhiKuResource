@@ -398,52 +398,65 @@ ALTER TABLE `document`
     ADD COLUMN `sha256` VARCHAR(500) NULL COMMENT '分类ID' AFTER `fileFormat`;
 CREATE INDEX `idx_sha256` ON `document` (`sha256`);
 
+-- 视频资源表
 CREATE TABLE `video`
 (
     `id`              BIGINT AUTO_INCREMENT PRIMARY KEY,
     `userId`          BIGINT                NOT NULL COMMENT '上传者ID',
     `spaceId`         BIGINT                NULL COMMENT '所属空间ID',
     `categoryId`      BIGINT                NULL COMMENT '分类ID',
-    -- 视频信息
+
+    -- 视频基本信息
     `title`           VARCHAR(200)          NOT NULL COMMENT '视频标题',
     `description`     TEXT                  NULL COMMENT '视频描述',
-    `url`             VARCHAR(500)          NOT NULL COMMENT '视频存储URL（原始文件或HLS主播放列表）',
-    `hlsUrl`          VARCHAR(500)          NULL COMMENT 'HLS 播放列表 URL（m3u8）',
-    `thumbnailUrl`    VARCHAR(500)          NULL COMMENT '封面图URL',
-    `fileSize`        BIGINT                NOT NULL COMMENT '原始文件大小(字节)',
-    `fileFormat`      VARCHAR(20)           NOT NULL COMMENT '原始格式：mp4/avi/mov/mkv',
+    `url`             VARCHAR(500)          NULL COMMENT 'COS 原始文件 key（上传后填充）',
+    `hlsUrl`          VARCHAR(500)          NULL COMMENT 'HLS m3u8 播放列表 COS key（转码后填充）',
+    `thumbnailUrl`    VARCHAR(500)          NULL COMMENT '封面图 URL（FFmpeg 截帧后上传 COS）',
+    `fileSize`        BIGINT                NULL COMMENT '原始文件大小（字节）',
+    `fileFormat`      VARCHAR(20)           NULL COMMENT '原始格式：mp4/avi/mov/mkv/wmv/flv',
+    `fileMd5`         VARCHAR(64)           NULL COMMENT '文件 MD5（秒传去重用）',
     `width`           INT                   NULL COMMENT '视频宽度',
     `height`          INT                   NULL COMMENT '视频高度',
-    `duration`        INT                   NOT NULL COMMENT '时长(秒)',
-    `bitrate`         INT                   NULL COMMENT '码率(kbps)',
-    `transcodeStatus` VARCHAR(20) DEFAULT 'pending' COMMENT '转码状态：pending/processing/completed/failed',
-    `transcodeTaskId` VARCHAR(128)          NULL COMMENT '云点播任务ID',
-    -- 标签与分类
+    `duration`        INT                   NULL COMMENT '时长（秒）',
+    `bitrate`         INT                   NULL COMMENT '码率（kbps）',
+    `retryCount`      INT         DEFAULT 0 COMMENT '转码重试次数（≥3 标记 failed）',
+
+    -- 转码信息
+    `transcodeStatus` VARCHAR(20) DEFAULT 'pending' COMMENT 'pending/processing/completed/failed',
+    `transcodeMode`   VARCHAR(20) DEFAULT NULL COMMENT '转码策略：ffmpeg / vod / cos-ci',
+    `transcodeTaskId` VARCHAR(128)          NULL COMMENT '转码任务标识（FFmpeg 用 UUID，VOD 用 fileId）',
+
+    -- 标签（JSON 数组）
     `tags`            JSON                  NULL COMMENT '标签数组',
-    `color`           VARCHAR(20)           NULL COMMENT '主色调（封面提取）',
+
     -- 元数据
-    `metadata`        JSON                  NULL COMMENT '扩展元数据（编码格式、帧率等）',
-    -- 可见性与审核
-    `visibility`      VARCHAR(20) DEFAULT 'private' COMMENT '可见性：private/team/shared',
-    `reviewStatus`    TINYINT     DEFAULT 0 COMMENT '审核状态：0=待审核 1=通过 2=拒绝',
+    `metadata`        JSON                  NULL COMMENT '扩展元数据（编码格式/帧率等）',
+
+    -- 可见性与审核（复用文档模块逻辑）
+    `visibility`      VARCHAR(20) DEFAULT 'private' COMMENT 'private/team/shared',
+    `reviewStatus`    TINYINT     DEFAULT 0 COMMENT '0=待审核 1=通过 2=拒绝',
     `reviewMessage`   VARCHAR(500)          NULL COMMENT '审核备注',
     `reviewerId`      BIGINT                NULL COMMENT '审核人ID',
     `reviewTime`      DATETIME              NULL COMMENT '审核时间',
     `publishTime`     DATETIME              NULL COMMENT '发布时间',
+
     -- 统计
     `viewCount`       INT         DEFAULT 0 COMMENT '播放量',
     `downloadCount`   INT         DEFAULT 0 COMMENT '下载量',
-    `isTop`           TINYINT     DEFAULT 0 COMMENT '是否置顶',
-    `isFeatured`      TINYINT     DEFAULT 0 COMMENT '是否精选',
+    `isTop`           TINYINT     DEFAULT 0,
+    `isFeatured`      TINYINT     DEFAULT 0,
+
     -- 时间
     `createTime`      DATETIME    DEFAULT CURRENT_TIMESTAMP,
     `editTime`        DATETIME    DEFAULT CURRENT_TIMESTAMP,
     `updateTime`      DATETIME    DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     `isDelete`        TINYINT     DEFAULT 0 NOT NULL,
+
     -- 索引
     INDEX `idx_userId` (`userId`),
     INDEX `idx_spaceId` (`spaceId`),
     INDEX `idx_categoryId` (`categoryId`),
+    INDEX `idx_fileMd5` (`fileMd5`),
     INDEX `idx_reviewStatus` (`reviewStatus`),
     INDEX `idx_visibility` (`visibility`),
     INDEX `idx_transcodeStatus` (`transcodeStatus`),

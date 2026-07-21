@@ -2,7 +2,7 @@
 <!DOCTYPE mapper
         PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.yzh.aizhikuresourcebackend.mapper.VideoMapper">
+<mapper namespace="generator.mapper.VideoMapper">
 
     <resultMap id="BaseResultMap" type="com.yzh.aizhikuresourcebackend.domain.entity.Video">
             <id property="id" column="id" jdbcType="BIGINT"/>
@@ -16,14 +16,16 @@
             <result property="thumbnailUrl" column="thumbnailUrl" jdbcType="VARCHAR"/>
             <result property="fileSize" column="fileSize" jdbcType="BIGINT"/>
             <result property="fileFormat" column="fileFormat" jdbcType="VARCHAR"/>
+            <result property="fileMd5" column="fileMd5" jdbcType="VARCHAR"/>
             <result property="width" column="width" jdbcType="INTEGER"/>
             <result property="height" column="height" jdbcType="INTEGER"/>
             <result property="duration" column="duration" jdbcType="INTEGER"/>
             <result property="bitrate" column="bitrate" jdbcType="INTEGER"/>
+            <result property="retryCount" column="retryCount" jdbcType="INTEGER"/>
             <result property="transcodeStatus" column="transcodeStatus" jdbcType="VARCHAR"/>
+            <result property="transcodeMode" column="transcodeMode" jdbcType="VARCHAR"/>
             <result property="transcodeTaskId" column="transcodeTaskId" jdbcType="VARCHAR"/>
             <result property="tags" column="tags" jdbcType="OTHER"/>
-            <result property="color" column="color" jdbcType="VARCHAR"/>
             <result property="metadata" column="metadata" jdbcType="OTHER"/>
             <result property="visibility" column="visibility" jdbcType="VARCHAR"/>
             <result property="reviewStatus" column="reviewStatus" jdbcType="TINYINT"/>
@@ -45,13 +47,14 @@
         id,userId,spaceId,
         categoryId,title,description,
         url,hlsUrl,thumbnailUrl,
-        fileSize,fileFormat,width,
-        height,duration,bitrate,
-        transcodeStatus,transcodeTaskId,tags,
-        color,metadata,visibility,
-        reviewStatus,reviewMessage,reviewerId,
-        reviewTime,publishTime,viewCount,
-        downloadCount,isTop,isFeatured,
-        createTime,editTime,updateTime,isDelete
+        fileSize,fileFormat,fileMd5,
+        width,height,duration,
+        bitrate,retryCount,transcodeStatus,
+        transcodeMode,transcodeTaskId,tags,
+        metadata,visibility,reviewStatus,
+        reviewMessage,reviewerId,reviewTime,
+        publishTime,viewCount,downloadCount,
+        isTop,isFeatured,createTime,
+        editTime,updateTime,isDelete
     </sql>
 </mapper>

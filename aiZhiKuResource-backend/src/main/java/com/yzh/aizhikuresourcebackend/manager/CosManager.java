@@ -2,10 +2,15 @@ package com.yzh.aizhikuresourcebackend.manager;
 
 import cn.hutool.core.io.FileUtil;
 import com.qcloud.cos.COSClient;
+import com.qcloud.cos.exception.CosServiceException;
 import com.qcloud.cos.http.HttpMethodName;
 import com.qcloud.cos.model.*;
 import com.qcloud.cos.model.ciModel.persistence.PicOperations;
 import com.yzh.aizhikuresourcebackend.config.CosClientConfig;
+import com.yzh.aizhikuresourcebackend.exception.BusinessException;
+import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
+import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
+import com.yzh.aizhikuresourcebackend.manager.upload.video.model.ComposeSource;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
@@ -13,6 +18,8 @@ import org.springframework.stereotype.Component;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Date;
@@ -34,6 +41,7 @@ public class CosManager {
     private COSClient cosClient;
 
     // ... 一些操作 COS 的方法
+
     /**
      * 上传对象
      *
@@ -112,7 +120,9 @@ public class CosManager {
         return cosClient.putObject(putObjectRequest);
     }
 
-    /** 委托 CosClientConfig.getHost()，避免调用方到处 @Resource 两个 Bean */
+    /**
+     * 委托 CosClientConfig.getHost()，避免调用方到处 @Resource 两个 Bean
+     */
     public String getHost() {
         return cosClientConfig.getHost();
     }
@@ -133,7 +143,7 @@ public class CosManager {
      * 异步删除：交给线程池，主流程立即返回。带 3 次重试。
      * 3 次都失败时仅记录 ERROR 日志（后续可接入告警/巡检脚本手动处理）。
      * 若后续需要"待补偿表 + 定时重放"能力，请引入 OutboxService 并在这里替换 log.error。
-     *
+     * <p>
      * 使用 Spring Boot 自动装配的默认 applicationTaskExecutor；
      * 建议在 AsyncConfig 里为该场景单独配置 cosCleanupExecutor 线程池并改回 @Async("cosCleanupExecutor")。
      */
@@ -189,6 +199,10 @@ public class CosManager {
         return q > 0 ? key.substring(0, q) : key;
     }
 
+    // ======================================================================================
+    // initMultipartUpload / uploadPart / completeMultipartUpload 在我们的分块上传方案中用不到，是标准的 COS 分片 API，如果以后有服务端大文件直传场景（不走 composeObject，比如需要并发上传同一个文件的不同分片到同一个
+    //  session），有状态会话 —— 所有分块绑定同一个 uploadId，session 过期（24h）未完成则分块作废，不支持断点恢复
+
     /**
      * 大文件分片上传初始化
      */
@@ -220,4 +234,121 @@ public class CosManager {
                 cosClientConfig.getBucket(), key, uploadId, parts));
     }
 
+    // =================================================================================================================
+    // putObject / getObject / deleteObject / deleteObjectsByPrefix / composeObject 在我们的分块上传方案中用不到，是标准的 COS API
+
+    /**
+     * 上传字节数组到 COS（小文件/分块用）
+     * 注意：大文件（>50MB）请用 putObject(String, File) 避免内存压力
+     */
+    public PutObjectResult putObject(String key, byte[] data) {
+        return putObject(key, new ByteArrayInputStream(data), data.length);
+    }
+
+    /**
+     * 上传输入流到 COS
+     */
+    public PutObjectResult putObject(String key, InputStream inputStream, long contentLength) {
+        ObjectMetadata metadata = new ObjectMetadata();
+        metadata.setContentLength(contentLength);
+        PutObjectRequest request = new PutObjectRequest(
+                cosClientConfig.getBucket(), key, inputStream, metadata);
+        return cosClient.putObject(request);
+    }
+
+    /**
+     * 下载 COS 对象到本地临时文件（供 FFmpeg 转码使用）
+     * 调用方负责使用后清理临时文件
+     */
+    public File downloadToFile(String key) throws IOException {
+        COSObject cosObject = getObject(key);
+        ThrowUtils.throwIf(cosObject == null || cosObject.getObjectContent() == null,
+                ErrorCode.NOT_FOUND_ERROR, "COS 文件不存在: " + key);
+        // ⚠️ 须用 java.io.File.createTempFile（hutool FileUtil 无两参数版本）
+        File tmpFile = File.createTempFile("cos_download_", ".tmp");
+        FileUtil.writeFromStream(cosObject.getObjectContent(), tmpFile);
+        return tmpFile;
+    }
+
+    /**
+     * 判断 COS 对象是否存在
+     */
+    public boolean objectExists(String key) {
+        try {
+            cosClient.getObjectMetadata(cosClientConfig.getBucket(), key);
+            return true;
+        } catch (CosServiceException e) {
+            if ("NoSuchKey".equals(e.getErrorCode())) return false;
+            throw e;
+        }
+    }
+
+    /**
+     * 获取 COS 对象大小（字节），用于分块合并校验
+     */
+    public long getObjectSize(String key) {
+        return cosClient.getObjectMetadata(cosClientConfig.getBucket(), key).getContentLength();
+    }
+
+    /**
+     * 按前缀批量删除（清理 HLS 目录 / 分块临时目录）
+     * 自动处理分页（COS listObjects 单次最多 1000 条）
+     */
+    public void deleteObjectsByPrefix(String prefix) {
+        String bucket = cosClientConfig.getBucket();
+        ListObjectsRequest listReq = new ListObjectsRequest();
+        listReq.setBucketName(bucket);
+        listReq.setPrefix(prefix);
+        ObjectListing listing;
+        do {
+            listing = cosClient.listObjects(listReq);
+            for (COSObjectSummary obj : listing.getObjectSummaries()) {
+                cosClient.deleteObject(bucket, obj.getKey());
+            }
+            listReq.setMarker(listing.getNextMarker());
+        } while (listing.isTruncated());
+    }
+
+    /**
+     * COS 服务端合并分块（用于分块上传 Phase 2）
+     * <p>
+     * 方案：InitiateMultipartUpload + CopyPartRequest + CompleteMultipartUpload
+     * 为什么不用 ComposeObjectRequest？
+     * ComposeObjectRequest 不存在于基础 cos_api 包（属于 CI 数据万象模块），
+     * 必须额外引入 cos_ci 依赖。本文案用 COS 标准分片 API 实现相同效果：
+     * 每个分块通过 CopyPart 在 COS 服务端复制到新 MultipartUpload 的各 Part，
+     * 最后 CompleteMultipartUpload 合并——全程不经过后端带宽。
+     */
+    public void composeObject(List<ComposeSource> sources, String targetKey) {
+        String bucket = cosClientConfig.getBucket();
+        // 1. 初始化分片合并上传
+        String uploadId = cosClient.initiateMultipartUpload(
+                new InitiateMultipartUploadRequest(bucket, targetKey)).getUploadId();
+        try {
+            List<PartETag> partETags = new ArrayList<>();
+            // 2. 逐块 CopyPart（COS 服务端复制，零带宽经过后端）
+            for (int i = 0; i < sources.size(); i++) {
+                ComposeSource src = sources.get(i);
+                CopyPartRequest copyReq = new CopyPartRequest();
+                copyReq.setSourceBucketName(src.getBucket());
+                copyReq.setSourceKey(src.getKey());
+                copyReq.setDestinationBucketName(bucket);
+                copyReq.setDestinationKey(targetKey);
+                copyReq.setUploadId(uploadId);
+                copyReq.setPartNumber(i + 1);
+                // ⚠️ CopyPartRequest 的 copyPart 方法需要 COSClient.copyPart()
+                //    但 cos_api 直接暴露了 CopyPart，见下方说明
+                CopyPartResult result = cosClient.copyPart(copyReq);
+                partETags.add(new PartETag(result.getPartNumber(), result.getETag()));
+            }
+            // 3. 完成合并
+            cosClient.completeMultipartUpload(
+                    new CompleteMultipartUploadRequest(bucket, targetKey, uploadId, partETags));
+        } catch (Exception e) {
+            cosClient.abortMultipartUpload(
+                    new AbortMultipartUploadRequest(bucket, targetKey, uploadId));
+            log.error("COS 分块合并失败: targetKey={}", targetKey, e);
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "文件合并失败");
+        }
+    }
 }

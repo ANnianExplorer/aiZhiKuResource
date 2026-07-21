@@ -11,13 +11,14 @@ import java.util.Date;
 
 /**
  * 视频资源表
+ *
  * @TableName video
  */
-@TableName(value ="video")
+@TableName(value = "video")
 @Data
 public class Video implements Serializable {
     /**
-     * id
+     * 主键ID
      */
     @TableId(type = IdType.ASSIGN_ID)
     private Long id;
@@ -48,29 +49,34 @@ public class Video implements Serializable {
     private String description;
 
     /**
-     * 视频存储URL（原始文件或HLS主播放列表）
+     * COS 原始文件 key（上传后填充）
      */
     private String url;
 
     /**
-     * HLS 播放列表 URL（m3u8）
+     * HLS m3u8 播放列表 COS key（转码后填充）
      */
     private String hlsUrl;
 
     /**
-     * 封面图URL
+     * 封面图 URL（FFmpeg 截帧后上传 COS）
      */
     private String thumbnailUrl;
 
     /**
-     * 原始文件大小(字节)
+     * 原始文件大小（字节）
      */
     private Long fileSize;
 
     /**
-     * 原始格式：mp4/avi/mov/mkv
+     * 原始格式：mp4/avi/mov/mkv/wmv/flv
      */
     private String fileFormat;
+
+    /**
+     * 文件 MD5（秒传去重用）
+     */
+    private String fileMd5;
 
     /**
      * 视频宽度
@@ -83,22 +89,32 @@ public class Video implements Serializable {
     private Integer height;
 
     /**
-     * 时长(秒)
+     * 时长（秒）
      */
     private Integer duration;
 
     /**
-     * 码率(kbps)
+     * 码率（kbps）
      */
     private Integer bitrate;
 
     /**
-     * 转码状态：pending/processing/completed/failed
+     * 转码重试次数（≥3 标记 failed）
+     */
+    private Integer retryCount;
+
+    /**
+     * pending/processing/completed/failed
      */
     private String transcodeStatus;
 
     /**
-     * 云点播任务ID
+     * 转码策略：ffmpeg / vod / cos-ci
+     */
+    private String transcodeMode;
+
+    /**
+     * 转码任务标识（FFmpeg 用 UUID，VOD 用 fileId）
      */
     private String transcodeTaskId;
 
@@ -108,22 +124,17 @@ public class Video implements Serializable {
     private Object tags;
 
     /**
-     * 主色调（封面提取）
-     */
-    private String color;
-
-    /**
-     * 扩展元数据（编码格式、帧率等）
+     * 扩展元数据（编码格式/帧率等）
      */
     private Object metadata;
 
     /**
-     * 可见性：private/team/shared
+     * private/team/shared
      */
     private String visibility;
 
     /**
-     * 审核状态：0=待审核 1=通过 2=拒绝
+     * 0=待审核 1=通过 2=拒绝
      */
     private Integer reviewStatus;
 

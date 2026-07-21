@@ -12,6 +12,7 @@ spring:
     active: local # 激活开发环境配置
   application:
     name: aiZhiKuResource-backend
+    version: 1.0.0
   servlet:
     multipart:
       # 文件上传最大限制
