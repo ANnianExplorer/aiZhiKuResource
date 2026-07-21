@@ -2,26 +2,23 @@ package com.yzh.aizhikuresourcebackend.service;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.IService;
-import com.yzh.aizhikuresourcebackend.domain.dto.video.VideoEditRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.video.VideoQueryRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.video.VideoReviewRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.video.VideoUploadRequest;
+import com.yzh.aizhikuresourcebackend.domain.dto.video.*;
 import com.yzh.aizhikuresourcebackend.domain.entity.Video;
 import com.yzh.aizhikuresourcebackend.domain.vo.video.VideoVO;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
-* @author yzh
-* @description 针对表【video(视频资源表)】的数据库操作Service
-* @createDate 2026-07-07 17:46:17
-*/
+ * @author yzh
+ * @description 针对表【video(视频资源表)】的数据库操作Service
+ * @createDate 2026-07-07 17:46:17
+ */
 public interface VideoService extends IService<Video> {
 
     /**
      * 上传视频
      *
-     * @param file 视频文件
-     * @param req 上传参数
+     * @param file   视频文件
+     * @param req    上传参数
      * @param userId 用户 ID
      * @return 视频信息
      */
@@ -30,16 +27,16 @@ public interface VideoService extends IService<Video> {
     /**
      * 获取视频信息
      *
-     * @param id 视频 ID
+     * @param video    视频
      * @param viewerId 访问者 ID
      * @return 视频信息
      */
-    VideoVO getVideoVO(Long id, Long viewerId);
+    VideoVO getVideoVO(Video video, Long viewerId);
 
     /**
      * 删除视频
      *
-     * @param id 视频 ID
+     * @param id     视频 ID
      * @param userId 用户 ID
      */
     void deleteVideo(Long id, Long userId);
@@ -47,7 +44,7 @@ public interface VideoService extends IService<Video> {
     /**
      * 编辑视频
      *
-     * @param req 编辑参数
+     * @param req    编辑参数
      * @param userId 用户 ID
      */
     void editVideo(VideoEditRequest req, Long userId);
@@ -55,7 +52,7 @@ public interface VideoService extends IService<Video> {
     /**
      * 获取公开视频信息
      *
-     * @param request    查询请求
+     * @param request 查询请求
      * @return 视频信息
      */
     Page<VideoVO> listPublicVideoVoByPage(VideoQueryRequest request);
@@ -63,18 +60,33 @@ public interface VideoService extends IService<Video> {
     /**
      * 获取视频列表
      *
-     * @param request    查询请求
+     * @param request 查询请求
      * @return 视频列表
      */
-    Page<Video>   listVideoByPage(VideoQueryRequest request);
+    Page<Video> listVideoByPage(VideoQueryRequest request);
 
     /**
      * 视频审核
      *
-     * @param request    审核请求
-     * @param adminId    管理员id
+     * @param request 审核请求
+     * @param adminId 管理员id
      */
     void doVideoReview(VideoReviewRequest request, Long adminId);
 
 
+    /**
+     * 判断视频是否公开
+     *
+     * @param video 视频
+     * @return 是否公开
+     */
+    boolean isVideoPublic(Video video);
+
+    /**
+     * 更新视频
+     *
+     * @param videoUpdateRequest 更新参数
+     * @param userId             用户 ID
+     */
+    void updateVideo(VideoUpdateRequest videoUpdateRequest, Long userId);
 }

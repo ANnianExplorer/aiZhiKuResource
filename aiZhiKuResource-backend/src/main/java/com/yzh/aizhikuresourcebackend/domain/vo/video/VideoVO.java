@@ -26,6 +26,7 @@ public class VideoVO implements Serializable {
     private Long userId;
     private Long spaceId;
     private Long categoryId;
+    private String url;
     private String categoryName;       // 冗余字段，避免前端二次查（§17.9）
     private String title;
     private String description;
@@ -53,19 +54,26 @@ public class VideoVO implements Serializable {
     // 空间权限列表（Sa-Token 空间 RBAC，对齐 PictureVO.permissionList）
     private List<String> permissionList = new ArrayList<>();
 
-    // 互动计数（P1 引入 InteractionCountService 后填充，默认 0）
-    private Integer viewCount;
-    private Integer likeCount;
-    private Integer favoriteCount;
-    private Integer commentCount;
+//    // 互动计数（P1 引入 InteractionCountService 后填充，默认 0）
+//    private Integer viewCount;
+//    private Integer likeCount;
+//    private Integer favoriteCount;
+//    private Integer commentCount;
 
-    // 当前用户视角状态（需 viewerId，游客默认 false）
-    private Boolean hasLiked;
-    private Boolean hasFavorited;
+//    // 当前用户视角状态（需 viewerId，游客默认 false）
+//    private Boolean hasLiked;
+//    private Boolean hasFavorited;
 
-    // 云点播签名播放凭证（时效 5 分钟，仅 transcodeStatus=completed 时下发）
+    // 🔀 策略通用播放 URL（FFmpeg/CI → CDN 直链或时间戳鉴权，VOD → PSign 凭证）
+    //    仅 transcodeStatus=completed 时下发，前端按 transcodeMode 选择播放器
+    private String playUrl;
+    // 转码策略标识：ffmpeg / vod / cos-ci（前端据此选择 hls.js 或 TCPlayer）
+    private String transcodeMode;
+
+    // ── 以下两个为 VOD 模式专用（FFmpeg/CI 模式为 null） ──
+    /** 云点播签名播放凭证（与 playUrl 含义相同，仅 VOD 策略填充） */
     private String playTicket;
-    // 云点播 fileId（前端 TCPlayer SDK 需要此字段）
+    /** 云点播 fileId（前端 TCPlayer SDK 需要此字段，来自 transcodeTaskId） */
     private String vodFileId;
 
     private static final long serialVersionUID = 1L;

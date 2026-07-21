@@ -1,133 +1,846 @@
 package com.yzh.aizhikuresourcebackend.service.impl;
 
+import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.io.FileUtil;
+import cn.hutool.core.util.ObjUtil;
+import cn.hutool.core.util.ObjectUtil;
+import cn.hutool.core.util.StrUtil;
+import cn.hutool.json.JSONUtil;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
-import com.yzh.aizhikuresourcebackend.domain.dto.video.VideoEditRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.video.VideoQueryRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.video.VideoReviewRequest;
-import com.yzh.aizhikuresourcebackend.domain.dto.video.VideoUploadRequest;
-import com.yzh.aizhikuresourcebackend.domain.entity.Video;
+import com.yzh.aizhikuresourcebackend.constant.FileConstant;
+import com.yzh.aizhikuresourcebackend.constant.SortFieldsConstant;
+import com.yzh.aizhikuresourcebackend.domain.dto.tag.ResourceTagSetRequest;
+import com.yzh.aizhikuresourcebackend.domain.dto.tag.ResourceTagsQueryRequest;
+import com.yzh.aizhikuresourcebackend.domain.dto.video.*;
+import com.yzh.aizhikuresourcebackend.domain.entity.*;
+import com.yzh.aizhikuresourcebackend.domain.enums.*;
+import com.yzh.aizhikuresourcebackend.domain.vo.video.UploadVideoResult;
 import com.yzh.aizhikuresourcebackend.domain.vo.video.VideoVO;
+import com.yzh.aizhikuresourcebackend.exception.BusinessException;
+import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
+import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.manager.CosManager;
+import com.yzh.aizhikuresourcebackend.manager.spaceAuth.StpKit;
+import com.yzh.aizhikuresourcebackend.manager.spaceAuth.constant.SpaceUserPermissionConstant;
+import com.yzh.aizhikuresourcebackend.manager.upload.FileAccessService;
 import com.yzh.aizhikuresourcebackend.manager.upload.video.VideoProcessingStrategy;
+import com.yzh.aizhikuresourcebackend.manager.upload.video.VideoUploadTemplate;
 import com.yzh.aizhikuresourcebackend.mapper.VideoMapper;
-import com.yzh.aizhikuresourcebackend.service.*;
+import com.yzh.aizhikuresourcebackend.service.ResourceTagService;
+import com.yzh.aizhikuresourcebackend.service.SpaceService;
+import com.yzh.aizhikuresourcebackend.service.UserService;
+import com.yzh.aizhikuresourcebackend.service.VideoService;
 import jakarta.annotation.Resource;
+import lombok.extern.slf4j.Slf4j;
+import org.redisson.api.RLock;
+import org.redisson.api.RedissonClient;
+import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
-/**
-* @author yzh
-* @description 针对表【video(视频资源表)】的数据库操作Service实现
-* @createDate 2026-07-07 17:46:17
-*/
-@Service
-public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements VideoService{
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
-    // 🔀 策略模式：Spring 按 video.mode 自动注入对应实现
-    //    不导入任何具体策略类，只依赖接口
+/**
+ * @author yzh
+ * @description 针对表【video(视频资源表)】的数据库操作Service实现
+ * @createDate 2026-07-07 17:46:17
+ */
+@Service
+@Slf4j
+public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements VideoService {
+
+    // 秒传去重锁的 key 前缀
+    private static final String CAS_LOCK_PREFIX = "aiZhiKu:video:cas:lock:";
+    // 文件大小限制 500 MB
+    private static final long MAX_FILE_SIZE = 500 * 1024 * 1024;
+
+    // 🔀 策略模式：Spring 按 video.mode 自动注入对应实现，不导入任何具体策略类
     @Resource
     private VideoProcessingStrategy videoStrategy;
 
-    @Resource private TransactionTemplate transactionTemplate;
-
-    @Resource private CosManager cosManager;
-
-    @Resource private ResourceTagService resourceTagService;
-
-    @Resource private CategoryService categoryService;
-
-    @Resource private SpaceService spaceService;
-
-    @Resource private UserService userService;
+    @Resource
+    private TransactionTemplate transactionTemplate;
+    @Resource
+    private CosManager cosManager;
+    @Resource
+    private FileAccessService fileAccessService;
+    @Resource
+    private ResourceTagService resourceTagService;
+    @Resource
+    private SpaceService spaceService;
+    @Resource
+    private UserService userService;
+    @Resource
+    private CategoryServiceImpl categoryService;
+    @Resource
+    private RedissonClient redissonClient;
+    @Resource
+    private VideoUploadTemplate videoUploadTemplate;
 
     // ── 配置 ──
     @Value("${video.upload.max-size:524288000}")  // 默认 500MB
     private long maxUploadSize;
 
+    @Value("${video.mode:ffmpeg}")  // 默认 FFmpeg 模式
+    private String videoMode;
+
     // ═══════════════════════════════════════════════════════════
     // 上传（公共逻辑 + 策略差异点）
+    // 差异：afterCommit 触发转码，而非仅删旧文件
     // ═══════════════════════════════════════════════════════════
 
     /**
      * 上传视频
-     * @param file 视频文件
-     * @param req 上传参数
+     *
+     * @param file   视频文件
+     * @param req    上传参数
      * @param userId 用户 ID
      * @return 视频信息
      */
     @Override
     public VideoVO uploadVideo(MultipartFile file, VideoUploadRequest req, Long userId) {
-        return null;
+        // 1. 参数与空间容量预检（无事务，对齐 DocumentServiceImpl.preCheckUpload）
+        Long spaceId = req.getSpaceId();
+        preCheckUpload(file, spaceId, userId);
+
+        // 2. 判断是否是首次上传，根据数据库
+        Long videoId = null;
+        if (req.getId() != null) {
+            videoId = req.getId();
+        }
+        Video oldVideo = null;
+
+        // 提取 key，后续传进 doPersistUpload
+        String oldCosKey = null;
+        Long oldFileSize = 0L;
+        if (videoId != null) {
+            oldVideo = this.getById(videoId);
+            ThrowUtils.throwIf(oldVideo == null, ErrorCode.NOT_FOUND_ERROR);
+            ThrowUtils.throwIf(ObjUtil.notEqual(oldVideo.getSpaceId(), spaceId),
+                    ErrorCode.OPERATION_ERROR, "空间不一致");
+            oldCosKey = oldVideo.getUrl().replace(cosManager.getObjectUrl() + "/", "");
+            oldFileSize = oldVideo.getFileSize();
+        }
+
+        // 3. 上传视频到 cos，事务外
+        String pathPrefix = buildPathPrefix(userId, spaceId);
+
+        UploadVideoResult uploadResult;
+        try {
+            uploadResult = videoUploadTemplate.uploadVideo(file, pathPrefix);
+        } catch (Exception e) {
+            log.error("视频 COS 上传失败: userId={}", userId, e);
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "上传视频失败");
+        }
+        // 4. MD5 秒传去重 + 数据库持久化（事务内）
+        String fileMd5 = uploadResult.getFileMd5();
+        RLock lock = redissonClient.getLock(CAS_LOCK_PREFIX + fileMd5);
+        Video persisted;
+        try {
+            lock.lock(3, TimeUnit.SECONDS); // 锁 3 秒
+
+            // 5. 判断是否有 重复文件
+            Video existing = this.getOne(new LambdaQueryWrapper<Video>()
+                    .eq(Video::getFileMd5, fileMd5)
+                    .eq(Video::getUserId, userId)
+                    .last("LIMIT 1"));
+            if (existing != null) {
+                // 用户已经有了 该文件，直接复用相关的文件Url，删除新上传的 重复的 video 文件
+                cosManager.deleteObjectAsync(uploadResult.getCosKey());
+                return getVideoVO(existing, userId);
+            }
+            if (oldVideo != null) {
+                oldFileSize = oldVideo.getFileSize();
+            }
+
+            // 6. 事务内控制完成视频保持和空间信息更新（要判断是否有空间）
+            // DB 落库 + 容量更新 + 标签等关联
+            persisted = doPersistUpload(req, userId, uploadResult, videoId, oldFileSize, spaceId, oldCosKey);
+        } finally {
+            if (lock.isHeldByCurrentThread()) {
+                lock.unlock();
+            }
+        }
+        // 7. 事务外副作用：发事件（触发 AI 审核、工作流、Elasticsearch 索引 等）
+        // todo 发送事件，需要自定义 DocumentUploadedEvent 类，需自行定义（extends ApplicationEvent 或普通 POJO 均可）
+        // applicationEventPublisher.publishEvent(new DocumentUploadedEvent(persisted));
+        return getVideoVO(persisted, userId);
     }
 
     /**
-     * 获取视频信息
-     * @param id 视频 ID
+     * 持久化上传结果
+     *
+     * @param result      上传结果
+     * @param oldCosKey   旧视频的 COS Key
+     * @param oldFileSize 旧视频的文件大小
+     * @param req         上传参数
+     * @param userId      用户 ID
+     * @param spaceId     空间 ID
+     * @return 持久化后的视频
+     */
+    private Video doPersistUpload(VideoUploadRequest req, Long userId,
+                                  UploadVideoResult result, Long videoId, Long oldFileSize, Long spaceId, String oldCosKey) {
+        return transactionTemplate.execute(status -> {
+            try {
+                Video video = new Video();
+                video.setUserId(userId);
+                video.setSpaceId(spaceId);
+                video.setTitle(req.getTitle());
+                video.setUrl(result.getUrl());
+                video.setFileSize(result.getFileSize());
+                video.setFileFormat(result.getFileFormat());
+                if (result.getMetadata() != null) {
+                    video.setDuration(result.getMetadata().getDuration());
+                    video.setWidth(result.getMetadata().getWidth());
+                    video.setHeight(result.getMetadata().getHeight());
+                    video.setBitrate(result.getMetadata().getBitrate());
+                    video.setFileMd5(result.getMetadata().getFileMd5());
+                }
+                video.setVisibility(resolveDefaultVisibility(req.getSpaceId()));
+                video.setTranscodeStatus(TranscodeStatusEnum.PENDING.getValue());
+                video.setTranscodeMode(videoMode);
+                User loginUser = userService.getById(userId);
+                fillReviewInfo(video, loginUser);
+
+                // 如果是更新
+                if (videoId != null) {
+                    // 加入更多字段
+                    video.setId(videoId);
+                    video.setEditTime(new Date());
+
+                    // 事务提交之后才删除旧的 COS 文件，保证 DB 回滚时文件不会丢
+                    if (StrUtil.isNotBlank(oldCosKey)) {
+                        final String keyToDelete = oldCosKey;
+                        TransactionSynchronizationManager.registerSynchronization(
+                                new TransactionSynchronization() {
+                                    @Override
+                                    public void afterCommit() {
+                                        cosManager.deleteObjectAsync(keyToDelete);
+                                    }
+                                }
+                        );
+                    }
+                }
+                boolean b = this.saveOrUpdate(video);
+                ThrowUtils.throwIf(!b, ErrorCode.OPERATION_ERROR, "保存视频失败");
+                if (spaceId != null) {
+                    boolean update = spaceService.lambdaUpdate()
+                            .eq(Space::getId, spaceId)
+                            .setSql("totalSize = totalSize + " + video.getFileSize() + " - " + oldFileSize)
+                            .setSql("totalCount = totalCount + " + (videoId != null ? 1 : 0))
+                            .update();
+                    ThrowUtils.throwIf(!update, ErrorCode.OPERATION_ERROR, "更新空间信息失败");
+                }
+                // 🔀 差异点：事务提交后异步触发转码（对齐 afterCommit 模式）
+                TransactionSynchronizationManager.registerSynchronization(
+                        new TransactionSynchronization() {
+                            @Override
+                            public void afterCommit() {
+                                video.setTranscodeStatus(TranscodeStatusEnum.PROCESSING.getValue());
+                                updateById(video);
+                                videoStrategy.triggerTranscode(video);
+                            }
+                        });
+                return video;
+            } catch (Exception e) {
+                status.setRollbackOnly();
+                cosManager.deleteObjectAsync(result.getCosKey()); // 补偿清理
+                if (e instanceof BusinessException) throw (BusinessException) e;
+                throw new BusinessException(ErrorCode.SYSTEM_ERROR, "保存视频失败");
+            }
+        });
+    }
+
+    /**
+     * 获取视频信息 VO
+     *
+     * @param video    视频
      * @param viewerId 访问者 ID
      * @return 视频信息
      */
     @Override
-    public VideoVO getVideoVO(Long id, Long viewerId) {
-        return null;
+    public VideoVO getVideoVO(Video video, Long viewerId) {
+        ThrowUtils.throwIf(video == null, ErrorCode.NOT_FOUND_ERROR, "视频不存在");
+        boolean isPublic = isVideoPublic(video);
+        return buildVO(video, isPublic, viewerId, null);
     }
 
     /**
      * 删除视频
-     * @param id 视频 ID
+     *
+     * @param id     视频 ID
      * @param userId 用户 ID
      */
     @Override
     public void deleteVideo(Long id, Long userId) {
+        Video oldVideo = this.getById(id);
+        ThrowUtils.throwIf(oldVideo == null, ErrorCode.NOT_FOUND_ERROR, "视频不存在");
+        // 权限校验已由 Sa-Token 注解拦截
 
+        transactionTemplate.execute(status -> {
+            boolean result = this.removeById(id);
+            ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR, "删除视频失败");
+            if (oldVideo.getSpaceId() != null) {
+                boolean update = spaceService.lambdaUpdate()
+                        .eq(Space::getId, oldVideo.getSpaceId())
+                        .setSql("totalSize = totalSize - " + oldVideo.getFileSize())
+                        .setSql("totalCount = totalCount - 1")
+                        .update();
+                ThrowUtils.throwIf(!update, ErrorCode.OPERATION_ERROR, "更新空间信息失败");
+            }
+
+            // afterCommit：🔀 差异点 — 策略异步删媒体（FFmpeg/CI → COS 文件，VOD → DeleteMedia API）
+            TransactionSynchronizationManager.registerSynchronization(
+                    new TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            videoStrategy.deleteMediaAsync(oldVideo);
+                        }
+                    });
+            return true;
+        });
     }
 
     /**
      * 编辑视频
-     * @param req 编辑请求
+     *
+     * @param req    编辑请求
      * @param userId 用户 ID
      */
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void editVideo(VideoEditRequest req, Long userId) {
+        ThrowUtils.throwIf(req == null, ErrorCode.PARAMS_ERROR, "参数为空");
+        Long id = req.getId();
+        String title = req.getTitle();
+        String description = req.getDescription();
+        Long categoryId = req.getCategoryId();
+        List<String> tags = req.getTags();
+        String visibility = req.getVisibility();
+        ThrowUtils.throwIf(id == null, ErrorCode.PARAMS_ERROR, "视频id不能为空");
+        Video video = this.getById(id);
+        ThrowUtils.throwIf(video == null, ErrorCode.NOT_FOUND_ERROR, "视频不存在");
+        ThrowUtils.throwIf(!Objects.equals(video.getUserId(), userId),
+                ErrorCode.NO_AUTH_ERROR, "无权限");
 
+        // null-guard 赋值（对齐 DocumentServiceImpl）
+        if (StrUtil.isNotBlank(title)) video.setTitle(title);
+        if (description != null) video.setDescription(description);
+        if (categoryId != null) video.setCategoryId(categoryId);
+        video.setEditTime(new Date());
+
+        // 可见性校验（对齐 DocumentServiceImpl.validateDocumentVisibility）
+        if (StrUtil.isNotBlank(visibility)) {
+            ThrowUtils.throwIf(!ResourceVisibilityEnum.getValues().contains(visibility),
+                    ErrorCode.PARAMS_ERROR, "visibility 非法值");
+            validateVideoVisibility(visibility, video.getSpaceId());
+            video.setVisibility(visibility);
+        }
+
+        // 更新标签（对齐 DocumentServiceImpl）
+        if (tags != null) {
+            ResourceTagSetRequest tagReq = new ResourceTagSetRequest();
+            tagReq.setTargetType(ResourceTypeEnum.VIDEO.getValue());
+            tagReq.setTargetId(id);
+            tagReq.setTags(tags);
+            resourceTagService.setResourceTags(tagReq, userId);
+            video.setTags(JSONUtil.toJsonStr(tags));
+        }
+
+        // 审核信息（对齐 DocumentServiceImpl.fillReviewInfo）
+        fillReviewInfo(video, userService.getById(userId));
+        boolean b = this.updateById(video);
+        ThrowUtils.throwIf(!b, ErrorCode.OPERATION_ERROR, "更新视频失败");
     }
+
+
+    /**
+     * 更新视频
+     *
+     * @param videoUpdateRequest 视频更新请求
+     * @param adminId             用户 ID
+     */
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateVideo(VideoUpdateRequest videoUpdateRequest, Long adminId) {
+        ThrowUtils.throwIf(videoUpdateRequest == null, ErrorCode.PARAMS_ERROR, "参数为空");
+        Long id = videoUpdateRequest.getId();
+        ThrowUtils.throwIf(id == null, ErrorCode.PARAMS_ERROR, "视频id不能为空");
+        Video oldVideo = this.getById(id);
+        ThrowUtils.throwIf(oldVideo == null, ErrorCode.NOT_FOUND_ERROR, "视频不存在");
+        // 保存修改前的标签值用于后续比较（getTags() 返回 Object 类型，存的是 JSON 字符串）
+        String oldTagsStr = oldVideo.getTags() != null ? oldVideo.getTags().toString() : null;
+        if (StrUtil.isNotBlank(videoUpdateRequest.getTitle())) oldVideo.setTitle(videoUpdateRequest.getTitle());
+        if (StrUtil.isNotBlank(videoUpdateRequest.getDescription())) oldVideo.setDescription(videoUpdateRequest.getDescription());
+        if (videoUpdateRequest.getCategoryId() != null) oldVideo.setCategoryId(videoUpdateRequest.getCategoryId());
+        List<String> tags = videoUpdateRequest.getTags();
+        // 更新标签
+        if (tags != null) {
+            ResourceTagSetRequest resourceTagSetRequest = new ResourceTagSetRequest();
+            resourceTagSetRequest.setTargetType(ResourceTypeEnum.DOCUMENT.getValue());
+            resourceTagSetRequest.setTargetId(videoUpdateRequest.getId());
+            resourceTagSetRequest.setTags(tags);
+            resourceTagService.setResourceTags(
+                    resourceTagSetRequest,
+                    adminId
+            );
+            oldVideo.setTags(JSONUtil.toJsonStr(tags));
+        }
+        oldVideo.setEditTime(new Date());
+
+        // 添加审核信息
+        this.fillReviewInfo(oldVideo, userService.getById(adminId));
+
+        // 如果tags更新了，审核信息加上管理员修改了tags
+        if (tags != null && !JSONUtil.toJsonStr(tags).equals(oldTagsStr)) {
+            oldVideo.setReviewMessage(oldVideo.getReviewMessage() + "\n 同时管理员修改了标签");
+        }
+
+        boolean b = this.updateById(oldVideo);
+        ThrowUtils.throwIf(!b, ErrorCode.OPERATION_ERROR, "更新视频失败");
+    }
+
 
     /**
      * 获取公开视频信息
+     *
      * @param request 查询请求
      * @return 视频信息
      */
     @Override
     public Page<VideoVO> listPublicVideoVoByPage(VideoQueryRequest request) {
-        return null;
+        ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR, "参数为空");
+        // 构建分页对象
+        int current = request.getCurrent();
+        int size = request.getPageSize();
+
+        // 限制爬虫
+        ThrowUtils.throwIf(size > 20, ErrorCode.PARAMS_ERROR, "禁止非法采集信息");
+
+        // 空间权限与公开可见范围
+        Long spaceId = request.getSpaceId();
+        boolean hasSpaceView = spaceId != null
+                && StpKit.SPACE.hasPermission(SpaceUserPermissionConstant.RESOURCE_VIEW);
+
+        if (spaceId == null) {
+            // 首页/公共广场：公共库 + 各空间已共享且审核通过的视频（不设 bePublic，避免排除空间内共享视频）
+            request.setReviewStatus(VideoReviewStatusEnum.PASS.getValue());
+            request.setVisibility(ResourceVisibilityEnum.SHARED.getValue());
+        } else if (!hasSpaceView) {
+            // 匿名或无空间权限：仅可看该空间内已共享且审核通过的视频
+            request.setReviewStatus(VideoReviewStatusEnum.PASS.getValue());
+            request.setVisibility(ResourceVisibilityEnum.SHARED.getValue());
+        }
+        // else：空间成员，保留请求原条件，可查看空间内全部视频
+
+        Page<Video> page = this.page(new Page<>(current, size), getQueryWrapper(request));
+        return this.getVideoVOPage(page, request);
+    }
+
+    /**
+     * 获取视频列表（VO）
+     *
+     * @param request 搜索参数
+     * @return 分页结果
+     */
+    private Page<VideoVO> getVideoVOPage(Page<Video> page, VideoQueryRequest request) {
+        Page<VideoVO> pageVO = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
+
+        List<Video> videoList = page.getRecords();
+        if (CollUtil.isEmpty(videoList)) {
+            return pageVO;
+        }
+
+        Set<Long> userIdSet = videoList.stream()
+                .map(Video::getUserId)
+                .filter(ObjUtil::isNotNull)
+                .collect(Collectors.toSet());
+        Map<Long, User> userMap = userService.listByIds(userIdSet)
+                .stream()
+                .collect(Collectors.toMap(User::getId, user -> user, (a, b) -> a));
+
+        Long viewerId = request.getUserId();
+        List<VideoVO> videoVOList = videoList.stream()
+                // todo 有 N+1 查询问题，后续可优化为批量查询用户信息
+                .map(video -> buildVO(
+                        video,
+                        isVideoPublic(video),
+                        viewerId,
+                        userMap.get(video.getUserId())
+                ))
+                .toList();
+
+        pageVO.setRecords(videoVOList);
+        return pageVO;
     }
 
     /**
      * 获取视频列表
+     *
      * @param request 查询请求
      * @return 视频列表
      */
     @Override
     public Page<Video> listVideoByPage(VideoQueryRequest request) {
-        return null;
+        ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR, "参数为空");
+        int current = request.getCurrent();
+        int size = request.getPageSize();
+        QueryWrapper<Video> queryWrapper = this.getQueryWrapper(request);
+        return this.page(new Page<>(current, size), queryWrapper);
+    }
+
+    /**
+     * 构建查询条件
+     */
+    private QueryWrapper<Video> getQueryWrapper(VideoQueryRequest videoQueryRequest) {
+        QueryWrapper<Video> queryWrapper = new QueryWrapper<>();
+        if (videoQueryRequest == null) {
+            return queryWrapper;
+        }
+        Long id = videoQueryRequest.getId();
+        String title = videoQueryRequest.getTitle();
+        String searchText = videoQueryRequest.getSearchText();
+        String fileFormat = videoQueryRequest.getFileFormat();
+        Long categoryId = videoQueryRequest.getCategoryId();
+        List<String> tags = videoQueryRequest.getTags();
+        Integer reviewStatus = videoQueryRequest.getReviewStatus();
+        Long spaceId = videoQueryRequest.getSpaceId();
+        Long userId = videoQueryRequest.getUserId();
+        String transcodeStatus = videoQueryRequest.getTranscodeStatus();
+        String transcodeMode = videoQueryRequest.getTranscodeMode();
+        Date startTime = videoQueryRequest.getStartTime();
+        Date endTime = videoQueryRequest.getEndTime();
+        String sortField = videoQueryRequest.getSortField();
+        String sortOrder = videoQueryRequest.getSortOrder();
+
+        // 所属判断
+        boolean isPublic = videoQueryRequest.isBePublic();
+        boolean isSpace = videoQueryRequest.isBeSpace();
+        String visibility = videoQueryRequest.getVisibility();
+        queryWrapper.eq(StrUtil.isNotBlank(visibility), "visibility", visibility);
+        queryWrapper.isNull(isPublic, "spaceId");// 如果是公共，则spaceId为null
+        //queryWrapper.isNull(isSpace, "reviewerName");// 私有，不需要审核人，则reviewerName为null
+
+        // 创建查询条件
+        queryWrapper.eq(ObjectUtil.isNotEmpty(id), "id", id);
+        queryWrapper.eq(ObjectUtil.isNotEmpty(userId), "userId", userId);
+        queryWrapper.eq(ObjectUtil.isNotEmpty(spaceId), "spaceId", spaceId);
+        queryWrapper.eq(StrUtil.isNotBlank(fileFormat), "fileFormat", fileFormat);
+        queryWrapper.like(StrUtil.isNotBlank(title), "title", title);
+        queryWrapper.eq(ObjectUtil.isNotEmpty(reviewStatus), "reviewStatus", reviewStatus);
+        queryWrapper.eq(ObjectUtil.isNotEmpty(categoryId), "categoryId", categoryId);
+        queryWrapper.eq(StrUtil.isNotBlank(transcodeStatus), "transcodeStatus", transcodeStatus);
+        queryWrapper.eq(StrUtil.isNotBlank(transcodeMode), "transcodeMode", transcodeMode);
+        queryWrapper.ge(ObjUtil.isNotEmpty(startTime), "editTime", startTime);
+        queryWrapper.lt(ObjUtil.isNotEmpty(endTime), "editTime", endTime);
+        // 模糊查询
+        if (StrUtil.isNotBlank(searchText)) {
+            queryWrapper.and(wrapper -> wrapper.like("title", searchText)
+                    .or().like("description", searchText));
+        }
+        // 标签
+        if (CollUtil.isNotEmpty(tags)) {
+            tags.forEach(tag -> {
+                queryWrapper.like(StrUtil.isNotBlank(tag), "tags", "\"" + tag + "\"");
+            });
+        }
+        // 排序
+        // 动态排序（借鉴 Category 的排序模式）
+        if (StrUtil.isNotBlank(sortField)) {
+            ThrowUtils.throwIf(
+                    !SortFieldsConstant.RESOURCE_ALLOWED_SORT_FIELDS.contains(sortField),
+                    ErrorCode.PARAMS_ERROR, "非法排序字段"
+            );
+            queryWrapper.orderBy(StrUtil.isNotBlank(sortField), "ascend".equals(sortOrder), sortField);
+        }
+        return queryWrapper;
     }
 
     /**
      * 视频审核
+     *
      * @param request 审核请求
      * @param adminId 管理员 ID
      */
     @Override
     public void doVideoReview(VideoReviewRequest request, Long adminId) {
+        User loginUser = userService.getById(adminId);
+        ThrowUtils.throwIf(loginUser == null, ErrorCode.NOT_LOGIN_ERROR, "请先登录");
 
+        Long videoId = request.getId();
+        Integer reviewStatus = request.getReviewStatus();
+        VideoReviewStatusEnum reviewStatusEnum = VideoReviewStatusEnum.getEnumByValue(reviewStatus);
+        ThrowUtils.throwIf(videoId == null || VideoReviewStatusEnum.REVIEWING.equals(reviewStatusEnum),
+                ErrorCode.PARAMS_ERROR, "参数错误");
+
+        Video oldVideo = this.getById(videoId);
+        ThrowUtils.throwIf(oldVideo == null, ErrorCode.NOT_FOUND_ERROR, "视频不存在");
+        if (reviewStatus.equals(oldVideo.getReviewStatus())) {
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "请勿重复审核");
+        }
+
+        Video video = new Video();
+        BeanUtils.copyProperties(request, video);
+        video.setReviewerId(loginUser.getId());
+        video.setReviewTime(new Date());
+        boolean review = this.updateById(video);
+        ThrowUtils.throwIf(!review, ErrorCode.OPERATION_ERROR, "视频审核失败");
     }
 
     // ═══════════════════════════════════════════════════════════
     // 公共辅助方法（与策略无关）
     // ═══════════════════════════════════════════════════════════
 
+    /**
+     * 预检上传
+     *
+     * @param file    文件
+     * @param spaceId 空间 ID
+     * @param userId  用户 ID
+     */
+    private void preCheckUpload(MultipartFile file, Long spaceId, Long userId) {
+        ThrowUtils.throwIf(file == null || file.isEmpty(), ErrorCode.PARAMS_ERROR, "文件不能为空");
+        ThrowUtils.throwIf(userId == null, ErrorCode.NOT_LOGIN_ERROR);
+        ThrowUtils.throwIf(file.getSize() > MAX_FILE_SIZE,
+                ErrorCode.PARAMS_ERROR, "文件大小超出500MB限制");
+        String suffix = FileUtil.getSuffix(file.getOriginalFilename());
+        ThrowUtils.throwIf(!FileConstant.VIDEO_TYPE_LIST.contains(suffix),
+                ErrorCode.PARAMS_ERROR, "不支持的视频格式: " + suffix);
+        if (spaceId != null) {
+            Space space = spaceService.getById(spaceId);
+            ThrowUtils.throwIf(space == null, ErrorCode.NOT_FOUND_ERROR);
+            ThrowUtils.throwIf(space.getTotalSize() + file.getSize() > space.getMaxSize(),
+                    ErrorCode.OPERATION_ERROR, "空间容量不足");
+            ThrowUtils.throwIf(space.getTotalCount() + 1 > space.getMaxCount(),
+                    ErrorCode.OPERATION_ERROR, "空间数量已达上限");
+        }
+    }
+
+    /**
+     * 构建上传路径前缀
+     *
+     * @param userId  用户id
+     * @param spaceId 空间id
+     * @return 路径前缀
+     */
+    private String buildPathPrefix(Long userId, Long spaceId) {
+        // 公共图库的上传到public目录下，而私有空间的上传到private目录下
+        String uploadPicPrefix = String.format("public/%s", userId);
+        if (spaceId != null) {
+            Space space = spaceService.getById(spaceId);
+            if (space.getSpaceType() == 1) {
+                // 团队空间
+                // 团队空间也可以再加校验
+                uploadPicPrefix = String.format("teamSpace/%s", spaceId);
+            } else {
+                // 私有空间
+                uploadPicPrefix = String.format("privateSpace/%s", spaceId);
+            }
+        }
+        return uploadPicPrefix;
+    }
+
+    /**
+     * 单视频 VO 构建（对齐 DocumentServiceImpl.buildVO）
+     * 差异：🔀 播放 URL 通过策略生成
+     */
+    private VideoVO buildVO(Video video, boolean isPublic, Long viewerId, User prefetchedUser) {
+        VideoVO vo = VideoVO.objToVo(video);
+        vo.setUrl(null); // 安全：不暴露存储 key
+
+        // 🔀 差异点：播放 URL 由策略生成（FFmpeg → CDN 直链或时间戳鉴权，VOD → PSign）
+        vo.setPlayUrl(videoStrategy.generatePlayUrl(video));
+        vo.setTranscodeMode(video.getTranscodeMode());
+        vo.setTranscodeStatus(video.getTranscodeStatus());
+
+        // 封面图走统一 URL 路由（对齐 DocumentServiceImpl）
+        if (StrUtil.isNotBlank(video.getThumbnailUrl())) {
+            vo.setThumbnailUrl(fileAccessService.getAccessUrl(video.getThumbnailUrl(), isPublic));
+        }
+
+        // 作者信息（对齐 DocumentServiceImpl）
+        User user = prefetchedUser;
+        if (user == null && video.getUserId() != null) {
+            user = userService.getById(video.getUserId());
+        }
+        if (user != null) {
+            vo.setUser(userService.getUserVO(user));
+        }
+
+        // 标签（对齐 DocumentServiceImpl）
+        vo.setTags(resourceTagService.getResourceTags(
+                buildTagQuery(ResourceTypeEnum.VIDEO.getValue(), video.getId())));
+
+        // 分类名称（对齐 DocumentServiceImpl）
+        if (video.getCategoryId() != null) {
+            Category category = categoryService.getById(video.getCategoryId());
+            if (category != null) {
+                vo.setCategoryName(category.getName());
+            }
+        }
+        return vo;
+    }
+
+    /**
+     * 构建标签查询请求
+     */
+    private ResourceTagsQueryRequest buildTagQuery(String targetType, Long targetId) {
+        ResourceTagsQueryRequest query = new ResourceTagsQueryRequest();
+        query.setTargetType(targetType);
+        query.setTargetId(targetId);
+        return query;
+    }
+
+    /**
+     * 视频是否公开可访问
+     */
+    @Override
+    public boolean isVideoPublic(Video video) {
+        if (video == null) {
+            return false;
+        }
+        return Objects.equals(video.getReviewStatus(), DocumentReviewStatusEnum.PASS.getValue())
+                && ResourceVisibilityEnum.SHARED.getValue().equals(video.getVisibility());
+    }
+
+    /**
+     * 上传时按空间归属设置默认可见性
+     *
+     * @param spaceId 空间id
+     * @return 可见性
+     */
+    private String resolveDefaultVisibility(Long spaceId) {
+        if (spaceId == null) {
+            return ResourceVisibilityEnum.SHARED.getValue();
+        }
+        Space space = spaceService.getById(spaceId);
+        ThrowUtils.throwIf(space == null, ErrorCode.NOT_FOUND_ERROR, "空间不存在");
+        if (Objects.equals(space.getSpaceType(), SpaceTypeEnum.TEAM.getValue())) {
+            return ResourceVisibilityEnum.TEAM.getValue();
+        }
+        return ResourceVisibilityEnum.PRIVATE.getValue();
+    }
+
+    // todo 文档和视频的审核这个，后面要抽出来，统一审核接口
+
+    /**
+     * 填充审核信息
+     * <ul>
+     *   <li>公共库：普通用户上传/编辑需审核，管理员自动过审</li>
+     *   <li>私密空间 + shared：需审核后才可在公共库展示</li>
+     *   <li>团队空间 + team/private：空间内可见，无需审核</li>
+     *   <li>团队空间 + shared：对外公开需审核</li>
+     * </ul>
+     */
+    private void fillReviewInfo(Video video, User loginUser) {
+        ThrowUtils.throwIf(loginUser == null, ErrorCode.NOT_LOGIN_ERROR, "请先登录");
+        if (requiresDocumentReview(video, loginUser)) {
+            video.setReviewStatus(DocumentReviewStatusEnum.REVIEWING.getValue());
+            return;
+        }
+        video.setReviewStatus(DocumentReviewStatusEnum.PASS.getValue());
+        video.setReviewerId(loginUser.getId());
+        video.setReviewTime(new Date());
+        video.setReviewMessage(resolveAutoPassReviewMessage(video, loginUser));
+        if (video.getPublishTime() == null) {
+            video.setPublishTime(new Date());
+        }
+    }
+
+    /**
+     * 判断视频是否需要进入待审核
+     *
+     * @param video     视频
+     * @param loginUser 登录用户
+     * @return true:需要审核 false:不需要审核
+     */
+    private boolean requiresDocumentReview(Video video, User loginUser) {
+        // 公共库：对齐图片，普通用户需审核
+        if (video.getSpaceId() == null) {
+            return !userService.isAdmin(loginUser);
+        }
+        // 仅「对外公开 shared」需审核；team/private 仅空间内可见
+        if (!ResourceVisibilityEnum.SHARED.getValue().equals(video.getVisibility())) {
+            return false;
+        }
+        return isPrivateSpace(video.getSpaceId()) || isTeamSpace(video.getSpaceId());
+    }
+
+    /**
+     * 自动通过审核时设置审核信息
+     *
+     * @param video     视频
+     * @param loginUser 登录用户
+     */
+    private String resolveAutoPassReviewMessage(Video video, User loginUser) {
+        if (video.getSpaceId() == null) {
+            return "管理员上传自动通过";
+        }
+        if (ResourceVisibilityEnum.TEAM.getValue().equals(video.getVisibility())) {
+            return "团队空间内可见，自动通过";
+        }
+        if (ResourceVisibilityEnum.PRIVATE.getValue().equals(video.getVisibility())) {
+            return "空间内私有可见，自动通过";
+        }
+        return "自动通过";
+    }
+
+    /**
+     * 判断空间是否为「私密空间」
+     *
+     * @param spaceId 空间id
+     * @return true:是 false:否
+     */
+    private boolean isPrivateSpace(Long spaceId) {
+        if (spaceId == null) {
+            return false;
+        }
+        Space space = spaceService.getById(spaceId);
+        return space != null
+                && Objects.equals(space.getSpaceType(), SpaceTypeEnum.PRIVATE.getValue());
+    }
+
+    private boolean isTeamSpace(Long spaceId) {
+        if (spaceId == null) {
+            return false;
+        }
+        Space space = spaceService.getById(spaceId);
+        return space != null
+                && Objects.equals(space.getSpaceType(), SpaceTypeEnum.TEAM.getValue());
+    }
+    /**
+     * 校验视频可见性
+     *
+     * @param visibility 可见性
+     * @param spaceId    空间 ID
+     */
+    private void validateVideoVisibility(String visibility, Long spaceId) {
+        if (spaceId == null) {
+            ThrowUtils.throwIf(
+                    !ResourceVisibilityEnum.SHARED.getValue().equals(visibility),
+                    ErrorCode.PARAMS_ERROR, "公共库视频仅支持公开分享"
+            );
+            return;
+        }
+        Space space = spaceService.getById(spaceId);
+        ThrowUtils.throwIf(space == null, ErrorCode.NOT_FOUND_ERROR, "空间不存在");
+        if (Objects.equals(space.getSpaceType(), SpaceTypeEnum.PRIVATE.getValue())) {
+            ThrowUtils.throwIf(
+                    ResourceVisibilityEnum.TEAM.getValue().equals(visibility),
+                    ErrorCode.PARAMS_ERROR, "私密空间不支持团队可见"
+            );
+        }
+    }
 }
 
 

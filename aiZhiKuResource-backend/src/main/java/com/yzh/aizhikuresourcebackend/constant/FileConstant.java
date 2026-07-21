@@ -32,13 +32,8 @@ public interface FileConstant {
     // 视频类型
     String MP4 = "mp4";
     String AVI = "avi";
-    String MKV = "mkv";
-    String MOV = "mov";
-    String WMV = "wmv";
     String FLV = "flv";
     String WEBM = "webm";
-    String MPG = "mpg";
-    String MPEG = "mpeg";
 
     // 音频类型
     String MP3 = "mp3";
@@ -70,7 +65,7 @@ public interface FileConstant {
     /** 需走 COS CI doc-preview（dstType=html）嵌入预览的格式 */
     List<String> DOC_CI_PREVIEW_TYPE_LIST = List.of(PDF, DOC, DOCX);
     // 视频类型列表
-    List<String> VIDEO_TYPE_LIST = List.of(MP4, AVI, MKV, MOV, WMV, FLV, WEBM, MPG, MPEG);
+    List<String> VIDEO_TYPE_LIST = List.of(MP4, AVI, FLV, WEBM);
 
     // 音频类型列表
     List<String> AUDIO_TYPE_LIST = List.of(MP3, WAV, AAC, FLAC);
