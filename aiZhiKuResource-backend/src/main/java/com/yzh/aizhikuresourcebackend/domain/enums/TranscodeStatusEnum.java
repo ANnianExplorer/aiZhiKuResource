@@ -14,7 +14,7 @@ public enum TranscodeStatusEnum {
 
     PENDING("pending", "等待转码"),
     PROCESSING("processing", "转码中"),
-    SUCCESS("success", "转码成功"),
+    COMPLETED("completed", "转码成功"),
     FAILED("failed", "转码失败");
 
     private final String value;

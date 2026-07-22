@@ -15,8 +15,12 @@ import com.yzh.aizhikuresourcebackend.constant.SortFieldsConstant;
 import com.yzh.aizhikuresourcebackend.domain.dto.tag.ResourceTagSetRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.tag.ResourceTagsQueryRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.video.*;
-import com.yzh.aizhikuresourcebackend.domain.entity.*;
+import com.yzh.aizhikuresourcebackend.domain.entity.Category;
+import com.yzh.aizhikuresourcebackend.domain.entity.Space;
+import com.yzh.aizhikuresourcebackend.domain.entity.User;
+import com.yzh.aizhikuresourcebackend.domain.entity.Video;
 import com.yzh.aizhikuresourcebackend.domain.enums.*;
+import com.yzh.aizhikuresourcebackend.domain.vo.tag.TagVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.video.UploadVideoResult;
 import com.yzh.aizhikuresourcebackend.domain.vo.video.VideoVO;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
@@ -39,6 +43,7 @@ import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -46,6 +51,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -128,7 +134,7 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
             ThrowUtils.throwIf(oldVideo == null, ErrorCode.NOT_FOUND_ERROR);
             ThrowUtils.throwIf(ObjUtil.notEqual(oldVideo.getSpaceId(), spaceId),
                     ErrorCode.OPERATION_ERROR, "空间不一致");
-            oldCosKey = oldVideo.getUrl().replace(cosManager.getObjectUrl() + "/", "");
+            oldCosKey = oldVideo.getUrl(); // url 存的是 COS key
             oldFileSize = oldVideo.getFileSize();
         }
 
@@ -272,7 +278,7 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
     public VideoVO getVideoVO(Video video, Long viewerId) {
         ThrowUtils.throwIf(video == null, ErrorCode.NOT_FOUND_ERROR, "视频不存在");
         boolean isPublic = isVideoPublic(video);
-        return buildVO(video, isPublic, viewerId, null);
+        return buildVO(video, isPublic, viewerId, null, null, null);
     }
 
     /**
@@ -368,7 +374,7 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
      * 更新视频
      *
      * @param videoUpdateRequest 视频更新请求
-     * @param adminId             用户 ID
+     * @param adminId            用户 ID
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -381,13 +387,14 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
         // 保存修改前的标签值用于后续比较（getTags() 返回 Object 类型，存的是 JSON 字符串）
         String oldTagsStr = oldVideo.getTags() != null ? oldVideo.getTags().toString() : null;
         if (StrUtil.isNotBlank(videoUpdateRequest.getTitle())) oldVideo.setTitle(videoUpdateRequest.getTitle());
-        if (StrUtil.isNotBlank(videoUpdateRequest.getDescription())) oldVideo.setDescription(videoUpdateRequest.getDescription());
+        if (StrUtil.isNotBlank(videoUpdateRequest.getDescription()))
+            oldVideo.setDescription(videoUpdateRequest.getDescription());
         if (videoUpdateRequest.getCategoryId() != null) oldVideo.setCategoryId(videoUpdateRequest.getCategoryId());
         List<String> tags = videoUpdateRequest.getTags();
         // 更新标签
         if (tags != null) {
             ResourceTagSetRequest resourceTagSetRequest = new ResourceTagSetRequest();
-            resourceTagSetRequest.setTargetType(ResourceTypeEnum.DOCUMENT.getValue());
+            resourceTagSetRequest.setTargetType(ResourceTypeEnum.VIDEO.getValue());
             resourceTagSetRequest.setTargetId(videoUpdateRequest.getId());
             resourceTagSetRequest.setTags(tags);
             resourceTagService.setResourceTags(
@@ -461,6 +468,7 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
             return pageVO;
         }
 
+        // 批量查用户
         Set<Long> userIdSet = videoList.stream()
                 .map(Video::getUserId)
                 .filter(ObjUtil::isNotNull)
@@ -469,14 +477,35 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
                 .stream()
                 .collect(Collectors.toMap(User::getId, user -> user, (a, b) -> a));
 
+        // 批量查标签（一次 IN 查询，解决 N+1）
+        List<Long> videoIds = videoList.stream()
+                .map(Video::getId)
+                .collect(Collectors.toList());
+        Map<Long, List<TagVO>> tagMap = resourceTagService.getResourceTagsBatch(
+                ResourceTypeEnum.VIDEO.getValue(), videoIds);
+
+        // 批量查分类（一次 listByIds，解决 N+1）
+        Set<Long> categoryIds = videoList.stream()
+                .map(Video::getCategoryId)
+                .filter(ObjUtil::isNotNull)
+                .collect(Collectors.toSet());
+        Map<Long, Category> categoryMap = CollUtil.isEmpty(categoryIds) ? Collections.emptyMap()
+                : categoryService.listByIds(categoryIds)
+                .stream()
+                .collect(Collectors.toMap(
+                        Category::getId,  // `getId` 作为 key
+                        category -> category,  // `category` 作为 value
+                        (a, b) -> a) // 重复的分类 ID 只取第一个
+                );
         Long viewerId = request.getUserId();
         List<VideoVO> videoVOList = videoList.stream()
-                // todo 有 N+1 查询问题，后续可优化为批量查询用户信息
                 .map(video -> buildVO(
                         video,
                         isVideoPublic(video),
                         viewerId,
-                        userMap.get(video.getUserId())
+                        userMap.get(video.getUserId()),
+                        tagMap.get(video.getId()),
+                        categoryMap.get(video.getCategoryId())
                 ))
                 .toList();
 
@@ -654,7 +683,14 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
      * 单视频 VO 构建（对齐 DocumentServiceImpl.buildVO）
      * 差异：🔀 播放 URL 通过策略生成
      */
-    private VideoVO buildVO(Video video, boolean isPublic, Long viewerId, User prefetchedUser) {
+    /**
+     * 单视频 VO 构建（对齐 DocumentServiceImpl.buildVO）
+     *
+     * @param preloadedTags     预加载的标签（批量场景传值，单查传 null 降级到逐条查）
+     * @param preloadedCategory 预加载的分类（同上）
+     */
+    private VideoVO buildVO(Video video, boolean isPublic, Long viewerId, User prefetchedUser,
+                            List<TagVO> preloadedTags, Category preloadedCategory) {
         VideoVO vo = VideoVO.objToVo(video);
         vo.setUrl(null); // 安全：不暴露存储 key
 
@@ -677,12 +713,18 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
             vo.setUser(userService.getUserVO(user));
         }
 
-        // 标签（对齐 DocumentServiceImpl）
-        vo.setTags(resourceTagService.getResourceTags(
-                buildTagQuery(ResourceTypeEnum.VIDEO.getValue(), video.getId())));
+        // 标签：优先用批量预加载，无预加载时降级到逐条查
+        if (preloadedTags != null) {
+            vo.setTags(preloadedTags);
+        } else {
+            vo.setTags(resourceTagService.getResourceTags(
+                    buildTagQuery(ResourceTypeEnum.VIDEO.getValue(), video.getId())));
+        }
 
-        // 分类名称（对齐 DocumentServiceImpl）
-        if (video.getCategoryId() != null) {
+        // 分类名称：优先用批量预加载，无预加载时降级到逐条查
+        if (preloadedCategory != null) {
+            vo.setCategoryName(preloadedCategory.getName());
+        } else if (video.getCategoryId() != null) {
             Category category = categoryService.getById(video.getCategoryId());
             if (category != null) {
                 vo.setCategoryName(category.getName());
@@ -709,7 +751,7 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
         if (video == null) {
             return false;
         }
-        return Objects.equals(video.getReviewStatus(), DocumentReviewStatusEnum.PASS.getValue())
+        return Objects.equals(video.getReviewStatus(), VideoReviewStatusEnum.PASS.getValue())
                 && ResourceVisibilityEnum.SHARED.getValue().equals(video.getVisibility());
     }
 
@@ -818,6 +860,7 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
         return space != null
                 && Objects.equals(space.getSpaceType(), SpaceTypeEnum.TEAM.getValue());
     }
+
     /**
      * 校验视频可见性
      *
@@ -839,6 +882,56 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
                     ResourceVisibilityEnum.TEAM.getValue().equals(visibility),
                     ErrorCode.PARAMS_ERROR, "私密空间不支持团队可见"
             );
+        }
+    }
+
+    /**
+     * 每一个小时扫描 processing 的视频，检查转码状态，超过 30 分钟，若失败则标记为失败
+     */
+    @Scheduled(fixedRate = 3600000)
+    public void retryStuckTransCodes() {
+        LocalDateTime stuckBefore = LocalDateTime.now().minusMinutes(30);
+        List<Video> stuck = this.list(new LambdaQueryWrapper<Video>()
+                .eq(Video::getTranscodeStatus, TranscodeStatusEnum.PENDING.getValue())
+                .eq(Video::getTranscodeMode, videoMode)
+                .lt(Video::getUpdateTime, stuckBefore));
+        stuck.forEach(video -> {
+            int retry = Optional.ofNullable(video.getRetryCount()).orElse(0);
+            if (retry >= 3) {
+                video.setTranscodeStatus(TranscodeStatusEnum.FAILED.getValue());
+                log.warn("视频转码失败，超过最大重试次数: videoId={}, title={}", video.getId(), video.getTitle());
+            } else {
+                video.setRetryCount(retry + 1);
+                video.setTranscodeStatus(TranscodeStatusEnum.PENDING.getValue());
+                // 触发转码
+                videoStrategy.triggerTranscode(video);
+            }
+            this.updateById(video);
+        });
+        if (!stuck.isEmpty()) {
+            log.info("扫描到 {} 个卡住的转码视频，已处理", stuck.size());
+        }
+    }
+    /**
+     * 每天清理 24h 前创建但仍为 pending 的记录（用户放弃上传）
+     */
+    @Scheduled(fixedRate = 86400000)
+    public void cleanOrphanPendingVideos() {
+        LocalDateTime dayBefore = LocalDateTime.now().minusHours(24);
+        List<Video> orphans = this.list(new LambdaQueryWrapper<Video>()
+                .eq(Video::getTranscodeStatus, TranscodeStatusEnum.PENDING.getValue())
+                .eq(Video::getTranscodeMode, videoMode)
+                .lt(Video::getCreateTime, dayBefore));
+
+        for (Video v : orphans) {
+            // 清理已上传到 COS 的原始文件（如果有的话）
+            if (StrUtil.isNotBlank(v.getUrl())) {
+                cosManager.deleteObject(v.getUrl());
+            }
+            this.removeById(v.getId());
+        }
+        if (!orphans.isEmpty()) {
+            log.info("清理孤儿视频 {} 条", orphans.size());
         }
     }
 }

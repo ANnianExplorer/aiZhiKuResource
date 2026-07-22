@@ -7,6 +7,7 @@ import com.yzh.aizhikuresourcebackend.domain.entity.ResourceTag;
 import com.yzh.aizhikuresourcebackend.domain.vo.tag.TagVO;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * @author yzh
@@ -38,6 +39,15 @@ public interface ResourceTagService extends IService<ResourceTag> {
 //     * @return 资源id列表
 //     */
 //    List<Long> searchResourceIdsByTag(String targetType, Long tagId, int limit);
+
+    /**
+     * 批量获取资源的标签（一次 DB 查询，解决列表页 N+1 问题）
+     *
+     * @param targetType 目标类型（picture / document / video）
+     * @param targetIds  目标 ID 列表
+     * @return targetId → TagVO 列表的映射，无标签的 key 不在返回结果中
+     */
+    Map<Long, List<TagVO>> getResourceTagsBatch(String targetType, List<Long> targetIds);
 
     /**
      * 按多标签 AND 搜索资源

@@ -25,6 +25,7 @@ import com.yzh.aizhikuresourcebackend.domain.enums.ResourceVisibilityEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.SpaceTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.vo.document.DocumentVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.document.UploadDocumentResult;
+import com.yzh.aizhikuresourcebackend.domain.vo.tag.TagVO;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
@@ -360,7 +361,7 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
 //                    ErrorCode.NO_AUTH_ERROR, "无权访问该文档");
 //        }
 
-        return buildVO(document, isPublic, userId, null);
+        return buildVO(document, isPublic, userId, null, null, null);
     }
 
     /**
@@ -422,13 +423,37 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
                 .stream()
                 .collect(Collectors.toMap(User::getId, user -> user, (a, b) -> a));
 
+        // 批量查标签，避免N +1 问题
+        List<Long> documentIds = documentList.stream()
+                .map(Document::getId)
+                .filter(Objects::nonNull)
+                .toList();
+
+        Map<Long, List<TagVO>> tagMap = resourceTagService.getResourceTagsBatch(ResourceTypeEnum.DOCUMENT.getValue(), documentIds);
+
+        // 批量查询 分类信息
+        Set<Long> categoryIds = documentList.stream()
+                .map(Document::getCategoryId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Long, Category> categoryMap = CollUtil.isEmpty(categoryIds) ? Collections.emptyMap()
+                : categoryService.listByIds(categoryIds)
+                .stream()
+                .collect(Collectors.toMap(
+                        Category::getId,  // `getId` 作为 key
+                        category -> category,  // `category` 作为 value
+                        (a, b) -> a) // 重复的分类 ID 只取第一个
+                );
+
         Long viewerId = request.getUserId();
         List<DocumentVO> documentVOList = documentList.stream()
                 .map(doc -> buildVO(
                         doc,
                         DocumentPreviewService.isDocumentPublic(doc),
                         viewerId,
-                        userMap.get(doc.getUserId())
+                        userMap.get(doc.getUserId()),
+                        tagMap.get(doc.getId()),
+                        categoryMap.get(doc.getCategoryId())
                 ))
                 .toList();
 
@@ -613,8 +638,10 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
 
     /**
      * 单文档 VO 构建：用户端不返回原文件下载 url，预览/下载走独立接口按需签发
+     *      * @param preloadedTags     预加载的标签（批量场景传值，单查传 null 降级到逐条查）
+     *      * @param preloadedCategory 预加载的分类（同上）
      */
-    private DocumentVO buildVO(Document doc, boolean isPublic, Long viewerId, User prefetchedUser) {
+    private DocumentVO buildVO(Document doc, boolean isPublic, Long viewerId, User prefetchedUser, List<TagVO> preloadedTags, Category preloadedCategory) {
         DocumentVO vo = DocumentVO.objToVo(doc);
         vo.setUrl(null);
         vo.setPreviewUrl(null);
@@ -628,9 +655,15 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
         if (user != null) {
             vo.setUser(userService.getUserVO(user));
         }
-        vo.setTags(resourceTagService.getResourceTags(buildTagQuery(ResourceTypeEnum.DOCUMENT.getValue(), doc.getId())));
+        vo.setTags(
+                preloadedTags != null ?
+                        preloadedTags :
+                        resourceTagService.getResourceTags(
+                                buildTagQuery(ResourceTypeEnum.DOCUMENT.getValue(), doc.getId())
+                        )
+        );
         if (doc.getCategoryId() != null) {
-            Category category = categoryService.getById(doc.getCategoryId());
+            Category category = preloadedCategory != null ? preloadedCategory : categoryService.getById(doc.getCategoryId());
             if (category != null) {
                 vo.setCategoryName(category.getName());
             }

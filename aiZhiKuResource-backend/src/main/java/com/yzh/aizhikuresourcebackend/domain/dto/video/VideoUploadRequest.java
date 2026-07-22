@@ -17,7 +17,7 @@ import java.io.Serializable;
 public class VideoUploadRequest implements Serializable {
 
     /**
-     * 文档 id（用于修改）
+     * 视频 id（用于修改）
      */
     private Long id;
 

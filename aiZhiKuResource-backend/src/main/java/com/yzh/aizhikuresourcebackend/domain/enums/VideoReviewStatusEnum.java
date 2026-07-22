@@ -26,7 +26,7 @@ public enum VideoReviewStatusEnum {
      * 根据 value 获取枚举  
      */  
     public static VideoReviewStatusEnum getEnumByValue(Integer value) {
-        if (ObjUtil.isEmpty(value)) {
+        if (ObjUtil.isNull(value)) {
             return null;  
         }  
         for (VideoReviewStatusEnum videoReviewStatusEnum : VideoReviewStatusEnum.values()) {

@@ -6,15 +6,20 @@ import cn.hutool.json.JSONArray;
 import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
 import com.yzh.aizhikuresourcebackend.domain.entity.Video;
+import com.yzh.aizhikuresourcebackend.domain.enums.ResourceVisibilityEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.TranscodeStatusEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.VideoReviewStatusEnum;
 import com.yzh.aizhikuresourcebackend.manager.CosManager;
 import com.yzh.aizhikuresourcebackend.manager.upload.FileAccessService;
 import com.yzh.aizhikuresourcebackend.manager.upload.video.model.VideoUploadCredential;
 import com.yzh.aizhikuresourcebackend.mapper.VideoMapper;
 import lombok.extern.slf4j.Slf4j;
+import org.jetbrains.annotations.NotNull;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.scheduling.annotation.Async;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -69,7 +74,6 @@ public class FfmpegVideoProcessingStrategy implements VideoProcessingStrategy {
         executor.execute(() -> {
             try {
                 transcodeToHls(video);
-                video.setTranscodeStatus("completed");
             } catch (Exception e) {
                 log.error("FFmpeg转码失败: videoId={}", video.getId(), e);
                 handleTranscodeFailure(video);
@@ -100,24 +104,13 @@ public class FfmpegVideoProcessingStrategy implements VideoProcessingStrategy {
         try {
             // 2. 准备输出目录
             outputDir = new File(localInput.getParent(), "hls_" + video.getId());
-            outputDir.mkdirs();
+            if (!outputDir.mkdirs() && !outputDir.exists()) {
+                throw new IOException("创建转码输出目录失败: " + outputDir.getAbsolutePath());
+            }
             String m3u8Path = new File(outputDir, "index.m3u8").getAbsolutePath();
-            String segPattern = new File(outputDir, "seg_%03d.ts").getAbsolutePath();
 
-            // 3. 执行 FFmpeg HLS 转码
-            ProcessBuilder pb = new ProcessBuilder(
-                    ffmpegPath,
-                    "-i", localInput.getAbsolutePath(),
-                    "-c:v", "libx264", "-preset", "fast",
-                    "-b:v", "1500k", "-s", "1280x720",
-                    "-c:a", "aac", "-b:a", "128k",
-                    "-hls_time", "10",
-                    "-hls_list_size", "0",
-                    "-hls_segment_filename", segPattern,
-                    m3u8Path
-            );
-            pb.redirectErrorStream(true);
-            Process process = pb.start();
+            // 执行 FFmpeg HLS 转码，返回 Process 对象以便读取输出日志。
+            Process process = getProcess(outputDir, localInput, m3u8Path);
 
             // 读取 FFmpeg 输出日志（避免子进程阻塞）
             String ffmpegLog = new String(process.getInputStream().readAllBytes());
@@ -157,18 +150,67 @@ public class FfmpegVideoProcessingStrategy implements VideoProcessingStrategy {
             if (new File(coverPath).exists()) {
                 video.setThumbnailUrl(hlsPrefix + "cover.jpg");
             }
-            video.setTranscodeStatus("completed");
+            video.setTranscodeStatus(TranscodeStatusEnum.COMPLETED.getValue());
+
+            // 8. 转码完成，原始文件已无用（播放只走 HLS），清理 COS 并置空 url
+            //    这样 deleteMediaAsync 删视频时不会重复删，COS 也不存死文件
+            // TODO: 后续如需支持下载或多分辨率转码，需保留原始文件，注释掉下面两行，同时参考文档完成下载代码逻辑
+            cosManager.deleteObjectAsync(video.getUrl());
+            video.setUrl(null);
 
         } finally {
-            // 8. 清理本地临时文件（finally 确保即使异常也清理）
-            if (localInput != null && localInput.exists()) localInput.delete();
+            // 9. 清理本地临时文件（finally 确保即使异常也清理）
+            if (localInput != null && localInput.exists()) {
+                // 删除临时文件
+                boolean deleteResult = localInput.delete();
+                if (!deleteResult) {
+                    log.error("file delete error, filepath = {}", localInput.getAbsolutePath());
+                }
+            }
             if (outputDir != null && outputDir.exists()) {
-                for (File f : Objects.requireNonNull(outputDir.listFiles())) f.delete();
-                outputDir.delete();
+                for (File f : Objects.requireNonNull(outputDir.listFiles())) {
+                    boolean deleteResult = f.delete();
+                    if (!deleteResult) {
+                        log.error("file delete error, filepath = {}", f.getAbsolutePath());
+                    }
+                }
+                boolean deleteResult = outputDir.delete();
+                if (!deleteResult) {
+                    log.error("file delete error, filepath = {}", outputDir.getAbsolutePath());
+                }
             }
         }
 
         log.info("FFmpeg 转码全部完成: videoId={}, hlsUrl={}", video.getId(), video.getHlsUrl());
+    }
+
+    /**
+     * 执行 FFmpeg HLS 转码，返回 Process 对象以便读取输出日志。
+     * @param outputDir 输出目录
+     * @param localInput 本地临时文件
+     * @param m3u8Path m3u8 文件路径
+     * @return Process 对象
+     * @throws IOException 创建进程失败
+     */
+    @NotNull
+    private Process getProcess(File outputDir, File localInput, String m3u8Path) throws IOException {
+        String segPattern = new File(outputDir, "seg_%03d.ts").getAbsolutePath();
+
+        // 3. 执行 FFmpeg HLS 转码
+        ProcessBuilder pb = new ProcessBuilder(
+                ffmpegPath,
+                "-i", localInput.getAbsolutePath(),
+                "-c:v", "libx264", "-preset", "fast",
+                "-b:v", "1500k", "-s", "1280x720",
+                "-c:a", "aac", "-b:a", "128k",
+                "-hls_time", "10",
+                "-hls_list_size", "0",
+                "-hls_segment_filename", segPattern,
+                m3u8Path
+        );
+        pb.redirectErrorStream(true);
+        Process process = pb.start();
+        return process;
     }
 
     /**
@@ -228,13 +270,13 @@ public class FfmpegVideoProcessingStrategy implements VideoProcessingStrategy {
     // ─── 播放 URL ───
     @Override
     public String generatePlayUrl(Video video) {
-        if (!"completed".equals(video.getTranscodeStatus())
+        if (!TranscodeStatusEnum.COMPLETED.getValue().equals(video.getTranscodeStatus())
                 || StrUtil.isBlank(video.getHlsUrl())) {
             return null;  // 转码未完成，前端展示处理中状态
         }
-        boolean isPublic = "shared".equals(video.getVisibility())
+        boolean isPublic = (ResourceVisibilityEnum.SHARED.getValue()).equals(video.getVisibility())
                 && video.getReviewStatus() != null
-                && video.getReviewStatus() == 1;
+                && video.getReviewStatus().equals(VideoReviewStatusEnum.PASS.getValue());
 
         if (isPublic) {
             // 公开：走 FileAccessService 统一路由（CDN 直链）
@@ -288,12 +330,12 @@ public class FfmpegVideoProcessingStrategy implements VideoProcessingStrategy {
     private void handleTranscodeFailure(Video video) {
         int retry = Optional.ofNullable(video.getRetryCount()).orElse(0);
         if (retry >= 3) {
-            video.setTranscodeStatus("failed");
+            video.setTranscodeStatus(TranscodeStatusEnum.FAILED.getValue());
             log.error("转码多次失败（共 {} 次），标记为 failed: videoId={}",
                     retry + 1, video.getId());
         } else {
             video.setRetryCount(retry + 1);
-            video.setTranscodeStatus("pending"); // 回退，等待定时任务重试
+            video.setTranscodeStatus(TranscodeStatusEnum.PENDING.getValue()); // 回退，等待定时任务重试
             log.warn("FFmpeg 转码失败第 {} 次: videoId={}", retry + 1, video.getId());
         }
     }

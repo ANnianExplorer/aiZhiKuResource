@@ -102,7 +102,7 @@ public class VideoController {
      */
     @PostMapping("/delete")
     @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.RESOURCE_DELETE)
-    public BaseResponse<Boolean> deleteDocument(@RequestBody DeleteRequest deleteRequest) {
+    public BaseResponse<Boolean> deleteVideo(@RequestBody DeleteRequest deleteRequest) {
         if (deleteRequest == null || deleteRequest.getId() <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "请求参数错误");
         }
@@ -115,7 +115,7 @@ public class VideoController {
      */
     @PostMapping("/update")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    public BaseResponse<Boolean> updateDocument(@RequestBody VideoUpdateRequest videoUpdateRequest) {
+    public BaseResponse<Boolean> updateVideo(@RequestBody VideoUpdateRequest videoUpdateRequest) {
         videoService.updateVideo(videoUpdateRequest, UserContext.getUserId());
         return ResultUtils.success(true);
     }
@@ -140,7 +140,6 @@ public class VideoController {
         Long spaceId = video.getSpaceId();
         if (spaceId == null) {
             ThrowUtils.throwIf(!isDocumentPublic, ErrorCode.NO_AUTH_ERROR, "视频未公开");
-            return null;
         }
         boolean hasPermission = StpKit.SPACE.hasPermission(SpaceUserPermissionConstant.RESOURCE_VIEW);
         ThrowUtils.throwIf(!hasPermission && !isDocumentPublic && !isOwner, ErrorCode.NO_AUTH_ERROR);
@@ -212,7 +211,7 @@ public class VideoController {
      */
     @PostMapping("/review")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    public BaseResponse<Boolean> reviewDocument(@RequestBody VideoReviewRequest videoReviewRequest) {
+    public BaseResponse<Boolean> reviewVideo(@RequestBody VideoReviewRequest videoReviewRequest) {
         if (videoReviewRequest == null || videoReviewRequest.getId() <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }

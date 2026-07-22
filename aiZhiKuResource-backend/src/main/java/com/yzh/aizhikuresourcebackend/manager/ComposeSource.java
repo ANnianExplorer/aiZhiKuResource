@@ -1,4 +1,4 @@
-package com.yzh.aizhikuresourcebackend.manager.upload.video.model;
+package com.yzh.aizhikuresourcebackend.manager;
 
 import lombok.AllArgsConstructor;
 import lombok.Data;

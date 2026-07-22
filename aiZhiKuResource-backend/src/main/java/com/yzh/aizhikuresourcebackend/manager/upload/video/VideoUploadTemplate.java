@@ -81,7 +81,7 @@ public abstract class VideoUploadTemplate {
 
             // 6. 封装返回（对齐 UploadDocumentResult）
             return UploadVideoResult.builder()
-                    .url(cosClientConfig.getHost() + "/" + path)
+                    .url(path)  // 存 COS key（非完整 URL），CosManager 所有方法都接受 key
                     .cosKey(path)
                     .thumbnailUrl(null)      // 转码完成后由 strategy 填充封面图
                     .fileSize(tmpFile.length())

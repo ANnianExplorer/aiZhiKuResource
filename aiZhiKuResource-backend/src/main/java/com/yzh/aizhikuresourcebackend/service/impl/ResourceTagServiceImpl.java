@@ -194,6 +194,47 @@ public class ResourceTagServiceImpl extends ServiceImpl<ResourceTagMapper, Resou
     }
 
     /**
+     * 获取资源的标签列表
+     *
+     * @param targetType 资源类型
+     * @param targetIds  资源 ID 列表
+     * @return 资源标签列表
+     */
+    @Override
+    public Map<Long, List<TagVO>> getResourceTagsBatch(String targetType, List<Long> targetIds) {
+        if (StrUtil.isBlank(targetType) || CollUtil.isEmpty(targetIds)) {
+            return Collections.emptyMap();
+        }
+        // 1. 一次 IN 查询批量获取所有 resource_tag 关联
+        List<ResourceTag> rts = this.list(
+                new LambdaQueryWrapper<ResourceTag>()
+                        .eq(ResourceTag::getTargetType, targetType)
+                        .in(ResourceTag::getTargetId, targetIds));
+        if (CollUtil.isEmpty(rts)) {
+            return Collections.emptyMap();
+        }
+        // 2. 一次 listByIds 批量获取所有 tag 详情
+        List<Long> tagIds = rts.stream()
+                .map(ResourceTag::getTagId)
+                .distinct()
+                .collect(Collectors.toList());
+        Map<Long, TagVO> tagMap = tagService.listByIds(tagIds).stream()
+                .filter(tag -> tag.getStatus() != null && tag.getStatus() == 1)
+                .collect(Collectors.toMap(
+                        Tag::getId, // key = tagId
+                        TagVO::tagToVO, // value = tagVO
+                        (a, b) -> a) // 重复 tagId时保留第一个（理论上不会重复）
+                );
+        // 3. 按 targetId 分组，过滤掉已禁用/不存在的标签
+        return rts.stream()
+                .filter(rt -> tagMap.containsKey(rt.getTagId()))
+                .collect(Collectors.groupingBy(
+                        ResourceTag::getTargetId,
+                        Collectors.mapping(rt -> tagMap.get(rt.getTagId()), Collectors.toList())
+                ));
+    }
+
+    /**
      * 按标签搜索资源（单标签 / 多标签 AND 通用）
      * 单标签时 SINTER = SMEMBERS，GROUP BY HAVING COUNT = 1，天然兼容
      * 优先走 Redis Set 交集，降级到 SQL GROUP BY HAVING

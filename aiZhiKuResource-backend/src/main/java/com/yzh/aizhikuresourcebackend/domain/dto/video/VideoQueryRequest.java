@@ -32,7 +32,7 @@ public class VideoQueryRequest extends PageRequest implements Serializable {
 
     private String searchText;
 
-    private String fileFormat;       // pdf / docx / xlsx ...
+    private String fileFormat;       // mp4 / avi / mov / mkv / wmv / flv
 
     private Long categoryId;
 
