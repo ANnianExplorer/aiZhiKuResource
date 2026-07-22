@@ -3,7 +3,7 @@
     <div class="global-header">
       <RouterLink to="/" class="brand">
         <span class="brand-mark">
-          <img class="logo" src="/public/logo.png" alt="logo" />
+          <img class="logo" src="/logo.png" alt="logo" />
         </span>
         <span class="brand-text">
           <strong>aiZhiKu</strong>

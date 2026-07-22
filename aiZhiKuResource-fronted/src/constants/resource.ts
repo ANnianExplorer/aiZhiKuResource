@@ -1,0 +1,26 @@
+/** 资源类型枚举值 */
+export const RESOURCE_TYPE = {
+  PICTURE: 'picture',
+  DOCUMENT: 'document',
+  VIDEO: 'video',
+  TEMPLATE: 'template',
+  MATERIAL: 'material',
+  AI: 'ai',
+} as const
+
+/** 资源类型中文标签 */
+export const RESOURCE_TYPE_LABEL: Record<string, string> = {
+  [RESOURCE_TYPE.PICTURE]: '图片',
+  [RESOURCE_TYPE.DOCUMENT]: '文档',
+  [RESOURCE_TYPE.VIDEO]: '视频',
+  [RESOURCE_TYPE.TEMPLATE]: '模板',
+  [RESOURCE_TYPE.MATERIAL]: '素材',
+  [RESOURCE_TYPE.AI]: 'AI 资源',
+}
+
+/** 可用资源类型下拉选项 */
+export const RESOURCE_TYPE_OPTIONS = [
+  { value: RESOURCE_TYPE.PICTURE, label: RESOURCE_TYPE_LABEL[RESOURCE_TYPE.PICTURE] },
+  { value: RESOURCE_TYPE.DOCUMENT, label: RESOURCE_TYPE_LABEL[RESOURCE_TYPE.DOCUMENT] },
+  { value: RESOURCE_TYPE.VIDEO, label: RESOURCE_TYPE_LABEL[RESOURCE_TYPE.VIDEO] },
+]

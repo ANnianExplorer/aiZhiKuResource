@@ -1,5 +1,6 @@
 import type { Router } from 'vue-router'
-import { showComingSoon } from '@/utils/featureFlag'
+import { RESOURCE_TYPE } from '@/constants/resource'
+
 type ResourceTarget = {
   targetType?: string
   targetId?: number
@@ -11,17 +12,17 @@ export function goToResourceDetail(router: Router, item: ResourceTarget): boolea
   if (!targetType || !targetId) {
     return false
   }
-  if (targetType === 'picture') {
+  if (targetType === RESOURCE_TYPE.PICTURE) {
     router.push(`/picture/${targetId}`)
     return true
   }
-  if (targetType === 'document') {
+  if (targetType === RESOURCE_TYPE.DOCUMENT) {
     router.push(`/document/${targetId}`)
     return true
   }
-  if (targetType === 'video') {
-    showComingSoon('视频')
-    return false
+  if (targetType === RESOURCE_TYPE.VIDEO) {
+    router.push(`/video/${targetId}`)
+    return true
   }
   return false
 }

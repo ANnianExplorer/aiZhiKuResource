@@ -6,12 +6,16 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.yzh.aizhikuresourcebackend.domain.entity.Document;
 import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
+import com.yzh.aizhikuresourcebackend.domain.entity.Video;
+import com.yzh.aizhikuresourcebackend.config.CosClientConfig;
 import com.yzh.aizhikuresourcebackend.domain.entity.ResourceInfo;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
 import com.yzh.aizhikuresourcebackend.manager.upload.FileAccessService;
 import com.yzh.aizhikuresourcebackend.manager.upload.document.DocumentPreviewService;
 import com.yzh.aizhikuresourcebackend.service.DocumentService;
 import com.yzh.aizhikuresourcebackend.service.PictureService;
+import com.yzh.aizhikuresourcebackend.service.VideoService;
+import org.springframework.context.annotation.Lazy;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -52,7 +56,9 @@ public class ResourceRouter {
     @Resource
     private FileAccessService fileAccessService;
 
-    // todo 后续接入videoService
+    @Resource
+    @Lazy
+    private VideoService videoService;
 
     /**
      * 获取资源基本信息（单个）
@@ -88,7 +94,7 @@ public class ResourceRouter {
         return switch (typeEnum) {
             case PICTURE -> batchGetPictureInfo(targetIds);
             case DOCUMENT -> batchGetDocumentInfo(targetIds);
-            case VIDEO -> Collections.emptyMap();      // todo
+            case VIDEO -> batchGetVideoInfo(targetIds);
         };
     }
 
@@ -107,7 +113,7 @@ public class ResourceRouter {
         return switch (typeEnum) {
             case PICTURE -> searchPictureIds(searchText);
             case DOCUMENT -> searchDocumentIds(searchText);
-            case VIDEO -> Collections.emptyList();      // todo
+            case VIDEO -> searchVideoIds(searchText);
         };
     }
 
@@ -264,11 +270,74 @@ public class ResourceRouter {
                 .collect(Collectors.toList());
     }
 
-    // ==================== Video 占位 ====================
+    // ==================== Video 实现 ====================
 
+    /**
+     * 获取 VideoInfo
+     * 根据 videoId 查询 Video 表，返回 ResourceInfo
+     *
+     * @param videoId 视频 ID
+     * @return ResourceInfo，视频不存在时返回 null
+     */
     private ResourceInfo getVideoInfo(Long videoId) {
-        // todo 视频资源接入时实现
-        return null;
+        Video video = videoService.getById(videoId);
+        if (video == null) return null;
+        return toVideoResourceInfo(video);
+    }
+
+    /**
+     * 批量获取 VideoInfo
+     * 一次 listByIds 查询 Video 表，按 videoId 分组返回
+     *
+     * @param videoIds 视频 ID 集合
+     * @return videoId → ResourceInfo 映射，无结果的 key 不在返回结果中
+     */
+    private Map<Long, ResourceInfo> batchGetVideoInfo(Set<Long> videoIds) {
+        if (CollUtil.isEmpty(videoIds)) return Collections.emptyMap();
+        List<Video> videos = videoService.listByIds(videoIds);
+        return videos.stream()
+                .collect(Collectors.toMap(Video::getId, this::toVideoResourceInfo, (a, b) -> a));
+    }
+
+    /**
+     * 根据关键词搜索视频 ID 列表
+     * 在 Video 表 title 字段中模糊匹配，最多返回 20 条
+     *
+     * @param searchText 搜索关键词（标题模糊匹配）
+     * @return 匹配的视频 ID 列表，无结果时返回空列表
+     */
+    private List<Long> searchVideoIds(String searchText) {
+        if (StrUtil.isBlank(searchText)) return Collections.emptyList();
+        List<Video> videos = videoService.list(new LambdaQueryWrapper<Video>()
+                .like(Video::getTitle, searchText)
+                .select(Video::getId)
+                .last("LIMIT 20"));
+        return videos.stream().map(Video::getId).collect(Collectors.toList());
+    }
+
+    /**
+     * 将 Video 实体映射为 ResourceInfo
+     *
+     * @param video Video 实体
+     * @return 统一的资源信息结构（id / title / description / thumbnail / authorId / spaceId）
+     */
+    /**
+     * 将 Video 实体映射为 ResourceInfo
+     * 缩略图通过 FileAccessService 统一路由（对齐 VideoVO.buildVO 的处理方式）
+     *
+     * @param video Video 实体
+     * @return 统一的资源信息结构
+     */
+    private ResourceInfo toVideoResourceInfo(Video video) {
+        ResourceInfo info = new ResourceInfo();
+        info.setId(video.getId());
+        info.setTitle(video.getTitle());
+        info.setDescription(video.getDescription());
+        // 缩略图：通过 FileAccessService 生成完整可访问 URL（与 VideoVO.buildVO 一致）
+        info.setThumbnail(fileAccessService.getAccessUrl(video.getThumbnailUrl(), true));
+        info.setAuthorId(video.getUserId());
+        info.setSpaceId(video.getSpaceId());
+        return info;
     }
 
     /**

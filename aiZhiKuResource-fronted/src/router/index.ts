@@ -33,6 +33,10 @@ import AddDocumentPage from '@/pages/document/AddDocumentPage.vue'
 import DocumentDetailPage from '@/pages/document/DocumentDetailPage.vue'
 import DocumentListPage from '@/pages/document/DocumentListPage.vue'
 import DocumentManagePage from '@/pages/admin/DocumentManagePage.vue'
+import AddVideoPage from '@/pages/video/AddVideoPage.vue'
+import VideoDetailPage from '@/pages/video/VideoDetailPage.vue'
+import VideoListPage from '@/pages/video/VideoListPage.vue'
+import VideoManagePage from '@/pages/admin/VideoManagePage.vue'
 import AboutPage from '@/pages/AboutPage.vue'
 
 const router = createRouter({
@@ -192,6 +196,15 @@ const router = createRouter({
       },
     },
     {
+      path: '/admin/videoManage',
+      name: '视频管理',
+      component: VideoManagePage,
+      meta: {
+        access: ACCESS_ENUM.ADMIN,
+        title: '视频管理',
+      },
+    },
+    {
       path: '/admin/spaceManage',
       name: '空间管理',
       component: SpaceManagePage,
@@ -286,6 +299,28 @@ const router = createRouter({
       path: '/document/:id',
       name: '文档详情',
       component: DocumentDetailPage,
+      props: true,
+      meta: {
+        access: ACCESS_ENUM.USER,
+      },
+    },
+    {
+      path: '/add_video',
+      name: '上传视频',
+      component: AddVideoPage,
+      meta: {
+        access: ACCESS_ENUM.USER,
+      },
+    },
+    {
+      path: '/video',
+      name: '视频广场',
+      component: VideoListPage,
+    },
+    {
+      path: '/video/:id',
+      name: '视频详情',
+      component: VideoDetailPage,
       props: true,
       meta: {
         access: ACCESS_ENUM.USER,

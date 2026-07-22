@@ -219,8 +219,11 @@ public class FfmpegVideoProcessingStrategy implements VideoProcessingStrategy {
      */
     private void extractMetadata(Video video, File videoFile) {
         try {
+            // ffprobe 与 ffmpeg 在同一目录，使用 File API 拼接避免字符串替换误伤目录名
+            String ffprobePath = new File(new File(ffmpegPath).getParent(),
+                    ffmpegPath.endsWith(".exe") ? "ffprobe.exe" : "ffprobe").getAbsolutePath();
             ProcessBuilder pb = new ProcessBuilder(
-                    ffmpegPath.replace("ffmpeg", "ffprobe"),
+                    ffprobePath,
                     "-v", "quiet",
                     "-print_format", "json",
                     "-show_format",
@@ -298,6 +301,10 @@ public class FfmpegVideoProcessingStrategy implements VideoProcessingStrategy {
      * 参考：https://cloud.tencent.com/document/product/228/41625
      */
     private String buildCdnAuthUrl(String cosKey) {
+        // 未配置 CDN 鉴权密钥时降级为 COS 直链（需 COS 桶配 CORS + 公开读）
+        if (StrUtil.isBlank(cdnAuthKey)) {
+            return cosManager.getHost() + "/" + cosKey;
+        }
         long timestamp = System.currentTimeMillis() / 1000 + 7200; // 2h 有效
         String path = "/" + cosKey;
         String sign = SecureUtil.md5(cdnAuthKey + path + timestamp);

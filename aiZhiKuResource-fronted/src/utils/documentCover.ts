@@ -1,4 +1,5 @@
 import defaultLogo from '@/assets/logo.png'
+import { RESOURCE_TYPE } from '@/constants/resource'
 
 const DOCUMENT_COVER_BY_FORMAT: Record<string, string> = {
   pdf: '/document/cover-pdf.svg',
@@ -56,7 +57,7 @@ export function getInteractionListCoverUrl(item: {
   targetTitle?: string
   targetFileFormat?: string
 }): string {
-  if (item.targetType === 'document') {
+  if (item.targetType === RESOURCE_TYPE.DOCUMENT) {
     return getDocumentCoverUrl({
       thumbnailUrl: item.targetThumbnail,
       fileFormat: item.targetFileFormat,
@@ -78,7 +79,7 @@ export function handleInteractionCoverError(
   if (!img) return
   img.onerror = null
   img.src =
-    item.targetType === 'document'
+    item.targetType === RESOURCE_TYPE.DOCUMENT
       ? getDocumentCoverUrl({
           fileFormat: item.targetFileFormat,
           title: item.targetTitle,

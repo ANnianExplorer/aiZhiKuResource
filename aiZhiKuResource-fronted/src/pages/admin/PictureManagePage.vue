@@ -5,7 +5,7 @@
       <a-space>
         <!--移除 target="_blank" 属性，让它在当前页面跳转而不是打开新标签页-->
         <a-button type="primary" href="/add_picture" >+ 创建图片</a-button>
-        <a-button type="primary" href="/add_picture/batch" ghost>+ 批量创建图片</a-button>
+        <a-button type="primary" href="/admin/pictureBatch" ghost>+ 批量创建图片</a-button>
       </a-space>
     </a-flex>
 

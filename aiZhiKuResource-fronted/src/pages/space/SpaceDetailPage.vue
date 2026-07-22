@@ -12,6 +12,9 @@
           <a-button shape="round" :href="`/add_document?spaceId=${id}`" v-if="canUploadResource">
             + 上传文档
           </a-button>
+          <a-button shape="round" :href="`/add_video?spaceId=${id}`" v-if="canUploadResource">
+            + 上传视频
+          </a-button>
           <a-button shape="round" :icon="h(EditOutlined)" @click="doBatchEdit" v-if="canEditResource && activeResourceType === 'picture'">
             批量编辑
           </a-button>
@@ -58,6 +61,7 @@
 
     <section class="search-card az-glass">
       <DocumentSearchForm v-if="activeResourceType === 'document'" :on-search="onDocumentSearch" />
+      <VideoSearchForm v-else-if="activeResourceType === 'video'" :on-search="onVideoSearch" />
       <template v-else>
         <PictureSearchForm :onSearch="onSearch" />
         <div class="color-search">
@@ -73,7 +77,7 @@
         <a-tabs v-model:activeKey="activeResourceType" @change="onResourceTypeChange">
           <a-tab-pane key="picture" tab="图片" />
           <a-tab-pane key="document" tab="文档" />
-          <a-tab-pane key="video" tab="视频" disabled />
+          <a-tab-pane key="video" tab="视频" />
         </a-tabs>
       </div>
       <span class="az-pill">{{ paginationCurrent }} / {{ totalPages || 1 }}</span>
@@ -97,6 +101,16 @@
       :can-edit="canEditResource"
       :can-delete="canDeleteResource"
       :on-reload="fetchDocumentData"
+      nav-from="space"
+    />
+    <VideoList
+      v-else-if="activeResourceType === 'video'"
+      :data-list="videoDataList"
+      :loading="loading"
+      :show-op="true"
+      :can-edit="canEditResource"
+      :can-delete="canDeleteResource"
+      :on-reload="fetchVideoData"
       nav-from="space"
     />
 
@@ -148,6 +162,9 @@ import PictureList from '@/components/picture/PictureList.vue'
 import DocumentList from '@/components/document/DocumentList.vue'
 import DocumentSearchForm from '@/components/document/DocumentSearchForm.vue'
 import { getDocumentVoList } from '@/api/documentController'
+import { getVideoVoList } from '@/api/videoController'
+import VideoList from '@/components/video/VideoList.vue'
+import VideoSearchForm from '@/components/video/VideoSearchForm.vue'
 import { EditOutlined, BarChartOutlined, TeamOutlined } from '@ant-design/icons-vue'
 import PictureSearchForm from '@/components/picture/PictureSearchForm.vue'
 import { ColorPicker } from 'vue3-colorpicker'
@@ -184,10 +201,18 @@ const fetchSpaceDetail = async () => {
 const activeResourceType = ref<'picture' | 'document' | 'video'>('picture')
 const dataList = ref<API.PictureVO[]>([])
 const documentDataList = ref<API.DocumentVO[]>([])
+const videoDataList = ref<API.VideoVO[]>([])
 const total = ref(0)
 const loading = ref(true)
 
 const documentSearchParams = ref<API.DocumentQueryRequest>({
+  current: 1,
+  pageSize: 12,
+  sortField: 'createTime',
+  sortOrder: 'descend',
+})
+
+const videoSearchParams = ref<API.VideoQueryRequest>({
   current: 1,
   pageSize: 12,
   sortField: 'createTime',
@@ -205,10 +230,14 @@ const paginationCurrent = computed({
   get: () =>
     activeResourceType.value === 'document'
       ? documentSearchParams.value.current ?? 1
-      : searchParams.value.current ?? 1,
+      : activeResourceType.value === 'video'
+        ? videoSearchParams.value.current ?? 1
+        : searchParams.value.current ?? 1,
   set: (page: number) => {
     if (activeResourceType.value === 'document') {
       documentSearchParams.value.current = page
+    } else if (activeResourceType.value === 'video') {
+      videoSearchParams.value.current = page
     } else {
       searchParams.value.current = page
     }
@@ -219,10 +248,14 @@ const paginationPageSize = computed({
   get: () =>
     activeResourceType.value === 'document'
       ? documentSearchParams.value.pageSize ?? 12
-      : searchParams.value.pageSize ?? 12,
+      : activeResourceType.value === 'video'
+        ? videoSearchParams.value.pageSize ?? 12
+        : searchParams.value.pageSize ?? 12,
   set: (pageSize: number) => {
     if (activeResourceType.value === 'document') {
       documentSearchParams.value.pageSize = pageSize
+    } else if (activeResourceType.value === 'video') {
+      videoSearchParams.value.pageSize = pageSize
     } else {
       searchParams.value.pageSize = pageSize
     }
@@ -248,6 +281,12 @@ const onPageChange = (page: number, pageSize: number) => {
     documentSearchParams.value.current = page
     documentSearchParams.value.pageSize = pageSize
     fetchDocumentData()
+    return
+  }
+  if (activeResourceType.value === 'video') {
+    videoSearchParams.value.current = page
+    videoSearchParams.value.pageSize = pageSize
+    fetchVideoData()
     return
   }
   searchParams.value.current = page
@@ -305,12 +344,31 @@ const fetchDocumentData = async () => {
   loading.value = false
 }
 
+const fetchVideoData = async () => {
+  loading.value = true
+  const params: API.VideoQueryRequest = {
+    ...videoSearchParams.value,
+    spaceId: props.id as unknown as number,
+  }
+  const res = await getVideoVoList(params)
+  if (res.data.code === 0 && res.data.data) {
+    videoDataList.value = res.data.data.records ?? []
+    total.value = res.data.data.total ?? 0
+  } else {
+    message.error('获取视频失败，' + res.data.message)
+  }
+  loading.value = false
+}
+
 const onResourceTypeChange = (key: string) => {
   searchParams.value.current = 1
   documentSearchParams.value.current = 1
+  videoSearchParams.value.current = 1
   if (key === 'document') {
     fetchDocumentData()
-  } else if (key === 'picture') {
+  } else if (key === 'video') {
+    fetchVideoData()
+  } else {
     fetchData()
   }
 }
@@ -322,6 +380,15 @@ const onDocumentSearch = (params: API.DocumentQueryRequest) => {
     current: 1,
   }
   fetchDocumentData()
+}
+
+const onVideoSearch = (params: API.VideoQueryRequest) => {
+  videoSearchParams.value = {
+    ...videoSearchParams.value,
+    ...params,
+    current: 1,
+  }
+  fetchVideoData()
 }
 // 搜索
 const onSearch = (newSearchParams: API.PictureQueryRequest) => {

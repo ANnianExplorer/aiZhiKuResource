@@ -28,8 +28,10 @@
               <span>{{ pictureTotal }}</span>
               <span class="stat-divider">·</span>
               <span>{{ documentTotal }}</span>
+              <span class="stat-divider">·</span>
+              <span>{{ videoTotal }}</span>
             </strong>
-            <span>图片库 · 文档库</span>
+            <span>图片库 · 文档库 · 视频库</span>
           </template>
           <template v-else>
             <strong>{{ total }}</strong>
@@ -51,7 +53,7 @@
         <button class="type-item" :class="{ active: activeResourceType === 'all' }" @click="switchResourceType('all')">全部</button>
         <button class="type-item" :class="{ active: activeResourceType === 'picture' }" @click="switchResourceType('picture')">图片</button>
         <button class="type-item" :class="{ active: activeResourceType === 'document' }" @click="switchResourceType('document')">文档</button>
-        <button class="type-item" @click="switchResourceType('video')">视频</button>
+        <button class="type-item" :class="{ active: activeResourceType === 'video' }" @click="switchResourceType('video')">视频</button>
       </div>
     </section>
 
@@ -137,9 +139,11 @@
           {{
             activeResourceType === 'document'
               ? '文档资源列表'
-              : activeResourceType === 'picture'
-                ? '图片资源列表'
-                : '图片与文档混合展示（分页为近似）'
+              : activeResourceType === 'video'
+                ? '视频资源列表'
+                : activeResourceType === 'picture'
+                  ? '图片资源列表'
+                  : '图片、文档与视频混合展示（分页为近似）'
           }}
         </p>
       </div>
@@ -152,6 +156,13 @@
     <DocumentList
       v-else-if="activeResourceType === 'document'"
       :data-list="documentDataList"
+      :loading="loading"
+      :show-op="true"
+      nav-from="home"
+    />
+    <VideoList
+      v-else-if="activeResourceType === 'video'"
+      :data-list="videoDataList"
       :loading="loading"
       :show-op="true"
       nav-from="home"
@@ -181,11 +192,13 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { getPictureVoList } from '@/api/pictureController'
 import { getDocumentVoList } from '@/api/documentController'
+import { getVideoVoList } from '@/api/videoController'
 import { listCategoryForUser } from '@/api/categoryController'
 import { listTags } from '@/api/tagController'
 import { message } from 'ant-design-vue'
 import PictureList from '@/components/picture/PictureList.vue'
 import DocumentList from '@/components/document/DocumentList.vue'
+import VideoList from '@/components/video/VideoList.vue'
 import MixedResourceList from '@/components/resource/MixedResourceList.vue'
 import TagExplorer from '@/components/tag/TagExplorer.vue'
 import { mergeResourceCards } from '@/utils/resourceAdapter'
@@ -203,12 +216,14 @@ const normalizeTotal = (value: unknown): number => {
 }
 
 // 定义数据
-const activeResourceType = ref<'all' | 'picture' | 'document'>('all')
+const activeResourceType = ref<'all' | 'picture' | 'document' | 'video'>('all')
 const dataList = ref<API.PictureVO[]>([])
 const documentDataList = ref<API.DocumentVO[]>([])
+const videoDataList = ref<API.VideoVO[]>([])
 const mixedResourceList = ref<ResourceCardModel[]>([])
 const pictureTotal = ref(0)
 const documentTotal = ref(0)
+const videoTotal = ref(0)
 const total = ref(0)
 const loading = ref(true)
 const resourceSectionRef = ref<HTMLElement | null>(null)
@@ -312,6 +327,10 @@ const fetchData = async () => {
     await fetchDocumentData()
     return
   }
+  if (activeResourceType.value === 'video') {
+    await fetchVideoData()
+    return
+  }
   if (activeResourceType.value === 'all') {
     await fetchAllData()
     return
@@ -329,9 +348,10 @@ const fetchData = async () => {
 
 const fetchAllData = async () => {
   loading.value = true
-  const [pictureRes, documentRes] = await Promise.all([
+  const [pictureRes, documentRes, videoRes] = await Promise.all([
     getPictureVoList(buildPictureQueryParams()),
     getDocumentVoList(buildDocumentQueryParams()),
+    getVideoVoList({ ...buildDocumentQueryParams(), fileFormat: undefined }), // 搜索参数不含文档特有字段
   ])
 
   let hasError = false
@@ -351,8 +371,16 @@ const fetchAllData = async () => {
     message.error('获取文档失败，' + documentRes.data.message)
   }
 
+  if (videoRes.data.code === 0 && videoRes.data.data) {
+    videoDataList.value = videoRes.data.data.records ?? []
+    videoTotal.value = normalizeTotal(videoRes.data.data.total)
+  } else {
+    hasError = true
+    message.error('获取视频失败，' + videoRes.data.message)
+  }
+
   if (!hasError) {
-    const merged = mergeResourceCards(dataList.value, documentDataList.value)
+    const merged = mergeResourceCards(dataList.value, documentDataList.value, videoDataList.value)
     mixedResourceList.value = merged.slice(0, searchParams.pageSize || 12)
   }
   loading.value = false
@@ -370,11 +398,19 @@ const fetchDocumentData = async () => {
   loading.value = false
 }
 
-const switchResourceType = (type: 'all' | 'picture' | 'document' | 'video') => {
-  if (type === 'video') {
-    showComingSoon('视频')
-    return
+const fetchVideoData = async () => {
+  loading.value = true
+  const res = await getVideoVoList({ ...buildDocumentQueryParams(), fileFormat: undefined })
+  if (res.data.code === 0 && res.data.data) {
+    videoDataList.value = res.data.data.records ?? []
+    total.value = normalizeTotal(res.data.data.total)
+  } else {
+    message.error('获取视频失败，' + res.data.message)
   }
+  loading.value = false
+}
+
+const switchResourceType = (type: 'all' | 'picture' | 'document' | 'video') => {
   activeResourceType.value = type
   searchParams.current = 1
   fetchData()

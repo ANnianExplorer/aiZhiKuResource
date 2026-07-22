@@ -79,7 +79,7 @@ public class VideoController {
     @SaSpaceCheckPermission(SpaceUserPermissionConstant.RESOURCE_UPLOAD)
     public BaseResponse<VideoVO> uploadVideo(
             @RequestPart("file") MultipartFile file,
-            @Valid VideoUploadRequest request) {
+            @RequestPart("request") @Valid VideoUploadRequest request) {
         Long userId = UserContext.getUserId();
         return ResultUtils.success(videoService.uploadVideo(file, request, userId));
     }

@@ -53,9 +53,11 @@ import {
   CloudUploadOutlined,
   CommentOutlined,
   FileImageOutlined,
+  FileTextOutlined,
   HeartOutlined,
-  TagsOutlined,
+  PlayCircleOutlined,
   RobotOutlined,
+  TagsOutlined,
   TeamOutlined,
   UserOutlined,
 } from '@ant-design/icons-vue'
@@ -77,6 +79,20 @@ const modules = [
     group: 'Resource',
     path: '/admin/pictureManage',
     icon: FileImageOutlined,
+  },
+  {
+    title: '文档管理',
+    desc: '审核、检索与管理平台文档资源。',
+    group: 'Resource',
+    path: '/admin/documentManage',
+    icon: FileTextOutlined,
+  },
+  {
+    title: '视频管理',
+    desc: '审核转码状态、管理视频资源与播放。',
+    group: 'Resource',
+    path: '/admin/videoManage',
+    icon: PlayCircleOutlined,
   },
   {
     title: '分类管理',

@@ -259,6 +259,7 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
                         });
                 return video;
             } catch (Exception e) {
+                log.error("视频持久化失败: userId={}, cosKey={}", userId, result.getCosKey(), e);
                 status.setRollbackOnly();
                 cosManager.deleteObjectAsync(result.getCosKey()); // 补偿清理
                 if (e instanceof BusinessException) throw (BusinessException) e;

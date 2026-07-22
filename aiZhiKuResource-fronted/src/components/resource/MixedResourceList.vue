@@ -38,6 +38,7 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
 import type { ResourceCardModel, ResourceType } from '@/types/resource'
+import { RESOURCE_TYPE } from '@/constants/resource'
 
 withDefaults(
   defineProps<{
@@ -64,14 +65,16 @@ const resourceTypeMap: Record<ResourceType, string> = {
 }
 
 const doClick = (resource: ResourceCardModel) => {
-  if (resource.type === 'document') {
-    router.push({
-      path: `/document/${resource.id}`,
-      query: { from: 'home' },
-    })
+  const query = { from: 'home' }
+  if (resource.type === RESOURCE_TYPE.DOCUMENT) {
+    router.push({ path: `/document/${resource.id}`, query })
     return
   }
-  router.push(`/picture/${resource.id}`)
+  if (resource.type === RESOURCE_TYPE.VIDEO) {
+    router.push({ path: `/video/${resource.id}`, query })
+    return
+  }
+  router.push({ path: `/picture/${resource.id}`, query })
 }
 </script>
 

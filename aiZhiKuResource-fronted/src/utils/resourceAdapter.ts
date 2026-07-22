@@ -1,6 +1,7 @@
 import defaultLogo from '@/assets/logo.png'
 import type { ResourceCardModel } from '@/types/resource'
 import { getDocumentCoverUrl } from '@/utils/documentCover'
+import { RESOURCE_TYPE } from '@/constants/resource'
 const getPictureMetaText = (picture: API.PictureVO) => {
   if (picture.picFormat && picture.picWidth && picture.picHeight) {
     return `${picture.picFormat.toUpperCase()} · ${picture.picWidth}x${picture.picHeight}`
@@ -65,14 +66,16 @@ export const documentToResourceCard = (doc: API.DocumentVO): ResourceCardModel<A
 export const documentListToResourceCards = (docs: API.DocumentVO[] = []) =>
   docs.map(documentToResourceCard)
 
-/** 合并图片与文档卡片并按创建时间倒序（首页「全部」MVP） */
+/** 合并图片、文档与视频卡片并按创建时间倒序（首页「全部」） */
 export const mergeResourceCards = (
   pictures: API.PictureVO[] = [],
   documents: API.DocumentVO[] = [],
+  videos: API.VideoVO[] = [],
 ): ResourceCardModel[] => {
   const cards: ResourceCardModel[] = [
     ...pictureListToResourceCards(pictures),
     ...documentListToResourceCards(documents),
+    ...videoListToResourceCards(videos),
   ]
   return cards.sort((a, b) => getResourceCreateTime(b) - getResourceCreateTime(a))
 }
@@ -83,5 +86,32 @@ const getResourceCreateTime = (card: ResourceCardModel): number => {
   return new Date(raw.createTime).getTime()
 }
 
-// TODO: video 模块完成后实现
-// export const videoToResourceCard = (video: API.VideoVO): ResourceCardModel<API.VideoVO> => { ... }
+const getVideoMetaText = (video: API.VideoVO): string => {
+  const parts: string[] = []
+  if (video.fileFormat) parts.push(video.fileFormat.toUpperCase())
+  if (video.duration) {
+    const m = Math.floor(video.duration / 60)
+    const s = video.duration % 60
+    parts.push(`${m}:${s.toString().padStart(2, '0')}`)
+  }
+  if (video.fileSize) parts.push(formatFileSize(video.fileSize))
+  return parts.join(' · ') || '视频资源'
+}
+
+export const videoToResourceCard = (video: API.VideoVO): ResourceCardModel<API.VideoVO> => ({
+  id: video.id,
+  type: RESOURCE_TYPE.VIDEO,
+  title: video.title || '未命名视频',
+  description: video.description || '暂无简介',
+  coverUrl: video.thumbnailUrl || defaultLogo,
+  category: video.categoryName || '默认',
+  tags: (video.tags ?? []).map((t: API.TagVO | string) => (typeof t === 'string' ? t : t.name!)).filter(Boolean),
+  authorName: video.user?.userName || '匿名用户',
+  authorAvatar: video.user?.userAvatar,
+  metaText: getVideoMetaText(video),
+  fileSize: video.fileSize,
+  raw: video,
+})
+
+export const videoListToResourceCards = (videos: API.VideoVO[] = []) =>
+  videos.map(videoToResourceCard)

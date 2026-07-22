@@ -77,7 +77,7 @@ import {
   AppstoreOutlined,
   BarChartOutlined,
   BookOutlined,
-  CloudUploadOutlined,
+  PlayCircleOutlined,
   CommentOutlined,
   DashboardOutlined,
   MessageOutlined,
@@ -115,7 +115,13 @@ const menuGroups = [
       { path: '/admin/tagManage', label: '标签管理', icon: TagsOutlined },
       { path: '/admin/pictureManage', label: '图片管理', icon: FileImageOutlined },
       { path: '/admin/documentManage', label: '文档管理', icon: FileTextOutlined },
-      { path: '/admin/pictureBatch', label: '批量创建', icon: CloudUploadOutlined },
+      { path: '/admin/videoManage', label: '视频管理', icon: PlayCircleOutlined },
+    ],
+  },
+  {
+    key: 'space',
+    label: '资源空间',
+    children: [
       { path: '/admin/spaceManage', label: '空间管理', icon: AppstoreOutlined },
       { path: '/admin/spaceAnalyze', label: '空间分析', icon: BarChartOutlined },
     ],
@@ -261,11 +267,19 @@ watch(
 }
 
 .menu-group {
-  margin-bottom: 18px;
+  margin-bottom: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--az-border-subtle);
+}
+
+.menu-group:first-child {
+  border-top: none;
+  padding-top: 0;
 }
 
 .group-label {
-  padding: 0 10px 8px;
+  padding: 0 10px 10px;
+  text-transform: uppercase;
 }
 
 .menu-item {

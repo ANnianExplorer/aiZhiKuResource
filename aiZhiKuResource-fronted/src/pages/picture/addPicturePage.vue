@@ -11,7 +11,7 @@
     <section class="type-strip az-glass">
       <button class="type-chip active">图片</button>
       <button class="type-chip" @click="router.push(spaceId ? `/add_document?spaceId=${spaceId}` : '/add_document')">文档</button>
-      <button class="type-chip disabled" @click="showComingSoon('视频上传')">视频</button>
+      <button class="type-chip" @click="router.push(spaceId ? `/add_video?spaceId=${spaceId}` : '/add_video')">视频</button>
       <button class="type-chip disabled" @click="showComingSoon('模板资源')">模板</button>
       <button class="type-chip disabled" @click="showComingSoon('AI 资源')">AI 资源</button>
     </section>

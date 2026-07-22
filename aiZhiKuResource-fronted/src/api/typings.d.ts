@@ -355,6 +355,18 @@ declare namespace API {
     message?: string
   }
 
+  type BaseResponsePageVideo = {
+    code?: number
+    data?: PageVideo
+    message?: string
+  }
+
+  type BaseResponsePageVideoVO = {
+    code?: number
+    data?: PageVideoVO
+    message?: string
+  }
+
   type BaseResponsePicture = {
     code?: number
     data?: Picture
@@ -430,6 +442,24 @@ declare namespace API {
   type BaseResponseUserVO = {
     code?: number
     data?: UserVO
+    message?: string
+  }
+
+  type BaseResponseVideo = {
+    code?: number
+    data?: Video
+    message?: string
+  }
+
+  type BaseResponseVideoUploadCredential = {
+    code?: number
+    data?: VideoUploadCredential
+    message?: string
+  }
+
+  type BaseResponseVideoVO = {
+    code?: number
+    data?: VideoVO
     message?: string
   }
 
@@ -882,6 +912,14 @@ declare namespace API {
     id: number
   }
 
+  type getVideoByIdParams = {
+    id: number
+  }
+
+  type getVideoVoByIdParams = {
+    id: number
+  }
+
   type ImageSearchResult = {
     thumbUrl?: string
     fromUrl?: string
@@ -1282,6 +1320,34 @@ declare namespace API {
     pages?: number
   }
 
+  type PageVideo = {
+    records?: Video[]
+    total?: number
+    size?: number
+    current?: number
+    orders?: OrderItem[]
+    optimizeCountSql?: PageVideo
+    searchCount?: PageVideo
+    optimizeJoinOfCountSql?: boolean
+    maxLimit?: number
+    countId?: string
+    pages?: number
+  }
+
+  type PageVideoVO = {
+    records?: VideoVO[]
+    total?: number
+    size?: number
+    current?: number
+    orders?: OrderItem[]
+    optimizeCountSql?: PageVideoVO
+    searchCount?: PageVideoVO
+    optimizeJoinOfCountSql?: boolean
+    maxLimit?: number
+    countId?: string
+    pages?: number
+  }
+
   type Parameters = {
     angle?: number
     outputRatio?: string
@@ -1292,6 +1358,8 @@ declare namespace API {
     bestQuality?: boolean
     limitImageSize?: boolean
     addWatermark?: boolean
+    yscale?: number
+    xscale?: number
     xScale?: number
     yScale?: number
   }
@@ -1950,5 +2018,134 @@ declare namespace API {
     timestamp: string
     nonce: string
     echostr: string
+  }
+
+  type Video = {
+    id?: number
+    userId?: number
+    spaceId?: number
+    categoryId?: number
+    title?: string
+    description?: string
+    url?: string
+    hlsUrl?: string
+    thumbnailUrl?: string
+    fileSize?: number
+    fileFormat?: string
+    fileMd5?: string
+    width?: number
+    height?: number
+    duration?: number
+    bitrate?: number
+    retryCount?: number
+    transcodeStatus?: string
+    transcodeMode?: string
+    transcodeTaskId?: string
+    tags?: Record<string, any>
+    metadata?: Record<string, any>
+    visibility?: string
+    reviewStatus?: number
+    reviewMessage?: string
+    reviewerId?: number
+    reviewTime?: string
+    publishTime?: string
+    viewCount?: number
+    downloadCount?: number
+    isTop?: number
+    isFeatured?: number
+    createTime?: string
+    editTime?: string
+    updateTime?: string
+    isDelete?: number
+  }
+
+  type VideoEditRequest = {
+    id: number
+    title: string
+    description?: string
+    categoryId?: number
+    tags?: string[]
+    visibility?: string
+  }
+
+  type VideoQueryRequest = {
+    current?: number
+    pageSize?: number
+    sortField?: string
+    sortOrder?: string
+    id?: number
+    title?: string
+    searchText?: string
+    fileFormat?: string
+    categoryId?: number
+    tags?: string[]
+    reviewStatus?: number
+    spaceId?: number
+    visibility?: string
+    transcodeStatus?: string
+    transcodeMode?: string
+    userId?: number
+    startTime?: string
+    endTime?: string
+    bePublic?: boolean
+    beSpace?: boolean
+  }
+
+  type VideoReviewRequest = {
+    id?: number
+    reviewStatus?: number
+    reviewMessage?: string
+  }
+
+  type VideoUpdateRequest = {
+    id: number
+    title?: string
+    description?: string
+    categoryId?: number
+    tags?: string[]
+  }
+
+  type VideoUploadCredential = {
+    signature?: string
+    uploadUrl?: string
+    expireTime?: number
+  }
+
+  type VideoUploadRequest = {
+    id?: number
+    title: string
+    spaceId?: number
+  }
+
+  type VideoVO = {
+    id?: number
+    userId?: number
+    spaceId?: number
+    categoryId?: number
+    url?: string
+    categoryName?: string
+    title?: string
+    description?: string
+    thumbnailUrl?: string
+    fileSize?: number
+    fileFormat?: string
+    duration?: number
+    width?: number
+    height?: number
+    transcodeStatus?: string
+    reviewStatus?: number
+    reviewMessage?: string
+    visibility?: string
+    publishTime?: string
+    createTime?: string
+    editTime?: string
+    updateTime?: string
+    user?: UserVO
+    tags?: TagVO[]
+    permissionList?: string[]
+    playUrl?: string
+    transcodeMode?: string
+    playTicket?: string
+    vodFileId?: string
   }
 }

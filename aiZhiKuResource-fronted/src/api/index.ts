@@ -3,6 +3,7 @@
 // API 更新时间：
 // API 唯一标识：
 import * as wechatController from './wechatController'
+import * as videoController from './videoController'
 import * as userController from './userController'
 import * as userBindController from './userBindController'
 import * as fileController from './fileController'
@@ -23,6 +24,7 @@ import * as adminUserController from './adminUserController'
 import * as adminResourceInteractionController from './adminResourceInteractionController'
 export default {
   wechatController,
+  videoController,
   userController,
   userBindController,
   fileController,
