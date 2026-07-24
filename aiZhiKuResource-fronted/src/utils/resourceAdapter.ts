@@ -18,7 +18,7 @@ export const pictureToResourceCard = (picture: API.PictureVO): ResourceCardModel
     type: 'picture',
     title: picture.name || '未命名资源',
     description: picture.introduction || '暂无简介，后续可在详情页完善资源描述。',
-    coverUrl: picture.thumbnailUrl || picture.url || defaultLogo,
+    coverUrl: picture.thumbnailUrl || picture.accessUrl || picture.url || defaultLogo,
     category: picture.category || '默认',
     tags: picture.tags ?? [],
     authorName: picture.user?.userName || '匿名用户',

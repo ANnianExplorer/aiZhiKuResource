@@ -373,12 +373,6 @@ declare namespace API {
     message?: string
   }
 
-  type BaseResponsePictureTagCategory = {
-    code?: number
-    data?: PictureTagCategory
-    message?: string
-  }
-
   type BaseResponsePictureVO = {
     code?: number
     data?: PictureVO
@@ -1358,8 +1352,6 @@ declare namespace API {
     bestQuality?: boolean
     limitImageSize?: boolean
     addWatermark?: boolean
-    yscale?: number
-    xscale?: number
     xScale?: number
     yScale?: number
   }
@@ -1412,6 +1404,8 @@ declare namespace API {
     thumbnailUrl?: string
     spaceId?: number
     picColor?: string
+    visibility?: string
+    publishTime?: string
   }
 
   type PictureEditByBatchRequest = {
@@ -1421,6 +1415,7 @@ declare namespace API {
     categoryId?: number
     tags?: string[]
     nameRule?: string
+    visibility?: string
   }
 
   type PictureEditRequest = {
@@ -1430,6 +1425,7 @@ declare namespace API {
     category?: string
     categoryId?: number
     tags?: string[]
+    visibility?: string
   }
 
   type PictureQueryRequest = {
@@ -1459,17 +1455,13 @@ declare namespace API {
     endEditTime?: string
     bePublic?: boolean
     beSpace?: boolean
+    visibility?: string
   }
 
   type PictureReviewRequest = {
     id?: number
     reviewStatus?: number
     reviewMessage?: string
-  }
-
-  type PictureTagCategory = {
-    tagList?: string[]
-    categoryList?: string[]
   }
 
   type PictureUpdateRequest = {
@@ -1516,6 +1508,9 @@ declare namespace API {
     thumbnailUrl?: string
     spaceId?: number
     picColor?: string
+    visibility?: string
+    publishTime?: string
+    accessUrl?: string
     permissionList?: string[]
   }
 

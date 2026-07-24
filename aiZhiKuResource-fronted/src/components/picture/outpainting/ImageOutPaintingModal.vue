@@ -9,7 +9,7 @@
     <a-row gutter="16">
       <a-col span="12">
         <h4>原始图片</h4>
-        <img :src="picture?.url" :alt="picture?.name" style="max-width: 100%" />
+        <img :src="picture?.accessUrl || picture?.url" :alt="picture?.name" style="max-width: 100%" />
       </a-col>
       <a-col span="12">
         <h4>扩图结果</h4>

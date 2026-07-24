@@ -1,13 +1,19 @@
 <template>
   <div id="videoListPage" class="az-page">
     <section class="list-hero az-glass">
-      <span class="az-pill">视频广场</span>
+      <div class="hero-header">
+        <span class="az-pill">视频广场</span>
+        <a-button type="primary" shape="round" size="small" @click="$router.back()">
+          <template #icon><BackwardFilled /></template>
+          返回
+        </a-button>
+      </div>
       <h1>浏览与检索公开视频</h1>
       <p>按格式、分类与标签筛选知识视频，支持在线播放。</p>
     </section>
 
     <section class="search-card az-glass">
-      <VideoSearchForm :on-search="onSearch" />
+      <VideoSearchForm :on-search="onSearch" :initial-tags="urlTags" />
     </section>
 
     <section class="content-toolbar">
@@ -32,18 +38,24 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import VideoList from '@/components/video/VideoList.vue'
 import VideoSearchForm from '@/components/video/VideoSearchForm.vue'
 import { getVideoVoList } from '@/api/videoController'
+import { BackwardFilled } from '@ant-design/icons-vue'
 
 const route = useRoute()
+const router = useRouter()
 const dataList = ref<API.VideoVO[]>([])
 const total = ref(0)
 const loading = ref(false)
 
+const urlTags = computed(() => {
+  const tag = route.query.tag as string | undefined
+  return tag ? tag.split(',').map((s) => s.trim()) : []
+})
 const searchParams = reactive<API.VideoQueryRequest>({
   current: 1,
   pageSize: 20,
@@ -66,6 +78,13 @@ const fetchData = async () => {
 const onSearch = (params: API.VideoQueryRequest) => {
   Object.assign(searchParams, params)
   searchParams.current = 1
+  // 同步 URL 标签参数
+  if (params.tags?.length) {
+    router.replace({ query: { ...route.query, tag: params.tags.join(',') } })
+  } else {
+    const { tag, ...rest } = route.query
+    router.replace({ query: rest })
+  }
   fetchData()
 }
 
@@ -76,9 +95,8 @@ const onPageChange = (page: number, pageSize: number) => {
 }
 
 onMounted(() => {
-  const queryTag = route.query.tag as string | undefined
-  if (queryTag) {
-    searchParams.tags = queryTag.split(',').map((s) => s.trim())
+  if (urlTags.value.length) {
+    searchParams.tags = [...urlTags.value]
   }
   fetchData()
 })
@@ -94,6 +112,7 @@ onMounted(() => {
   border-radius: 32px;
   margin-bottom: 18px;
 }
+.hero-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
 
 .list-hero h1 {
   margin: 16px 0 8px;

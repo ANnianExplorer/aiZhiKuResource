@@ -37,7 +37,7 @@
         <div class="author-card">
           <a-avatar :size="36" :src="video.user?.userAvatar" />
           <div>
-            <span>上传者</span>
+            <span>资源作者</span>
             <strong>{{ video.user?.userName || '匿名用户' }}</strong>
           </div>
         </div>
@@ -84,6 +84,11 @@
             <span>大小</span>
             <strong>{{ formatSize(video.fileSize) }}</strong>
           </div>
+        </div>
+
+        <div v-if="video.visibility" class="visibility-badge" :class="`visibility-${video.visibility}`">
+          <span class="vis-icon">🔒</span>
+          <span>{{ RESOURCE_VISIBILITY_MAP[video.visibility] || video.visibility }}</span>
         </div>
 
         <div class="owner-actions">
@@ -142,13 +147,12 @@ import VideoPlayer from '@/components/video/player/VideoPlayer.vue'
 import InteractionBar from '@/components/resource/InteractionBar.vue'
 import CommentPanel from '@/components/resource/CommentPanel.vue'
 import ShareModal from '@/components/ShareModal.vue'
-import { RESOURCE_TYPE } from '@/constants/resource'
+import { RESOURCE_TYPE, RESOURCE_VISIBILITY_MAP } from '@/constants/resource'
+import { SPACE_PERMISSION_ENUM } from '@/constants/space'
+import { createSpacePermissionChecker } from '@/utils/spacePermission'
 import { getVideoVoById, deleteVideo } from '@/api/videoController'
 import { listCategoryForUser } from '@/api/categoryController'
-import { useLoginUserStore } from '@/stores/useLoginUserStore'
-
 const route = useRoute()
-const loginUserStore = useLoginUserStore()
 
 const video = ref<API.VideoVO>({})
 const resourceTags = ref<API.TagVO[]>([])
@@ -180,9 +184,10 @@ const categoryPath = computed(() => {
 
 const detailCoverUrl = computed(() => video.value.thumbnailUrl || '')
 
-const currentUserId = computed(() => loginUserStore.loginUser?.id)
-const canEdit = computed(() => currentUserId.value != null && video.value.userId === currentUserId.value)
-const canDelete = computed(() => canEdit.value)
+// Sa-Token 空间权限（对齐 PictureDetailPage）
+const permissionList = computed(() => video.value.permissionList ?? [])
+const canEdit = createSpacePermissionChecker(permissionList, SPACE_PERMISSION_ENUM.RESOURCE_EDIT)
+const canDelete = createSpacePermissionChecker(permissionList, SPACE_PERMISSION_ENUM.RESOURCE_DELETE)
 
 const formatDuration = (seconds?: number) => {
   if (!seconds) return '-'
@@ -237,7 +242,7 @@ const doDelete = async () => {
   }
 }
 const goTagSearch = (name?: string) => {
-  if (name) router.push({ path: '/search', query: { tag: name } })
+  if (name) router.push({ path: '/video', query: { tag: name } })
 }
 
 onMounted(() => {
@@ -401,6 +406,28 @@ onMounted(() => {
   font-size: 15px;
   color: var(--az-text-primary);
 }
+
+.visibility-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  margin-top: 12px;
+  border-radius: var(--az-radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  width: fit-content;
+  cursor: default;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.visibility-badge:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.1);
+}
+.vis-icon { font-size: 14px; }
+.visibility-shared { background: rgba(72, 199, 142, 0.15); color: #1f7a4e; border: 1px solid rgba(72, 199, 142, 0.3); }
+.visibility-team { background: rgba(72, 124, 199, 0.15); color: #1f5a7a; border: 1px solid rgba(72, 124, 199, 0.3); }
+.visibility-private { background: rgba(150, 150, 150, 0.12); color: #666; border: 1px solid rgba(150, 150, 150, 0.25); }
 
 .owner-actions {
   display: flex;

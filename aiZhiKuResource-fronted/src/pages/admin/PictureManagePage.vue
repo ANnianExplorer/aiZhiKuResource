@@ -43,7 +43,7 @@
 <!--          placeholder="请输入标签"-->
 <!--          style="min-width: 180px"-->
 <!--          allow-clear-->
-<!--          :options="tagOptions"-->
+<!--          :options="tagSuggestions"-->
 <!--        />-->
 <!--      </a-form-item>-->
 <!--      <a-form-item name="reviewStatus" label="审核状态">-->
@@ -74,7 +74,7 @@
             <a-auto-complete v-model:value="searchParams.category" placeholder="请输入分类" allowClear :options="categoryOptions" />
           </a-form-item>
           <a-form-item label="标签">
-            <a-select v-model:value="searchParams.tags" mode="tags" placeholder="请输入标签" style="min-width: 180px" allow-clear :options="tagOptions" />
+            <a-select v-model:value="searchParams.tags" mode="tags" placeholder="请输入标签" style="min-width: 180px" allow-clear :options="tagSuggestions" />
           </a-form-item>
           <!-- 公共图库保留审核信息搜索 -->
           <a-form-item name="reviewStatus" label="审核状态">
@@ -107,7 +107,7 @@
             <a-auto-complete v-model:value="searchParams.category" placeholder="请输入分类" allowClear :options="categoryOptions" />
           </a-form-item>
           <a-form-item label="标签">
-            <a-select v-model:value="searchParams.tags" mode="tags" placeholder="请输入标签" style="min-width: 180px" allow-clear :options="tagOptions" />
+            <a-select v-model:value="searchParams.tags" mode="tags" placeholder="请输入标签" style="min-width: 180px" allow-clear :options="tagSuggestions" />
           </a-form-item>
           <a-form-item>
             <a-button type="primary" html-type="submit">搜索</a-button>
@@ -126,7 +126,7 @@
     >
       <template #bodyCell="{ column, record }">
         <template v-if="column.dataIndex === 'url'">
-          <a-image :src="record.url" :width="120" />
+          <a-image :src="record.thumbnailUrl || record.url" :width="120" />
         </template>
         <template v-if="column.dataIndex === 'category'">
           <a-popover v-if="record.categoryId && getCategoryInfo(record.categoryId)" trigger="click" placement="right">
@@ -168,6 +168,12 @@
               {{ tag }}
             </a-tag>
           </a-space>
+        </template>
+        <template v-if="column.dataIndex === 'visibility'">
+          <a-tag v-if="record.visibility" :color="record.visibility === 'shared' ? 'green' : record.visibility === 'team' ? 'blue' : 'default'">
+            {{ RESOURCE_VISIBILITY_MAP[record.visibility] || record.visibility }}
+          </a-tag>
+          <span v-else>-</span>
         </template>
         <template v-if="column.dataIndex === 'picInfo'">
           <div>格式：{{ record.picFormat }}</div>
@@ -243,21 +249,19 @@ import { useRoute, useRouter } from 'vue-router'
 import { computed, onMounted, reactive, ref } from 'vue'
 import {
   deletePicture,
-  getPictureList, listPictureTagCategory,
-  reviewPicture
-
+  getPictureList,
+  reviewPicture,
 } from '@/api/pictureController'
 import { listCategoryTree } from '@/api/categoryController'
+import { listTags } from '@/api/tagController'
 import { message } from 'ant-design-vue'
 import {
   PIC_REVIEW_STATUS_ENUM,
   PIC_REVIEW_STATUS_MAP,
   PIC_REVIEW_STATUS_OPTIONS,
 } from '@/constants/picture'
+import { RESOURCE_VISIBILITY_MAP } from '@/constants/resource'
 import dayjs from 'dayjs'
-import { getUserById } from '@/api/adminUserController'
-import PictureUpload from '@/components/picture/upload/PictureUpload.vue'
-import UrlPictureUpload from '@/components/picture/upload/URLPictureUpload.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -349,6 +353,11 @@ const columns = [
     dataIndex: 'picInfo',
   },
   {
+    title: '可见性',
+    dataIndex: 'visibility',
+    width: 90,
+  },
+  {
     title: '用户 id',
     dataIndex: 'userId',
     width: 80,
@@ -379,25 +388,34 @@ const columns = [
 // 定义数据
 const dataList = ref<API.Picture[]>([])
 const total = ref(0)
-const tagOptions = ref<string[]>([])
-const categoryOptions = ref<string[]>([])
-// 通过接口得到
+const tagSuggestions = ref<{ value: string; label: string }[]>([])
+const categoryOptions = ref<{ value: string; label: string }[]>([])
+// 通过接口得到分类选项（标签改为自由输入，从 resource_tag 表管理）
+const loadTagSuggestions = async () => {
+  try {
+    const res = await listTags({})
+    if (res.data.code === 0 && res.data.data) {
+      const items = (res.data.data as any) ?? []
+      tagSuggestions.value = items.map((t: any) => ({ value: t.name, label: `${t.icon || ''} ${t.name}`.trim() }))
+    }
+  } catch { /* 降级 */ }
+}
+
 const getTagAndCategoryList = async () => {
-  const res = await listPictureTagCategory()
-  if (res.data.code === 0 && res.data.data) {
-    tagOptions.value = (res.data.data.tagList ?? []).map((data: string) => {
-      return {
-        value: data,
-        label: data,
+  try {
+    const catRes = await listCategoryTree()
+    if (catRes.data.code === 0 && catRes.data.data) {
+      const names: string[] = []
+      const walk = (nodes: any[]) => {
+        for (const n of nodes) {
+          if (n.name) names.push(n.name)
+          if (n.children?.length) walk(n.children)
+        }
       }
-    })
-    categoryOptions.value = (res.data.data.categoryList ?? []).map((data: string) => {
-      return {
-        value: data,
-        label: data,
-      }
-    })
-  }
+      walk(catRes.data.data)
+      categoryOptions.value = names.map((name) => ({ value: name, label: name }))
+    }
+  } catch { /* 降级 */ }
 }
 // 搜索条件
 const searchParams = reactive<API.PictureQueryRequest>({
@@ -458,14 +476,12 @@ const fetchData = async () => {
 
 // 页面加载时获取数据，请求一次
 onMounted(() => {
-  // 从评论管理跳转过来时，自动填入资源ID搜索
   const queryId = route.query.id
-  if (queryId) {
-    searchParams.id = queryId
-  }
+  if (queryId) searchParams.id = queryId
   fetchData()
   getTagAndCategoryList()
   loadCategoryTree()
+  loadTagSuggestions()
 })
 
 // 分页参数

@@ -57,6 +57,51 @@ export const PICTURE_EDIT_ACTION_ENUM = {
   ROTATE_RIGHT: 'ROTATE_RIGHT',
 };
 
+import { SPACE_TYPE_ENUM } from '@/constants/space'
+
+/** 可见性选项 */
+export interface PictureVisibilityOption {
+  label: string
+  value: string
+}
+
+/** 根据空间类型获取可见性选项（对齐 Video 的 getVideoVisibilityOptions） */
+export function getPictureVisibilityOptions(spaceType?: number | null): PictureVisibilityOption[] {
+  if (spaceType == null) return [{ label: '公开分享', value: 'shared' }]
+  if (spaceType === SPACE_TYPE_ENUM.PRIVATE) {
+    return [
+      { label: '仅自己可见', value: 'private' },
+      { label: '公开分享', value: 'shared' },
+    ]
+  }
+  if (spaceType === SPACE_TYPE_ENUM.TEAM) {
+    return [
+      { label: '团队可见', value: 'team' },
+      { label: '公开分享', value: 'shared' },
+    ]
+  }
+  return [{ label: '公开分享', value: 'shared' }]
+}
+
+/** 根据空间类型获取默认可见性 */
+export function getDefaultPictureVisibility(spaceType?: number | null): string {
+  if (spaceType == null) return 'shared'
+  if (spaceType === SPACE_TYPE_ENUM.TEAM) return 'team'
+  return 'private'
+}
+
+/** 规范化可见性值 */
+export function normalizePictureVisibility(
+  visibility?: string,
+  spaceType?: number | null,
+  inSpace?: boolean,
+): string {
+  if (!inSpace || spaceType == null) return 'shared'
+  const options = getPictureVisibilityOptions(spaceType)
+  if (visibility && options.some((o) => o.value === visibility)) return visibility
+  return getDefaultPictureVisibility(spaceType)
+}
+
 export const PICTURE_EDIT_ACTION_MAP = {
   ZOOM_IN: '放大操作',
   ZOOM_OUT: '缩小操作',

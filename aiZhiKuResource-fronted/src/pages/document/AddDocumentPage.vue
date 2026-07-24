@@ -8,13 +8,12 @@
       <a-button shape="round" @click="goBack">返回上一页</a-button>
     </section>
 
-    <section class="type-strip az-glass">
-      <button class="type-chip" @click="router.push(spaceId ? `/add_picture?spaceId=${spaceId}` : '/add_picture')">图片</button>
-      <button class="type-chip active">文档</button>
-      <button class="type-chip" @click="router.push(spaceId ? `/add_video?spaceId=${spaceId}` : '/add_video')">视频</button>
-      <button class="type-chip disabled" @click="showComingSoon('模板资源')">模板</button>
-      <button class="type-chip disabled" @click="showComingSoon('AI 资源')">AI 资源</button>
-    </section>
+    <div class="section-divider">
+      <svg viewBox="0 0 1440 60" preserveAspectRatio="none" class="wave-svg">
+        <path d="M0,30 C240,50 480,10 720,25 C960,40 1200,15 1440,30 L1440,60 L0,60 Z" class="wave-1" />
+        <path d="M0,35 C300,55 600,20 900,35 C1100,48 1300,25 1440,38 L1440,60 L0,60 Z" class="wave-2" />
+      </svg>
+    </div>
 
     <UploadTargetFloat
       resource-label="文档"
@@ -33,6 +32,7 @@
           v-model:title="uploadTitle"
           :space-id="spaceId"
           :document-id="documentId"
+          :existing-doc="document"
           :on-success="onUploadSuccess"
         />
       </div>
@@ -71,7 +71,7 @@
               />
             </a-form-item>
             <a-form-item label="标签" name="tags">
-              <TagSelector v-model="selectedTagNames" :max="MAX_TAGS_PER_RESOURCE" target-type="document" />
+              <TagSelector v-model="selectedTagNames" :max="MAX_TAGS_PER_RESOURCE" :target-type="RESOURCE_TYPE.DOCUMENT" />
             </a-form-item>
             <a-form-item v-if="showVisibilityField" label="可见性" name="visibility">
               <a-radio-group v-model:value="documentForm.visibility" :options="visibilityOptions" />
@@ -96,13 +96,13 @@ import DocumentUpload from '@/components/document/upload/DocumentUpload.vue'
 import UploadTargetFloat from '@/components/upload/UploadTargetFloat.vue'
 import TagSelector from '@/components/tag/TagSelector.vue'
 import { MAX_TAGS_PER_RESOURCE } from '@/constants/tag'
+import { RESOURCE_TYPE } from '@/constants/resource'
 import {
   getDefaultDocVisibility,
   getDocVisibilityOptions,
   normalizeDocVisibility,
 } from '@/constants/document'
 import { SPACE_TYPE_ENUM } from '@/constants/space'
-import { showComingSoon } from '@/utils/featureFlag'
 import { editDocument, getDocumentVoById } from '@/api/documentController'
 import { listCategoryForUser } from '@/api/categoryController'
 import { getResourceTags } from '@/api/tagController'
@@ -126,6 +126,9 @@ const documentForm = reactive<API.DocumentEditRequest>({
 
 const spaceId = computed(() => route.query?.spaceId as string | undefined)
 const documentId = computed(() => (route.query?.id ? (route.query.id as unknown as number) : undefined))
+
+// 右侧表单标题变化 → 同步左侧 card 标题
+watch(() => documentForm.title, (val) => { if (val) uploadTitle.value = val })
 const spaceName = ref('')
 const spaceType = ref<number | undefined>()
 
@@ -233,7 +236,7 @@ const loadOldDocument = async () => {
 
 const loadResourceTags = async (id: number) => {
   try {
-    const res = await getResourceTags({ targetType: 'document', targetId: id })
+    const res = await getResourceTags({ targetType: RESOURCE_TYPE.DOCUMENT, targetId: id })
     if (res.data.code === 0 && res.data.data?.length) {
       selectedTagNames.value = res.data.data.map((t: API.TagVO) => t.name!).filter(Boolean)
     }
@@ -285,8 +288,25 @@ watch(spaceId, () => {
   padding-bottom: 44px;
 }
 
+.section-divider {
+  width: 100%;
+  height: 50px;
+  overflow: hidden;
+  margin: -4px 0 10px;
+}
+.wave-svg {
+  width: 100%;
+  height: 100%;
+  animation: waveDrift 6s ease-in-out infinite alternate;
+}
+.wave-1 { fill: rgba(127,155,138,0.14); }
+.wave-2 { fill: rgba(181,166,203,0.10); }
+@keyframes waveDrift {
+  0% { transform: translateX(0) scaleY(1); }
+  100% { transform: translateX(2%) scaleY(0.92); }
+}
+
 .upload-hero,
-.type-strip,
 .upload-card,
 .form-card {
   border-radius: 32px;
@@ -297,7 +317,6 @@ watch(spaceId, () => {
 }
 
 .upload-hero:hover,
-.type-strip:hover,
 .upload-card:hover,
 .form-card:hover {
   transform: translateY(-4px);
@@ -326,37 +345,6 @@ watch(spaceId, () => {
   margin: 0;
   color: var(--az-text-secondary);
   line-height: 1.8;
-}
-
-.type-strip {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin: 18px 0;
-  padding: 14px 18px;
-}
-
-.type-chip {
-  min-height: 34px;
-  padding: 0 14px;
-  border: 1px solid var(--az-border-subtle);
-  border-radius: var(--az-radius-pill);
-  color: var(--az-text-secondary);
-  background: rgba(255, 255, 255, 0.48);
-  cursor: pointer;
-  transition: all var(--az-duration-base) var(--az-ease-soft);
-}
-
-.type-chip.active,
-.type-chip:hover {
-  color: var(--az-text-primary);
-  background: rgba(255, 255, 255, 0.82);
-  transform: translateY(-2px);
-}
-
-.type-chip.disabled {
-  opacity: 0.55;
 }
 
 .upload-workspace {

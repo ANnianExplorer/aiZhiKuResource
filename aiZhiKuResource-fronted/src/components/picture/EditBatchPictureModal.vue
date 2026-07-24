@@ -14,11 +14,17 @@
       <a-form-item label="标签" name="tags">
         <a-select
           v-model:value="formData.tags"
-          :options="tagOptions"
           mode="tags"
           placeholder="请输入标签"
           allowClear
         />
+      </a-form-item>
+      <a-form-item label="可见性" name="visibility">
+        <a-select v-model:value="formData.visibility" placeholder="不修改" allowClear>
+          <a-select-option value="shared">公开分享</a-select-option>
+          <a-select-option value="team">团队可见</a-select-option>
+          <a-select-option value="private">仅自己可见</a-select-option>
+        </a-select>
       </a-form-item>
       <a-form-item label="命名规则" name="nameRule">
         <a-input v-model:value="formData.nameRule" placeholder="请输入命名规则，输入 {序号} 可动态生成" />
@@ -37,11 +43,8 @@
 
 <script setup lang="ts">
 import { defineProps, ref, withDefaults, defineExpose, reactive, onMounted } from 'vue'
-import {
-  editPictureByBatch,
-  listPictureTagCategory
-
-} from '@/api/pictureController'
+import { editPictureByBatch } from '@/api/pictureController'
+import { listCategoryForUser } from '@/api/categoryController'
 import { message } from 'ant-design-vue'
 
 // 定义组件属性类型
@@ -77,30 +80,28 @@ const formData = reactive({
   category: '', // 分类
   tags: [], // 标签
   nameRule: '', // 命名规则
+  visibility: undefined as string | undefined,
 })
 
-const categoryOptions = ref<string[]>([])
-const tagOptions = ref<string[]>([])
+const categoryOptions = ref<{ value: string; label: string }[]>([])
 
-// 获取标签和分类选项
+// 从分类树中提取名称作为下拉选项
 const getTagCategoryOptions = async () => {
-  const res = await listPictureTagCategory()
-  if (res.data.code === 0 && res.data.data) {
-    // 转换成下拉选项组件接受的格式
-    tagOptions.value = (res.data.data.tagList ?? []).map((data: string) => {
-      return {
-        value: data,
-        label: data,
+  try {
+    const res = await listCategoryForUser()
+    if (res.data.code === 0 && res.data.data) {
+      const names: string[] = []
+      const walk = (nodes: any[]) => {
+        for (const n of nodes) {
+          if (n.name) names.push(n.name)
+          if (n.children?.length) walk(n.children)
+        }
       }
-    })
-    categoryOptions.value = (res.data.data.categoryList ?? []).map((data: string) => {
-      return {
-        value: data,
-        label: data,
-      }
-    })
-  } else {
-    message.error('加载选项失败，' + res.data.message)
+      walk(res.data.data)
+      categoryOptions.value = names.map((name) => ({ value: name, label: name }))
+    }
+  } catch {
+    // 降级：分类数据不影响编辑
   }
 }
 

@@ -23,7 +23,6 @@
         <a-select
           v-model:value="searchParams.tags"
           style="min-width: 180px"
-          :options="tagOptions"
           mode="tags"
           placeholder="请输入标签"
           allowClear
@@ -66,11 +65,9 @@
 </template>
 <script lang="ts" setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import { listPictureTagCategory } from '@/api/pictureController'
 import { listCategoryForUser } from '@/api/categoryController'
 import dayjs from 'dayjs'
 
-const tagOptions = ref<{ value: string; label: string }[]>([])
 const categoryTree = ref<API.CategoryUserVO[]>([])
 
 /** 将 CategoryUserVO 树转换为 a-tree-select 所需格式（value = 分类名称） */
@@ -120,17 +117,15 @@ const rangePresets = ref([
   { label: '过去 90 天', value: [dayjs().add(-90, 'd'), dayjs()] },
 ])
 
-// 通过接口得到
-const getTagAndCategoryList = async () => {
-  const [tagRes, catRes] = await Promise.all([listPictureTagCategory(), listCategoryForUser()])
-  if (tagRes.data.code === 0 && tagRes.data.data) {
-    tagOptions.value = (tagRes.data.data.tagList ?? []).map((data: string) => ({
-      value: data,
-      label: data,
-    }))
-  }
-  if (catRes.data.code === 0 && catRes.data.data) {
-    categoryTree.value = catRes.data.data
+// 通过接口得到分类树
+const getCategoryList = async () => {
+  try {
+    const catRes = await listCategoryForUser()
+    if (catRes.data.code === 0 && catRes.data.data) {
+      categoryTree.value = catRes.data.data
+    }
+  } catch {
+    // 降级
   }
 }
 // 重置搜索条件
@@ -147,7 +142,7 @@ const doClear = () => {
 
 // 页面加载时获取数据，请求一次
 onMounted(() => {
-  getTagAndCategoryList()
+  getCategoryList()
 })
 
 </script>

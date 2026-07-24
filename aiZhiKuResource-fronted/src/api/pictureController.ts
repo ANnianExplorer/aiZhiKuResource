@@ -29,7 +29,7 @@ export async function editPicture(body: API.PictureEditRequest, options?: { [key
 /** 此处后端没有提供注释 POST /picture/edit/batch */
 export async function editPictureByBatch(
   body: API.PictureEditByBatchRequest,
-  options?: { [key: string]: any }
+  options?: { [key: string]: any },
 ) {
   return request<API.BaseResponseBoolean>('/picture/edit/batch', {
     method: 'POST',
@@ -45,7 +45,7 @@ export async function editPictureByBatch(
 export async function getPictureById(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
   params: API.getPictureByIdParams,
-  options?: { [key: string]: any }
+  options?: { [key: string]: any },
 ) {
   return request<API.BaseResponsePicture>('/picture/get', {
     method: 'GET',
@@ -60,7 +60,7 @@ export async function getPictureById(
 export async function getPictureVoById(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
   params: API.getPictureVOByIdParams,
-  options?: { [key: string]: any }
+  options?: { [key: string]: any },
 ) {
   return request<API.BaseResponsePictureVO>('/picture/get/vo', {
     method: 'GET',
@@ -74,7 +74,7 @@ export async function getPictureVoById(
 /** 此处后端没有提供注释 POST /picture/list/page */
 export async function getPictureList(
   body: API.PictureQueryRequest,
-  options?: { [key: string]: any }
+  options?: { [key: string]: any },
 ) {
   return request<API.BaseResponsePagePicture>('/picture/list/page', {
     method: 'POST',
@@ -89,7 +89,7 @@ export async function getPictureList(
 /** 此处后端没有提供注释 POST /picture/list/page/vo */
 export async function getPictureVoList(
   body: API.PictureQueryRequest,
-  options?: { [key: string]: any }
+  options?: { [key: string]: any },
 ) {
   return request<API.BaseResponsePagePictureVO>('/picture/list/page/vo', {
     method: 'POST',
@@ -104,7 +104,7 @@ export async function getPictureVoList(
 /** 此处后端没有提供注释 POST /picture/list/page/vo/caffeineCache */
 export async function getPictureVoListByCaffeineCache(
   body: API.PictureQueryRequest,
-  options?: { [key: string]: any }
+  options?: { [key: string]: any },
 ) {
   return request<API.BaseResponsePagePictureVO>('/picture/list/page/vo/caffeineCache', {
     method: 'POST',
@@ -119,7 +119,7 @@ export async function getPictureVoListByCaffeineCache(
 /** 此处后端没有提供注释 POST /picture/list/page/vo/multiLevelCache */
 export async function getPictureVoListByMultiLevelCache(
   body: API.PictureQueryRequest,
-  options?: { [key: string]: any }
+  options?: { [key: string]: any },
 ) {
   return request<API.BaseResponsePagePictureVO>('/picture/list/page/vo/multiLevelCache', {
     method: 'POST',
@@ -134,7 +134,7 @@ export async function getPictureVoListByMultiLevelCache(
 /** 此处后端没有提供注释 POST /picture/list/page/vo/redisCache */
 export async function getPictureVoListByRedisCache(
   body: API.PictureQueryRequest,
-  options?: { [key: string]: any }
+  options?: { [key: string]: any },
 ) {
   return request<API.BaseResponsePagePictureVO>('/picture/list/page/vo/redisCache', {
     method: 'POST',
@@ -149,7 +149,7 @@ export async function getPictureVoListByRedisCache(
 /** 此处后端没有提供注释 POST /picture/out_painting/create_task */
 export async function createOutPaintingTask(
   body: API.CreatePictureOutPaintingTaskRequest,
-  options?: { [key: string]: any }
+  options?: { [key: string]: any },
 ) {
   return request<API.BaseResponseCreateOutPaintingTaskResponse>(
     '/picture/out_painting/create_task',
@@ -160,7 +160,7 @@ export async function createOutPaintingTask(
       },
       data: body,
       ...(options || {}),
-    }
+    },
   )
 }
 
@@ -168,7 +168,7 @@ export async function createOutPaintingTask(
 export async function getOutPaintingTaskResult(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
   params: API.getOutPaintingTaskResultParams,
-  options?: { [key: string]: any }
+  options?: { [key: string]: any },
 ) {
   return request<API.BaseResponseGetOutPaintingTaskResponse>(
     '/picture/out_painting/get_task_result',
@@ -178,14 +178,14 @@ export async function getOutPaintingTaskResult(
         ...params,
       },
       ...(options || {}),
-    }
+    },
   )
 }
 
 /** 此处后端没有提供注释 POST /picture/review */
 export async function reviewPicture(
   body: API.PictureReviewRequest,
-  options?: { [key: string]: any }
+  options?: { [key: string]: any },
 ) {
   return request<API.BaseResponseBoolean>('/picture/review', {
     method: 'POST',
@@ -200,7 +200,7 @@ export async function reviewPicture(
 /** 此处后端没有提供注释 POST /picture/search/color */
 export async function searchPictureByColor(
   body: API.SearchPictureByColorRequest,
-  options?: { [key: string]: any }
+  options?: { [key: string]: any },
 ) {
   return request<API.BaseResponseListPictureVO>('/picture/search/color', {
     method: 'POST',
@@ -215,7 +215,7 @@ export async function searchPictureByColor(
 /** 此处后端没有提供注释 POST /picture/search/picture */
 export async function searchPictureByPicture(
   body: API.SearchPictureByPictureRequest,
-  options?: { [key: string]: any }
+  options?: { [key: string]: any },
 ) {
   return request<API.BaseResponseListImageSearchResult>('/picture/search/picture', {
     method: 'POST',
@@ -230,7 +230,7 @@ export async function searchPictureByPicture(
 /** 此处后端没有提供注释 POST /picture/search/picture/so360 */
 export async function searchPictureByPictureSo360(
   body: API.SearchPictureByPictureRequest,
-  options?: { [key: string]: any }
+  options?: { [key: string]: any },
 ) {
   return request<API.BaseResponseListSo360ImageSearchResult>('/picture/search/picture/so360', {
     method: 'POST',
@@ -242,18 +242,10 @@ export async function searchPictureByPictureSo360(
   })
 }
 
-/** 此处后端没有提供注释 GET /picture/tag_category */
-export async function listPictureTagCategory(options?: { [key: string]: any }) {
-  return request<API.BaseResponsePictureTagCategory>('/picture/tag_category', {
-    method: 'GET',
-    ...(options || {}),
-  })
-}
-
 /** 此处后端没有提供注释 POST /picture/update */
 export async function updatePicture(
   body: API.PictureUpdateRequest,
-  options?: { [key: string]: any }
+  options?: { [key: string]: any },
 ) {
   return request<API.BaseResponseBoolean>('/picture/update', {
     method: 'POST',
@@ -270,7 +262,7 @@ export async function uploadPicture(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
   params: API.uploadPictureParams,
   body: {},
-  options?: { [key: string]: any }
+  options?: { [key: string]: any },
 ) {
   return request<API.BaseResponsePictureVO>('/picture/upload', {
     method: 'POST',
@@ -290,7 +282,7 @@ export async function uploadPicture(
 /** 此处后端没有提供注释 POST /picture/upload/batch */
 export async function uploadPictureByBatch(
   body: API.PictureUploadByBatchRequest,
-  options?: { [key: string]: any }
+  options?: { [key: string]: any },
 ) {
   return request<API.BaseResponseInteger>('/picture/upload/batch', {
     method: 'POST',
@@ -305,7 +297,7 @@ export async function uploadPictureByBatch(
 /** 此处后端没有提供注释 POST /picture/upload/url */
 export async function uploadPictureByUrl(
   body: API.PictureUploadRequest,
-  options?: { [key: string]: any }
+  options?: { [key: string]: any },
 ) {
   return request<API.BaseResponsePictureVO>('/picture/upload/url', {
     method: 'POST',

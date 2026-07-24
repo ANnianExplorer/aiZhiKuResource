@@ -33,10 +33,10 @@
         <template #cover>
           <!-- 增加 v-if 确保图片地址存在后再渲染，避免出现裂图 -->
           <img
-            v-if="picture.thumbnailUrl || picture.url"
+            v-if="picture.thumbnailUrl || picture.accessUrl || picture.url"
             class="original-image"
             :alt="picture.name"
-            :src="picture.thumbnailUrl ?? picture.url"
+            :src="picture.thumbnailUrl || picture.accessUrl || picture.url"
           />
           <!-- 没有加载出图片前显示占位 -->
           <div v-else class="image-placeholder">

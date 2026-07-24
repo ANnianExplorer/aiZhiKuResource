@@ -8,13 +8,12 @@
       <a-button shape="round" @click="goBack">返回上一页</a-button>
     </section>
 
-    <section class="type-strip az-glass">
-      <button class="type-chip active">图片</button>
-      <button class="type-chip" @click="router.push(spaceId ? `/add_document?spaceId=${spaceId}` : '/add_document')">文档</button>
-      <button class="type-chip" @click="router.push(spaceId ? `/add_video?spaceId=${spaceId}` : '/add_video')">视频</button>
-      <button class="type-chip disabled" @click="showComingSoon('模板资源')">模板</button>
-      <button class="type-chip disabled" @click="showComingSoon('AI 资源')">AI 资源</button>
-    </section>
+    <div class="section-divider">
+      <svg viewBox="0 0 1440 60" preserveAspectRatio="none" class="wave-svg">
+        <path d="M0,30 C240,50 480,10 720,25 C960,40 1200,15 1440,30 L1440,60 L0,60 Z" class="wave-1" />
+        <path d="M0,35 C300,55 600,20 900,35 C1100,48 1300,25 1440,38 L1440,60 L0,60 Z" class="wave-2" />
+      </svg>
+    </div>
 
     <UploadTargetFloat
       resource-label="图片"
@@ -58,7 +57,7 @@
             </a-space>
             <ImageCropperNew
               ref="imageCropperRef"
-              :imageUrl="picture?.url"
+              :imageUrl="picture?.accessUrl || picture?.url"
               :picture="picture"
               :spaceId="spaceId"
               :space="space"
@@ -95,7 +94,11 @@
               />
             </a-form-item>
             <a-form-item label="标签" name="tags">
-              <TagSelector v-model="selectedTagNames" :max="MAX_TAGS_PER_RESOURCE" targetType="picture" />
+              <TagSelector v-model="selectedTagNames" :max="MAX_TAGS_PER_RESOURCE" :targetType="RESOURCE_TYPE.PICTURE" />
+            </a-form-item>
+            <a-form-item v-if="showVisibilityField" label="可见性" name="visibility">
+              <a-radio-group v-model:value="pictureForm.visibility" :options="visibilityOptions" />
+              <p v-if="visibilityHint" class="visibility-hint">{{ visibilityHint }}</p>
             </a-form-item>
             <a-form-item>
               <a-button type="primary" html-type="submit" block>
@@ -110,14 +113,19 @@
 </template>
 <script setup lang="ts">
 import PictureUpload from '@/components/picture/upload/PictureUpload.vue'
-import ImageCropper from '@/components/picture/cropper/ImageCropper.vue'
 import ImageOutPainting from '@/components/picture/outpainting/ImageOutPaintingModal.vue'
 import ImageCropperNew from '@/components/picture/cropper/ImageCropperNew.vue'
 import UrlPictureUpload from '@/components/picture/upload/URLPictureUpload.vue'
 import TagSelector from '@/components/tag/TagSelector.vue'
 import UploadTargetFloat from '@/components/upload/UploadTargetFloat.vue'
 import { MAX_TAGS_PER_RESOURCE } from '@/constants/tag'
-import { computed, h, onMounted, reactive, ref, watchEffect } from 'vue'
+import { RESOURCE_TYPE } from '@/constants/resource'
+import {
+  getDefaultPictureVisibility,
+  getPictureVisibilityOptions,
+  normalizePictureVisibility,
+} from '@/constants/picture'
+import { computed, h, onMounted, reactive, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import router from '@/router'
 import { editPicture, getPictureVoById } from '@/api/pictureController'
@@ -128,6 +136,7 @@ import { useLoginUserStore } from '@/stores/useLoginUserStore'
 import ACCESS_ENUM from '@/access/accessEnum'
 import { getSpaceVoById } from '@/api/spaceController'
 import { EditOutlined, FullscreenOutlined } from '@ant-design/icons-vue'
+import { SPACE_TYPE_ENUM } from '@/constants/space'
 
 const loginUserStore = useLoginUserStore()
 
@@ -140,7 +149,27 @@ const loginUserStore = useLoginUserStore()
  * 子组件在上传完成时执行 props.onSuccess(res.data.data)，从而触发父组件响应式数据更新。
  */
 const picture = ref<API.PictureVO>()
-const pictureForm = reactive<API.PictureEditRequest>({})
+const pictureForm = reactive<API.PictureEditRequest>({
+  visibility: getDefaultPictureVisibility(),
+})
+
+const inSpace = computed(() => !!spaceId.value || space.value?.spaceType != null)
+const showVisibilityField = computed(() => inSpace.value)
+const visibilityOptions = computed(() => getPictureVisibilityOptions(space.value?.spaceType))
+const visibilityHint = computed(() => {
+  if (!showVisibilityField.value) return ''
+  if (space.value?.spaceType === SPACE_TYPE_ENUM.PRIVATE) {
+    return '选择「公开分享」后需管理员审核，通过后方可在首页展示'
+  }
+  if (space.value?.spaceType === SPACE_TYPE_ENUM.TEAM) {
+    return '「团队可见」仅成员可访问；「公开分享」需审核后对外展示'
+  }
+  return ''
+})
+
+const syncVisibility = (visibility?: string) => {
+  pictureForm.visibility = normalizePictureVisibility(visibility, space.value?.spaceType, inSpace.value)
+}
 
 const route = useRoute()
 // 获取空间ID
@@ -184,9 +213,11 @@ const handleSubmit = async (values: any) => {
   }
   // 同步标签名到表单（后端 editPicture 内部已处理 setResourceTags）
   values.tags = selectedTagNames.value
+  syncVisibility(pictureForm.visibility)
   const res = await editPicture({
     id: pictureId,
     spaceId: spaceId.value,
+    visibility: pictureForm.visibility,
     ...values
   })
   if (res.data.code === 0 && res.data.data) {
@@ -248,6 +279,7 @@ const getOldPicture = async () => {
       pictureForm.introduction = data.introduction
       pictureForm.categoryId = data.categoryId
       pictureForm.tags = data.tags
+      syncVisibility(data.visibility)
       // 加载新标签体系（resource_tag），用于 TagSelector 回显
       loadResourceTags(data.id)
     }
@@ -257,7 +289,7 @@ const getOldPicture = async () => {
 /** 加载资源标签名，回显到 TagSelector */
 const loadResourceTags = async (pictureId: number) => {
   try {
-    const res = await getResourceTags({ targetType: 'picture', targetId: pictureId })
+    const res = await getResourceTags({ targetType: RESOURCE_TYPE.PICTURE, targetId: pictureId })
     if (res.data.code === 0 && res.data.data?.length) {
       selectedTagNames.value = res.data.data.map((t: any) => t.name).filter(Boolean)
     }
@@ -303,27 +335,23 @@ const space = ref<API.SpaceVO>()
 
 // 获取空间信息
 const fetchSpace = async () => {
-  // 获取数据
-  if (spaceId.value) {
-    const res = await getSpaceVoById({
-      id: spaceId.value,
-    })
-    if (res.data.code === 0 && res.data.data) {
-      space.value = res.data.data
-    }
+  if (!spaceId.value) return
+  // 防止重复请求同一个空间
+  if (space.value && String(space.value.id) === String(spaceId.value)) return
+  const res = await getSpaceVoById({ id: spaceId.value })
+  if (res.data.code === 0 && res.data.data) {
+    space.value = res.data.data
   }
 }
 
-watchEffect(() => {
-  fetchSpace()
-})
+// 仅监听 spaceId 变化，避免 fetchSpace 设置 space.value 后触发死循环
+watch(spaceId, async () => {
+  await fetchSpace()
+  syncVisibility(pictureForm.visibility)
+}, { immediate: true })
 // 返回上一页
 const goBack = () => {
   router.back()
-}
-
-const showComingSoon = (name: string) => {
-  message.info(`${name}待开发`)
 }
 
 onMounted(() => {
@@ -338,8 +366,25 @@ onMounted(() => {
   padding-bottom: 44px;
 }
 
+.section-divider {
+  width: 100%;
+  height: 50px;
+  overflow: hidden;
+  margin: -4px 0 10px;
+}
+.wave-svg {
+  width: 100%;
+  height: 100%;
+  animation: waveDrift 6s ease-in-out infinite alternate;
+}
+.wave-1 { fill: rgba(127,155,138,0.14); }
+.wave-2 { fill: rgba(181,166,203,0.10); }
+@keyframes waveDrift {
+  0% { transform: translateX(0) scaleY(1); }
+  100% { transform: translateX(2%) scaleY(0.92); }
+}
+
 .upload-hero,
-.type-strip,
 .upload-card,
 .form-card {
   border-radius: 32px;
@@ -350,7 +395,6 @@ onMounted(() => {
 }
 
 .upload-hero:hover,
-.type-strip:hover,
 .upload-card:hover,
 .form-card:hover {
   transform: translateY(-4px);
@@ -379,37 +423,6 @@ onMounted(() => {
   margin: 0;
   color: var(--az-text-secondary);
   line-height: 1.8;
-}
-
-.type-strip {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin: 18px 0;
-  padding: 14px 18px;
-}
-
-.type-chip {
-  min-height: 34px;
-  padding: 0 14px;
-  border: 1px solid var(--az-border-subtle);
-  border-radius: var(--az-radius-pill);
-  color: var(--az-text-secondary);
-  background: rgba(255, 255, 255, 0.48);
-  cursor: pointer;
-  transition: all var(--az-duration-base) var(--az-ease-soft);
-}
-
-.type-chip.active,
-.type-chip:hover {
-  color: var(--az-text-primary);
-  background: rgba(255, 255, 255, 0.82);
-  transform: translateY(-2px);
-}
-
-.type-chip.disabled {
-  opacity: 0.55;
 }
 
 .space-target {
@@ -472,6 +485,13 @@ onMounted(() => {
 .empty-form-tip h3 {
   margin: 0 0 8px;
   color: var(--az-text-primary);
+}
+
+.visibility-hint {
+  margin: 8px 0 0;
+  color: var(--az-text-tertiary);
+  font-size: 12px;
+  line-height: 1.6;
 }
 
 @media (max-width: 960px) {

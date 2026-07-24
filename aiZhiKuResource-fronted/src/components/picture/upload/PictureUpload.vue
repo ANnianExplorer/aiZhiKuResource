@@ -6,8 +6,8 @@
       :custom-request="handleUpload"
       :before-upload="beforeUpload"
     >
-      <div v-if="picture?.url" class="upload-preview">
-        <img :src="picture?.url" alt="avatar" />
+      <div v-if="picture?.accessUrl || picture?.url" class="upload-preview">
+        <img :src="picture?.accessUrl || picture?.url" alt="avatar" />
         <div class="preview-mask">
           <span>点击替换图片</span>
         </div>

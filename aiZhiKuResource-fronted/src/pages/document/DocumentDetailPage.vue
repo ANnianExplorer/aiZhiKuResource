@@ -41,7 +41,7 @@
         <div class="author-card">
           <a-avatar :size="36" :src="doc.user?.userAvatar" />
           <div>
-            <span>上传者</span>
+            <span>资源作者</span>
             <strong>{{ doc.user?.userName || '匿名用户' }}</strong>
           </div>
         </div>
@@ -90,6 +90,11 @@
           </div>
         </div>
 
+        <div v-if="doc.visibility" class="visibility-badge" :class="`visibility-${doc.visibility}`">
+          <span class="vis-icon">🔒</span>
+          <span>{{ RESOURCE_VISIBILITY_MAP[doc.visibility] || doc.visibility }}</span>
+        </div>
+
         <div class="owner-actions">
           <a-button v-if="canEdit" @click="doEdit">
             <template #icon><EditOutlined /></template>
@@ -115,7 +120,7 @@
             互动
           </div>
           <InteractionBar
-            target-type="document"
+            :target-type="RESOURCE_TYPE.DOCUMENT"
             :target-id="doc.id"
             :author-id="doc.user?.id"
           />
@@ -125,7 +130,7 @@
 
     <section class="detail-extension">
       <div class="extension-left">
-        <CommentPanel v-if="doc.id" target-type="document" :target-id="doc.id" />
+        <CommentPanel v-if="doc.id" :target-type="RESOURCE_TYPE.DOCUMENT" :target-id="doc.id" />
       </div>
     </section>
 
@@ -151,6 +156,7 @@ import InteractionBar from '@/components/resource/InteractionBar.vue'
 import CommentPanel from '@/components/resource/CommentPanel.vue'
 import ShareModal from '@/components/ShareModal.vue'
 import { SPACE_PERMISSION_ENUM } from '@/constants/space'
+import { RESOURCE_TYPE, RESOURCE_VISIBILITY_MAP } from '@/constants/resource'
 import { createSpacePermissionChecker } from '@/utils/spacePermission'
 import { useLoginUserStore } from '@/stores/useLoginUserStore'
 import ACCESS_ENUM from '@/access/accessEnum'
@@ -470,6 +476,28 @@ onMounted(() => {
 .info-item strong {
   color: var(--az-text-primary);
 }
+
+.visibility-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  margin-top: 14px;
+  border-radius: var(--az-radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  width: fit-content;
+  cursor: default;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.visibility-badge:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.1);
+}
+.vis-icon { font-size: 14px; }
+.visibility-shared { background: rgba(72, 199, 142, 0.15); color: #1f7a4e; border: 1px solid rgba(72, 199, 142, 0.3); }
+.visibility-team { background: rgba(72, 124, 199, 0.15); color: #1f5a7a; border: 1px solid rgba(72, 124, 199, 0.3); }
+.visibility-private { background: rgba(150, 150, 150, 0.12); color: #666; border: 1px solid rgba(150, 150, 150, 0.25); }
 
 .owner-actions {
   display: flex;

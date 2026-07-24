@@ -40,7 +40,7 @@
         <PlayCircleOutlined />
       </div>
       <div class="file-meta">
-        <strong>{{ uploadedVideo.title }}</strong>
+        <strong>{{ titleModel || uploadedVideo?.title }}</strong>
         <span>{{ formatMeta }}</span>
         <a-tag v-if="transcodeLabel" :color="transcodeColor">{{ transcodeLabel }}</a-tag>
       </div>
@@ -50,7 +50,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { PlayCircleOutlined } from '@ant-design/icons-vue'
 import { message, type UploadProps } from 'ant-design-vue'
 import request from '@/request'
@@ -60,6 +60,7 @@ interface Props {
   spaceId?: number | string
   videoId?: number
   title: string
+  existingVideo?: API.VideoVO
   onSuccess?: (video: API.VideoVO) => void
 }
 
@@ -79,7 +80,12 @@ const loading = ref(false)
 const uploadPercent = ref(0)
 const uploadingFileName = ref('')
 const isDragging = ref(false)
-const uploadedVideo = ref<API.VideoVO>()
+const uploadedVideo = ref<API.VideoVO>(props.existingVideo)
+
+// 编辑模式下同步父组件加载的已有视频
+watch(() => props.existingVideo, (vid) => {
+  if (vid) uploadedVideo.value = vid
+})
 
 const canUpload = computed(() => !!props.title?.trim())
 

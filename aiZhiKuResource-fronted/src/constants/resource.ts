@@ -18,6 +18,13 @@ export const RESOURCE_TYPE_LABEL: Record<string, string> = {
   [RESOURCE_TYPE.AI]: 'AI 资源',
 }
 
+/** 资源可见性文案映射（三类共用） */
+export const RESOURCE_VISIBILITY_MAP: Record<string, string> = {
+  shared: '公开分享',
+  team: '团队可见',
+  private: '仅自己可见',
+}
+
 /** 可用资源类型下拉选项 */
 export const RESOURCE_TYPE_OPTIONS = [
   { value: RESOURCE_TYPE.PICTURE, label: RESOURCE_TYPE_LABEL[RESOURCE_TYPE.PICTURE] },

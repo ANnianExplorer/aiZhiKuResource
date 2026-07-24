@@ -39,7 +39,7 @@
         <FileTextOutlined />
       </div>
       <div class="file-meta">
-        <strong>{{ uploadedDoc.title }}</strong>
+        <strong>{{ titleModel || uploadedDoc?.title }}</strong>
         <span>{{ formatMeta }}</span>
       </div>
       <a-button shape="round" @click="resetUpload">替换文件</a-button>
@@ -48,7 +48,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { CloudUploadOutlined, FileTextOutlined } from '@ant-design/icons-vue'
 import { message, type UploadProps } from 'ant-design-vue'
 import { uploadDocument } from '@/api/documentController'
@@ -58,6 +58,7 @@ interface Props {
   spaceId?: number | string
   documentId?: number
   title: string
+  existingDoc?: API.DocumentVO
   onSuccess?: (doc: API.DocumentVO) => void
 }
 
@@ -75,7 +76,12 @@ const loading = ref(false)
 const uploadPercent = ref(0)
 const uploadingFileName = ref('')
 const isDragging = ref(false)
-const uploadedDoc = ref<API.DocumentVO>()
+const uploadedDoc = ref<API.DocumentVO>(props.existingDoc)
+
+// 编辑模式下同步父组件加载的已有文档
+watch(() => props.existingDoc, (doc) => {
+  if (doc) uploadedDoc.value = doc
+})
 
 const canUpload = computed(() => !!props.title?.trim())
 

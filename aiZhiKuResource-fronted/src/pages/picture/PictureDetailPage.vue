@@ -25,7 +25,7 @@
         </div>
 
         <div class="image-stage">
-          <a-image :src="picture.url" class="detail-image" />
+          <a-image :src="picture.accessUrl || picture.url" class="detail-image" />
         </div>
       </div>
 
@@ -105,6 +105,11 @@
           <strong>{{ picture.picColor }}</strong>
         </div>
 
+        <div v-if="picture.visibility" class="visibility-badge" :class="`visibility-${picture.visibility}`">
+          <span class="vis-icon">🔒</span>
+          <span>{{ RESOURCE_VISIBILITY_MAP[picture.visibility] || picture.visibility }}</span>
+        </div>
+
         <div class="owner-actions">
           <a-button v-if="canEditPicture" @click="doEdit">
             <template #icon><EditOutlined /></template>
@@ -132,7 +137,7 @@
           </div>
           <InteractionBar
             class="interaction-highlight"
-            target-type="picture"
+            :target-type="RESOURCE_TYPE.PICTURE"
             :target-id="picture.id"
             :author-id="picture.user?.id"
           />
@@ -142,7 +147,7 @@
 
     <section class="detail-extension">
       <div class="extension-left">
-        <CommentPanel v-if="picture.id" target-type="picture" :target-id="picture.id" />
+        <CommentPanel v-if="picture.id" :target-type="RESOURCE_TYPE.PICTURE" :target-id="picture.id" />
         <RelatedResourceSection />
       </div>
       <div class="extension-right">
@@ -172,6 +177,7 @@ import {
 } from '@ant-design/icons-vue'
 import ShareModal from '@/components/ShareModal.vue'
 import { SPACE_PERMISSION_ENUM } from '@/constants/space'
+import { RESOURCE_TYPE, RESOURCE_VISIBILITY_MAP } from '@/constants/resource'
 import { createSpacePermissionChecker } from '@/utils/spacePermission'
 import InteractionBar from '@/components/resource/InteractionBar.vue'
 import CommentPanel from '@/components/resource/CommentPanel.vue'
@@ -261,7 +267,7 @@ const fetchResourceTags = async () => {
   if (!picture.value.id) return
   try {
     const res = await getResourceTags({
-      targetType: 'picture',
+      targetType: RESOURCE_TYPE.PICTURE,
       targetId: picture.value.id,
     })
     if (res.data.code === 0 && res.data.data) {
@@ -339,11 +345,12 @@ const doShare = () => {
 
 // 处理下载
 const doDownload = () => {
-  if (!picture.value.url) {
+  const downloadUrl = picture.value.accessUrl || picture.value.url
+  if (!downloadUrl) {
     message.warning('资源地址为空，暂时无法下载')
     return
   }
-  downloadImage(picture.value.url)
+  downloadImage(downloadUrl)
 }
 
 // 返回
@@ -633,6 +640,28 @@ const goHome = () => {
   border-radius: 50%;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.7);
 }
+
+.visibility-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  margin-top: 12px;
+  border-radius: var(--az-radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  width: fit-content;
+  cursor: default;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.visibility-badge:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.1);
+}
+.vis-icon { font-size: 14px; }
+.visibility-shared { background: rgba(72, 199, 142, 0.15); color: #1f7a4e; border: 1px solid rgba(72, 199, 142, 0.3); }
+.visibility-team { background: rgba(72, 124, 199, 0.15); color: #1f5a7a; border: 1px solid rgba(72, 124, 199, 0.3); }
+.visibility-private { background: rgba(150, 150, 150, 0.12); color: #666; border: 1px solid rgba(150, 150, 150, 0.25); }
 
 .owner-actions {
   display: grid;

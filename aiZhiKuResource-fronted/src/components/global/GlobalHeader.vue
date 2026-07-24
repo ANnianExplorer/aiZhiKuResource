@@ -12,16 +12,32 @@
       </RouterLink>
 
       <nav class="nav-links">
-        <button
-          v-for="item in visibleNavItems"
-          :key="item.path"
-          class="nav-item"
-          :class="{ active: isActive(item.path), disabled: item.disabled }"
-          @click="handleNavClick(item)"
-        >
-          <component :is="item.icon" />
-          <span>{{ item.label }}</span>
-        </button>
+        <template v-for="item in visibleNavItems" :key="item.path">
+          <a-dropdown v-if="item.children" trigger="hover">
+            <button class="nav-item" :class="{ active: isActive(item.path) }">
+              <component :is="item.icon" />
+              <span>{{ item.label }}</span>
+              <CaretDownOutlined class="nav-sub-arrow" />
+            </button>
+            <template #overlay>
+              <a-menu @click="({ key }) => router.push(key as string)">
+                <a-menu-item v-for="child in item.children" :key="child.path">
+                  <component :is="child.icon" />
+                  <span>{{ child.label }}</span>
+                </a-menu-item>
+              </a-menu>
+            </template>
+          </a-dropdown>
+          <button
+            v-else
+            class="nav-item"
+            :class="{ active: isActive(item.path), disabled: item.disabled }"
+            @click="handleNavClick(item)"
+          >
+            <component :is="item.icon" />
+            <span>{{ item.label }}</span>
+          </button>
+        </template>
       </nav>
 
       <div class="header-actions">
@@ -267,12 +283,16 @@
 import { computed, ref, watch, onMounted } from 'vue'
 import {
   AppstoreOutlined,
+  CaretDownOutlined,
   CloudUploadOutlined,
   ControlOutlined,
   EditOutlined,
   ExclamationCircleFilled,
+  FileImageOutlined,
+  FileTextOutlined,
   HomeOutlined,
   LogoutOutlined,
+  PlayCircleOutlined,
   PlusOutlined,
   RobotOutlined,
   UserOutlined,
@@ -329,6 +349,11 @@ const navItems = [
     path: '/add_picture',
     icon: CloudUploadOutlined,
     label: '上传',
+    children: [
+      { path: '/add_picture', icon: FileImageOutlined, label: '上传图片' },
+      { path: '/add_document', icon: FileTextOutlined, label: '上传文档' },
+      { path: '/add_video', icon: PlayCircleOutlined, label: '上传视频' },
+    ],
   },
   {
     path: '/my_space',
@@ -789,6 +814,8 @@ const handleUpdateUserInfo = async () => {
   .nav-item span {
     display: none;
   }
+  .nav-sub-arrow { margin-left: 2px; font-size: 10px; opacity: 0.5; }
+.nav-item:hover .nav-sub-arrow { opacity: 0.8; }
 
   .header-actions {
     min-width: auto;

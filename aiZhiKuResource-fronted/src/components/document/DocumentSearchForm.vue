@@ -42,13 +42,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { listCategoryForUser } from '@/api/categoryController'
 import { listTags } from '@/api/tagController'
 import { DOC_FORMAT_OPTIONS } from '@/constants/document'
 
 interface Props {
   onSearch: (params: API.DocumentQueryRequest) => void
+  initialTags?: string[]
 }
 
 const props = defineProps<Props>()
@@ -57,7 +58,7 @@ const searchParams = reactive<API.DocumentQueryRequest>({
   searchText: undefined,
   fileFormat: undefined,
   categoryId: undefined,
-  tags: undefined,
+  tags: props.initialTags?.length ? [...props.initialTags] : undefined,
 })
 
 const categoryTree = ref<API.CategoryUserVO[]>([])
@@ -84,6 +85,10 @@ const doClear = () => {
   searchParams.tags = undefined
   props.onSearch({ ...searchParams })
 }
+
+watch(() => props.initialTags, (tags) => {
+  searchParams.tags = tags?.length ? [...tags] : undefined
+})
 
 onMounted(async () => {
   const [catRes, tagRes] = await Promise.all([

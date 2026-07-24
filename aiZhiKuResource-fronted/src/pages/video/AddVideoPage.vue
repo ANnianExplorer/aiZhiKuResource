@@ -8,13 +8,12 @@
       <a-button shape="round" @click="goBack">返回上一页</a-button>
     </section>
 
-    <section class="type-strip az-glass">
-      <button class="type-chip" @click="goType('picture')">图片</button>
-      <button class="type-chip" @click="goType('document')">文档</button>
-      <button class="type-chip active">视频</button>
-      <button class="type-chip disabled" @click="showComingSoon('模板资源')">模板</button>
-      <button class="type-chip disabled" @click="showComingSoon('AI 资源')">AI 资源</button>
-    </section>
+    <div class="section-divider">
+      <svg viewBox="0 0 1440 60" preserveAspectRatio="none" class="wave-svg">
+        <path d="M0,30 C240,50 480,10 720,25 C960,40 1200,15 1440,30 L1440,60 L0,60 Z" class="wave-1" />
+        <path d="M0,35 C300,55 600,20 900,35 C1100,48 1300,25 1440,38 L1440,60 L0,60 Z" class="wave-2" />
+      </svg>
+    </div>
 
     <UploadTargetFloat
       resource-label="视频"
@@ -33,6 +32,7 @@
           v-model:title="uploadTitle"
           :space-id="spaceId"
           :video-id="videoId"
+          :existing-video="video"
           :on-success="onUploadSuccess"
         />
       </div>
@@ -103,7 +103,6 @@ import {
   normalizeVideoVisibility,
 } from '@/constants/video'
 import { SPACE_TYPE_ENUM } from '@/constants/space'
-import { showComingSoon } from '@/utils/featureFlag'
 import { editVideo, getVideoVoById } from '@/api/videoController'
 import { listCategoryForUser } from '@/api/categoryController'
 import { getResourceTags } from '@/api/tagController'
@@ -127,6 +126,9 @@ const videoForm = reactive<API.VideoEditRequest>({
 
 const spaceId = computed(() => route.query?.spaceId as string | undefined)
 const videoId = computed(() => (route.query?.id ? (route.query.id as unknown as number) : undefined))
+
+// 右侧表单标题变化 → 同步左侧 card 标题
+watch(() => videoForm.title, (val) => { if (val) uploadTitle.value = val })
 const spaceName = ref('')
 const spaceType = ref<number | undefined>()
 
@@ -269,10 +271,6 @@ const getTagAndCategoryList = async () => {
 }
 
 const goBack = () => router.back()
-const goType = (type: string) => {
-  const query = spaceId.value ? { spaceId: spaceId.value } : {}
-  router.push({ path: `/add_${type}`, query })
-}
 
 onMounted(() => {
   loadOldVideo()
@@ -290,8 +288,25 @@ watch(spaceId, () => {
   padding-bottom: 44px;
 }
 
+.section-divider {
+  width: 100%;
+  height: 50px;
+  overflow: hidden;
+  margin: -4px 0 10px;
+}
+.wave-svg {
+  width: 100%;
+  height: 100%;
+  animation: waveDrift 6s ease-in-out infinite alternate;
+}
+.wave-1 { fill: rgba(127,155,138,0.14); }
+.wave-2 { fill: rgba(181,166,203,0.10); }
+@keyframes waveDrift {
+  0% { transform: translateX(0) scaleY(1); }
+  100% { transform: translateX(2%) scaleY(0.92); }
+}
+
 .upload-hero,
-.type-strip,
 .upload-card,
 .form-card {
   border-radius: 32px;
@@ -302,7 +317,6 @@ watch(spaceId, () => {
 }
 
 .upload-hero:hover,
-.type-strip:hover,
 .upload-card:hover,
 .form-card:hover {
   transform: translateY(-4px);
@@ -324,37 +338,6 @@ watch(spaceId, () => {
   font-size: clamp(32px, 4vw, 52px);
   line-height: 1.08;
   letter-spacing: -0.05em;
-}
-
-.type-strip {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin: 18px 0;
-  padding: 14px 18px;
-}
-
-.type-chip {
-  min-height: 34px;
-  padding: 0 14px;
-  border: 1px solid var(--az-border-subtle);
-  border-radius: var(--az-radius-pill);
-  color: var(--az-text-secondary);
-  background: rgba(255, 255, 255, 0.48);
-  cursor: pointer;
-  transition: all var(--az-duration-base) var(--az-ease-soft);
-}
-
-.type-chip.active,
-.type-chip:hover {
-  color: var(--az-text-primary);
-  background: rgba(255, 255, 255, 0.82);
-  transform: translateY(-2px);
-}
-
-.type-chip.disabled {
-  opacity: 0.55;
 }
 
 .upload-workspace {

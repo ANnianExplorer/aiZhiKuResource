@@ -125,7 +125,7 @@ export async function updateVideo(body: API.VideoUpdateRequest, options?: { [key
 /** 此处后端没有提供注释 POST /video/upload */
 export async function uploadVideo(
   body: {
-    request?: API.VideoUploadRequest
+    request: API.VideoUploadRequest
   },
   options?: { [key: string]: any }
 ) {
