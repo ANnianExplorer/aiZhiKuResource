@@ -7,9 +7,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yzh.aizhikuresourcebackend.annotation.AuthCheck;
 import com.yzh.aizhikuresourcebackend.api.aliyun.model.CreateOutPaintingTaskResponse;
 import com.yzh.aizhikuresourcebackend.api.aliyun.model.GetOutPaintingTaskResponse;
-import com.yzh.aizhikuresourcebackend.api.imageSearch.baidu.ImageSearchApiFacade;
 import com.yzh.aizhikuresourcebackend.api.imageSearch.baidu.model.ImageSearchResult;
-import com.yzh.aizhikuresourcebackend.api.imageSearch.so360.SoImageSearchApiFacade;
 import com.yzh.aizhikuresourcebackend.api.imageSearch.so360.model.So360ImageSearchResult;
 import com.yzh.aizhikuresourcebackend.common.BaseResponse;
 import com.yzh.aizhikuresourcebackend.common.DeleteRequest;
@@ -18,7 +16,7 @@ import com.yzh.aizhikuresourcebackend.constant.UserConstant;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.*;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.aliKuoTu.CreatePictureOutPaintingTaskRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
-import com.yzh.aizhikuresourcebackend.domain.entity.PictureTagCategory;
+import com.yzh.aizhikuresourcebackend.config.CosClientConfig;
 import com.yzh.aizhikuresourcebackend.domain.entity.Space;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.enums.PictureReviewStatusEnum;
@@ -37,10 +35,10 @@ import com.yzh.aizhikuresourcebackend.service.UserService;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.BeanUtils;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -64,6 +62,9 @@ public class PictureController {
 
     @Resource
     private SpaceService spaceService;
+
+    @Resource
+    private CosClientConfig cosClientConfig;
 
     @Resource
     private SpaceUserAuthManager spaceUserAuthManager;
@@ -93,7 +94,7 @@ public class PictureController {
     @PostMapping("/upload/url")
     @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.RESOURCE_UPLOAD)
     public BaseResponse<PictureVO> uploadPictureByUrl(
-            @RequestBody PictureUploadRequest pictureUploadRequest,
+            @RequestBody @Valid PictureUploadRequest pictureUploadRequest,
             HttpServletRequest request) {
         User loginUser = userService.getCurrentUser(request);
         String fileUrl = pictureUploadRequest.getFileUrl();
@@ -178,10 +179,15 @@ public class PictureController {
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
     public BaseResponse<Picture> getPictureById(long id, HttpServletRequest request) {
         ThrowUtils.throwIf(id <= 0, ErrorCode.PARAMS_ERROR);
-        // 查询数据库
         Picture picture = pictureService.getById(id);
         ThrowUtils.throwIf(picture == null, ErrorCode.NOT_FOUND_ERROR);
-        // 获取封装类
+        String host = cosClientConfig.getHost().replaceAll("/$", "");
+        if (StrUtil.isNotBlank(picture.getUrl()) && !picture.getUrl().startsWith("http")) {
+            picture.setUrl(host + "/" + StrUtil.removePrefix(picture.getUrl(), "/"));
+        }
+        if (StrUtil.isNotBlank(picture.getThumbnailUrl()) && !picture.getThumbnailUrl().startsWith("http")) {
+            picture.setThumbnailUrl(host + "/" + StrUtil.removePrefix(picture.getThumbnailUrl(), "/"));
+        }
         return ResultUtils.success(picture);
     }
 
@@ -227,7 +233,7 @@ public class PictureController {
      */
     @PostMapping("/edit")
     @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.RESOURCE_EDIT)
-    public BaseResponse<Boolean> editPicture(@RequestBody PictureEditRequest pictureEditRequest, HttpServletRequest request) {
+    public BaseResponse<Boolean> editPicture(@RequestBody @Valid PictureEditRequest pictureEditRequest, HttpServletRequest request) {
         if (pictureEditRequest == null || pictureEditRequest.getId() <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -243,20 +249,30 @@ public class PictureController {
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
     public BaseResponse<Page<Picture>> getPictureList(@RequestBody PictureQueryRequest pictureQueryRequest) {
         ThrowUtils.throwIf(pictureQueryRequest == null, ErrorCode.PARAMS_ERROR);
-        // 构建分页对象
         int current = pictureQueryRequest.getCurrent();
         int pageSize = pictureQueryRequest.getPageSize();
         Page<Picture> picturePage = pictureService.page(new Page<>(current, pageSize), pictureService.getQueryWrapper(pictureQueryRequest));
+        // 管理端兼容：COS Key 补 host 前缀
+        // todo 后面也可以考虑 缓存
+        String host = cosClientConfig.getHost().replaceAll("/$", "");
+        picturePage.setRecords(picturePage.getRecords().stream().peek(pic -> {
+            if (StrUtil.isNotBlank(pic.getUrl()) && !pic.getUrl().startsWith("http")) {
+                pic.setUrl(host + "/" + StrUtil.removePrefix(pic.getUrl(), "/"));
+            }
+            if (StrUtil.isNotBlank(pic.getThumbnailUrl()) && !pic.getThumbnailUrl().startsWith("http")) {
+                pic.setThumbnailUrl(host + "/" + StrUtil.removePrefix(pic.getThumbnailUrl(), "/"));
+            }
+        }).toList());
         return ResultUtils.success(picturePage);
     }
 
-    // todo 前端网页的图片链接，是不是可以进行加密处理，避免被爬虫抓取，因为使用的是COS对象存储，图片链接是公开的，如果直接返回给前端，可能会被爬虫抓取，导致带来不必要的流量和成本。
-    // 可以考虑 CDN 加速服务提供的防盗链功能，或者在返回给前端的图片链接中添加一些动态参数（如时间戳、随机字符串等），并在后端进行验证，确保只有合法的请求才能访问图片资源。
+    // 图片链接已通过 FileAccessService 统一路由：公开→CDN，私有→预签名 URL
     /**
+     * 分页获取图片（脱敏，给用户看）
      * 分页获取图片（脱敏，给用户看）
      */
     @PostMapping("/list/page/vo")
-    public BaseResponse<Page<PictureVO>> getPictureVOList(@RequestBody PictureQueryRequest pictureQueryRequest, HttpServletRequest request) {
+    public BaseResponse<Page<PictureVO>> getPictureVOList(@RequestBody PictureQueryRequest pictureQueryRequest) {
         ThrowUtils.throwIf(pictureQueryRequest == null, ErrorCode.PARAMS_ERROR);
         // 构建分页对象
         int current = pictureQueryRequest.getCurrent();
@@ -285,7 +301,7 @@ public class PictureController {
         }
 
         Page<Picture> picturePage = pictureService.page(new Page<>(current, pageSize), pictureService.getQueryWrapper(pictureQueryRequest));
-        Page<PictureVO> pictureVOPage = pictureService.getPictureVOPage(picturePage, request);
+        Page<PictureVO> pictureVOPage = pictureService.getPictureVOPage(picturePage);
         return ResultUtils.success(pictureVOPage);
     }
 
@@ -295,8 +311,7 @@ public class PictureController {
      * 缓存到 Redis 中，提升性能，减少数据库压力，特别是对于热门图片的访问。同时也要注意缓存的更新和失效策略，确保用户看到的是最新的审核状态和图片信息。
      */
     @PostMapping("/list/page/vo/redisCache")
-    public BaseResponse<Page<PictureVO>> getPictureVOListByRedisCache(@RequestBody PictureQueryRequest pictureQueryRequest
-            , HttpServletRequest request) {
+    public BaseResponse<Page<PictureVO>> getPictureVOListByRedisCache(@RequestBody PictureQueryRequest pictureQueryRequest) {
         ThrowUtils.throwIf(pictureQueryRequest == null, ErrorCode.PARAMS_ERROR);
         // 构建分页对象
         int current = pictureQueryRequest.getCurrent();
@@ -316,7 +331,7 @@ public class PictureController {
         }
 
         Page<Picture> picturePage = pictureService.page(new Page<>(current, pageSize), pictureService.getQueryWrapper(pictureQueryRequest));
-        Page<PictureVO> pictureVOPage = pictureService.getPictureVOPage(picturePage, request);
+        Page<PictureVO> pictureVOPage = pictureService.getPictureVOPage(picturePage);
 
         // 4. 缓存没有命中
         String newCacheValue = JSONUtil.toJsonStr(pictureVOPage);
@@ -333,7 +348,7 @@ public class PictureController {
      * 同时也要注意缓存的更新和失效策略，确保用户看到的是最新的审核状态和图片信息。
      */
     @PostMapping("/list/page/vo/caffeineCache")
-    public BaseResponse<Page<PictureVO>> getPictureVOListByCaffeineCache(@RequestBody PictureQueryRequest pictureQueryRequest, HttpServletRequest request) {
+    public BaseResponse<Page<PictureVO>> getPictureVOListByCaffeineCache(@RequestBody PictureQueryRequest pictureQueryRequest) {
         ThrowUtils.throwIf(pictureQueryRequest == null, ErrorCode.PARAMS_ERROR);
         // 构建分页对象
         int current = pictureQueryRequest.getCurrent();
@@ -354,7 +369,7 @@ public class PictureController {
         }
 
         Page<Picture> picturePage = pictureService.page(new Page<>(current, pageSize), pictureService.getQueryWrapper(pictureQueryRequest));
-        Page<PictureVO> pictureVOPage = pictureService.getPictureVOPage(picturePage, request);
+        Page<PictureVO> pictureVOPage = pictureService.getPictureVOPage(picturePage);
 
         // 4. 缓存没有命中
         String newCacheValue = JSONUtil.toJsonStr(pictureVOPage);
@@ -367,7 +382,7 @@ public class PictureController {
      * Caffeine + Redis 多级缓存获取脱敏图片列表
      */
     @PostMapping("/list/page/vo/multiLevelCache")
-    public BaseResponse<Page<PictureVO>> getPictureVOListByMultiLevelCache(@RequestBody PictureQueryRequest pictureQueryRequest, HttpServletRequest request) {
+    public BaseResponse<Page<PictureVO>> getPictureVOListByMultiLevelCache(@RequestBody PictureQueryRequest pictureQueryRequest) {
         ThrowUtils.throwIf(pictureQueryRequest == null, ErrorCode.PARAMS_ERROR);
         // 构建分页对象
         int current = pictureQueryRequest.getCurrent();
@@ -397,7 +412,7 @@ public class PictureController {
         }
 
         Page<Picture> picturePage = pictureService.page(new Page<>(current, pageSize), pictureService.getQueryWrapper(pictureQueryRequest));
-        Page<PictureVO> pictureVOPage = pictureService.getPictureVOPage(picturePage, request);
+        Page<PictureVO> pictureVOPage = pictureService.getPictureVOPage(picturePage);
 
         // 4. 多级缓存都没有命中
         String newCacheValue = JSONUtil.toJsonStr(pictureVOPage);
@@ -406,29 +421,13 @@ public class PictureController {
 
         return ResultUtils.success(pictureVOPage);
     }
-//    /**
-//     * 获取图片标签和分类列表
-//     * 系统规模和数据不断扩大，将标签和分类单独用数据表来维护
-//     * 也可以再改为使用配置中心或数据库动态管理这些数据，
-//     * 或者通过定时任务计算出热门的图片分类和标签。
-//     */
-    @GetMapping("/tag_category")
-    public BaseResponse<PictureTagCategory> listPictureTagCategory() {
-        PictureTagCategory pictureTagCategory = new PictureTagCategory();
-        List<String> tagList = Arrays.asList("热门", "搞笑", "生活", "高清", "艺术", "校园", "背景", "简历", "创意");
-        List<String> categoryList = Arrays.asList("模板", "电商", "表情包", "素材", "海报");
-        pictureTagCategory.setTagList(tagList);
-        pictureTagCategory.setCategoryList(categoryList);
-        return ResultUtils.success(pictureTagCategory);
-    }
-
 
     /**
      * 审核图片
      */
     @PostMapping("/review")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
-    public BaseResponse<Boolean> reviewPicture(@RequestBody PictureReviewRequest pictureReviewRequest, HttpServletRequest request) {
+    public BaseResponse<Boolean> reviewPicture(@RequestBody @Valid PictureReviewRequest pictureReviewRequest, HttpServletRequest request) {
         if (pictureReviewRequest == null || pictureReviewRequest.getId() <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
@@ -457,14 +456,15 @@ public class PictureController {
      * baidu api
      */
     @PostMapping("/search/picture")
-    public BaseResponse<List<ImageSearchResult>> searchPictureByPicture(@RequestBody SearchPictureByPictureRequest searchPictureByPictureRequest) {
+    public BaseResponse<List<ImageSearchResult>> searchPictureByPicture(@RequestBody @Valid SearchPictureByPictureRequest searchPictureByPictureRequest) {
         ThrowUtils.throwIf(searchPictureByPictureRequest == null || searchPictureByPictureRequest.getPictureId() == null, ErrorCode.PARAMS_ERROR);
         Picture picture = pictureService.getById(searchPictureByPictureRequest.getPictureId());
         if (picture == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "图片不存在");
         }
         String pictureUrl = picture.getUrl();
-        List<ImageSearchResult> imageSearchResults = ImageSearchApiFacade.searchImage(pictureUrl);
+        // 以图搜图本就是私有空间的内容，使用 `cosManager.generatePresignedUrl()` 生成临时 URL
+        List<ImageSearchResult> imageSearchResults = pictureService.searchPictureByBaiDu(pictureUrl);
         return ResultUtils.success(imageSearchResults);
     }
 
@@ -473,14 +473,15 @@ public class PictureController {
      * so360 api
      */
     @PostMapping("/search/picture/so360")
-    public BaseResponse<List<So360ImageSearchResult>> searchPictureByPictureSo360(@RequestBody SearchPictureByPictureRequest searchPictureByPictureRequest) {
+    public BaseResponse<List<So360ImageSearchResult>> searchPictureByPictureSo360(@RequestBody @Valid SearchPictureByPictureRequest searchPictureByPictureRequest) {
         ThrowUtils.throwIf(searchPictureByPictureRequest == null || searchPictureByPictureRequest.getPictureId() == null, ErrorCode.PARAMS_ERROR);
         Picture picture = pictureService.getById(searchPictureByPictureRequest.getPictureId());
         if (picture == null) {
             throw new BusinessException(ErrorCode.NOT_FOUND_ERROR, "图片不存在");
         }
         String pictureUrl = picture.getUrl();
-        List<So360ImageSearchResult> imageSearchResults = SoImageSearchApiFacade.searchImage(pictureUrl, 0);
+        // 以图搜图本就是私有空间的内容，使用 `cosManager.generatePresignedUrl()` 生成临时 URL
+        List<So360ImageSearchResult> imageSearchResults = pictureService.searchPictureBySo360(pictureUrl);
         return ResultUtils.success(imageSearchResults);
     }
 
@@ -489,7 +490,7 @@ public class PictureController {
      */
     @PostMapping("/search/color")
     @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.RESOURCE_VIEW)
-    public BaseResponse<List<PictureVO>> searchPictureByColor(@RequestBody SearchPictureByColorRequest searchPictureByColorRequest, HttpServletRequest request) {
+    public BaseResponse<List<PictureVO>> searchPictureByColor(@RequestBody @Valid SearchPictureByColorRequest searchPictureByColorRequest, HttpServletRequest request) {
         ThrowUtils.throwIf(searchPictureByColorRequest == null, ErrorCode.PARAMS_ERROR);
         String picColor = searchPictureByColorRequest.getPicColor();
         Long spaceId = searchPictureByColorRequest.getSpaceId();
@@ -503,7 +504,7 @@ public class PictureController {
      */
     @PostMapping("/edit/batch")
     @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.RESOURCE_EDIT)
-    public BaseResponse<Boolean> editPictureByBatch(@RequestBody PictureEditByBatchRequest pictureEditByBatchRequest, HttpServletRequest request) {
+    public BaseResponse<Boolean> editPictureByBatch(@RequestBody @Valid PictureEditByBatchRequest pictureEditByBatchRequest, HttpServletRequest request) {
         ThrowUtils.throwIf(pictureEditByBatchRequest == null, ErrorCode.PARAMS_ERROR);
         User loginUser = userService.getCurrentUser(request);
         pictureService.editPictureByBatch(pictureEditByBatchRequest, loginUser);
@@ -516,7 +517,7 @@ public class PictureController {
      */
     @PostMapping("/out_painting/create_task")
     @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.RESOURCE_EDIT)
-    public BaseResponse<CreateOutPaintingTaskResponse> createOutPaintingTask(@RequestBody CreatePictureOutPaintingTaskRequest createTaskRequest, HttpServletRequest request) {
+    public BaseResponse<CreateOutPaintingTaskResponse> createOutPaintingTask(@RequestBody @Valid CreatePictureOutPaintingTaskRequest createTaskRequest, HttpServletRequest request) {
         ThrowUtils.throwIf(createTaskRequest == null, ErrorCode.PARAMS_ERROR);
         User currentUser = userService.getCurrentUser(request);
         return ResultUtils.success(pictureService.createOutPaintingTask(createTaskRequest, currentUser));

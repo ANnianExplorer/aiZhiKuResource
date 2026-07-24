@@ -140,6 +140,16 @@ public class Picture implements Serializable {
      */
     private String picColor;
 
+    /**
+     * 访问权限
+     */
+    private String visibility;    // SHARED / TEAM / PRIVATE
+
+    /**
+     * 发布时间
+     */
+    private Date publishTime;     // 审核通过后的公开时间
+
 
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;

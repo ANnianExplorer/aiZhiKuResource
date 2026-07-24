@@ -10,6 +10,7 @@ import com.yzh.aizhikuresourcebackend.domain.entity.Video;
 import com.yzh.aizhikuresourcebackend.config.CosClientConfig;
 import com.yzh.aizhikuresourcebackend.domain.entity.ResourceInfo;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.ResourceVisibilityEnum;
 import com.yzh.aizhikuresourcebackend.manager.upload.FileAccessService;
 import com.yzh.aizhikuresourcebackend.manager.upload.document.DocumentPreviewService;
 import com.yzh.aizhikuresourcebackend.service.DocumentService;
@@ -141,7 +142,8 @@ public class ResourceRouter {
         info.setId(picture.getId());
         info.setTitle(picture.getName());
         info.setDescription(picture.getIntroduction());
-        info.setThumbnail(picture.getThumbnailUrl());
+        // 缩略图通过 FileAccessService 统一路由（对齐 Document/Video 的处理方式）
+        fillPictureThumbnail(info, picture.getThumbnailUrl(), picture.getReviewStatus(), picture.getVisibility());
         info.setAuthorId(picture.getUserId());
         info.setSpaceId(picture.getSpaceId());
         return info;
@@ -153,7 +155,7 @@ public class ResourceRouter {
     private Map<Long, ResourceInfo> batchGetPictureInfo(Set<Long> pictureIds) {
         List<Map<String, Object>> mapList = pictureService.getBaseMapper().selectMaps(new QueryWrapper<Picture>()
                 .in("id", pictureIds)
-                .select("id", "name", "introduction", "userId", "thumbnailUrl", "spaceId"));
+                .select("id", "name", "introduction", "userId", "thumbnailUrl", "spaceId", "reviewStatus", "visibility"));
 
         return mapList.stream()
                 .filter(map -> map.get("id") != null)
@@ -254,6 +256,20 @@ public class ResourceRouter {
     }
 
     /**
+     * 图片缩略图：通过对齐 isPicturePublic 判断公开/私有，路由为可访问 URL
+     *   reviewStatus == PASS(1) && visibility == SHARED → 公开 → CDN
+     *   其他情况 → 私有 → 预签名 URL
+     */
+    private void fillPictureThumbnail(ResourceInfo info, String thumbnailUrl, Integer reviewStatus, String visibility) {
+        if (StrUtil.isBlank(thumbnailUrl)) {
+            return;
+        }
+        boolean isPublic = reviewStatus != null && reviewStatus == 1
+                && ResourceVisibilityEnum.SHARED.getValue().equals(visibility);
+        info.setThumbnail(fileAccessService.getAccessUrl(thumbnailUrl, isPublic));
+    }
+
+    /**
      * 得到 Document ID 列表，供搜索使用
      */
     private List<Long> searchDocumentIds(String searchText) {
@@ -342,6 +358,7 @@ public class ResourceRouter {
 
     /**
      * 将 Picture 表中的数据映射为 ResourceInfo
+     * 缩略图通过 FileAccessService 统一路由（对齐 Document/Video 的处理方式）
      */
     private ResourceInfo mapToPictureResourceInfo(Map<String, Object> map) {
         ResourceInfo resourceInfo = new ResourceInfo();
@@ -349,8 +366,10 @@ public class ResourceRouter {
         resourceInfo.setTitle(map.get("name") != null ? map.get("name").toString() : null);
         resourceInfo.setDescription(map.get("introduction") != null ? map.get("introduction").toString() : null);
         resourceInfo.setAuthorId(map.get("userId") != null ? Long.parseLong(map.get("userId").toString()) : null);
-        resourceInfo.setThumbnail(map.get("thumbnailUrl") != null ? map.get("thumbnailUrl").toString() : null);
         resourceInfo.setSpaceId(map.get("spaceId") != null ? Long.parseLong(map.get("spaceId").toString()) : null);
+        String thumbnailUrl = map.get("thumbnailUrl") != null ? map.get("thumbnailUrl").toString() : null;
+        String visibility = map.get("visibility") != null ? map.get("visibility").toString() : null;
+        fillPictureThumbnail(resourceInfo, thumbnailUrl, toInteger(map.get("reviewStatus")), visibility);
         return resourceInfo;
     }
 

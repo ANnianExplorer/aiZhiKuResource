@@ -5,6 +5,9 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.yzh.aizhikuresourcebackend.api.aliyun.model.CreateOutPaintingTaskResponse;
 import com.yzh.aizhikuresourcebackend.api.aliyun.model.GetOutPaintingTaskResponse;
+import com.yzh.aizhikuresourcebackend.api.imageSearch.baidu.model.ImageSearchResult;
+import com.yzh.aizhikuresourcebackend.api.imageSearch.so360.SoImageSearchApiFacade;
+import com.yzh.aizhikuresourcebackend.api.imageSearch.so360.model.So360ImageSearchResult;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.*;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.aliKuoTu.CreatePictureOutPaintingTaskRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
@@ -53,7 +56,7 @@ public interface PictureService extends IService<Picture> {
      * @param request 请求
      * @return 图片列表
      */
-    Page<PictureVO> getPictureVOPage(Page<Picture> picturePage, HttpServletRequest request);
+    Page<PictureVO> getPictureVOPage(Page<Picture> picturePage);
 
     /**
      * 校验图片信息
@@ -151,4 +154,28 @@ public interface PictureService extends IService<Picture> {
      * @return 获取图像外扩任务响应
      */
     GetOutPaintingTaskResponse getOutPaintingTask(String taskId);
+
+    /**
+     * 判断图片是否公开
+     * @param picture 图片信息
+     * @return 是否公开
+     */
+    boolean isPicturePublic(Picture picture);
+
+
+    // 以图搜图的两个方法抽象到 service 层，方便后续扩展
+
+    /**
+     * 360 图片搜索
+     * @param pictureUrl
+     * @return 图片搜索结果列表
+     */
+    List<So360ImageSearchResult> searchPictureBySo360(String pictureUrl);
+
+    /**
+     * 百度图片搜索
+     * @param pictureUrl
+     * @return 图片搜索结果列表
+     */
+    List<ImageSearchResult> searchPictureByBaiDu(String pictureUrl);
 }

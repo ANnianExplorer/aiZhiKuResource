@@ -1,4 +1,4 @@
-package com.yzh.aizhikuresourcebackend.manager.upload;
+package com.yzh.aizhikuresourcebackend.manager.upload.picture;
 
 import cn.hutool.core.io.FileUtil;
 import com.yzh.aizhikuresourcebackend.constant.FileConstant;

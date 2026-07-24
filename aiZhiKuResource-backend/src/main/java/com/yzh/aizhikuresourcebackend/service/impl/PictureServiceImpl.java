@@ -12,6 +12,10 @@ import com.yzh.aizhikuresourcebackend.api.aliyun.AliYunAiApi;
 import com.yzh.aizhikuresourcebackend.api.aliyun.model.CreateOutPaintingTaskRequest;
 import com.yzh.aizhikuresourcebackend.api.aliyun.model.CreateOutPaintingTaskResponse;
 import com.yzh.aizhikuresourcebackend.api.aliyun.model.GetOutPaintingTaskResponse;
+import com.yzh.aizhikuresourcebackend.api.imageSearch.baidu.ImageSearchApiFacade;
+import com.yzh.aizhikuresourcebackend.api.imageSearch.baidu.model.ImageSearchResult;
+import com.yzh.aizhikuresourcebackend.api.imageSearch.so360.SoImageSearchApiFacade;
+import com.yzh.aizhikuresourcebackend.api.imageSearch.so360.model.So360ImageSearchResult;
 import com.yzh.aizhikuresourcebackend.domain.dto.parsing.UploadPictureResultParsing;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.*;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.aliKuoTu.CreatePictureOutPaintingTaskRequest;
@@ -22,15 +26,18 @@ import com.yzh.aizhikuresourcebackend.domain.entity.Space;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.enums.PictureReviewStatusEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.ResourceVisibilityEnum;
 import com.yzh.aizhikuresourcebackend.domain.vo.picture.PictureVO;
+import com.yzh.aizhikuresourcebackend.domain.vo.tag.TagVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.user.UserVO;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.manager.CosManager;
-import com.yzh.aizhikuresourcebackend.manager.upload.FilePictureUpload;
-import com.yzh.aizhikuresourcebackend.manager.upload.PictureUploadTemplate;
-import com.yzh.aizhikuresourcebackend.manager.upload.UrlPictureUpload;
+import com.yzh.aizhikuresourcebackend.manager.upload.FileAccessService;
+import com.yzh.aizhikuresourcebackend.manager.upload.picture.FilePictureUpload;
+import com.yzh.aizhikuresourcebackend.manager.upload.picture.PictureUploadTemplate;
+import com.yzh.aizhikuresourcebackend.manager.upload.picture.UrlPictureUpload;
 import com.yzh.aizhikuresourcebackend.mapper.PictureMapper;
 import com.yzh.aizhikuresourcebackend.service.*;
 import com.yzh.aizhikuresourcebackend.utils.ColorSimilarUtils;
@@ -92,6 +99,9 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
     @Lazy
     @Resource
     private ResourceTagService resourceTagService;
+
+    @Resource
+    private FileAccessService fileAccessService;
 
     /**
      * 上传图片
@@ -162,12 +172,10 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         if (spaceId != null) {
             Space space = spaceService.getById(spaceId);
             if (space.getSpaceType() == 1) {
-                // 团队空间
-                // 团队空间也可以再加校验
                 uploadPicPrefix = String.format("teamSpace/%s", spaceId);
+            } else {
+                uploadPicPrefix = String.format("privateSpace/%s", spaceId);
             }
-            // 私有空间
-            uploadPicPrefix = String.format("privateSpace/%s", spaceId);
         }
         // ! 要根据图片的来源分配到具体的上传逻辑
         PictureUploadTemplate pictureUploadTemplate = filePictureUpload;
@@ -205,7 +213,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
             }
             return true;
         });
-        return PictureVO.objToVo(picture);
+        return getPictureVO(picture, null);
     }
     /**
      * 获取图片信息
@@ -220,7 +228,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         Picture picture = new Picture();
         // 不管是不是首次上传，都要保存图片的基本信息
         String picUrl = resultParsing.getUrl();
-        if (pictureUploadRequest.getFileUrl() != null) {
+        if (pictureUploadRequest.getFileUrl() != null) { // 这个是 url 链接上传
             picUrl = pictureUploadRequest.getFileUrl();
         }
         picture.setUrl(picUrl);
@@ -246,6 +254,10 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
 
         // 添加空间信息
         picture.setSpaceId(spaceId);
+        // 设置可见性默认值（上传请求中的 visibility 优先）
+        if (picture.getVisibility() == null) {
+            picture.setVisibility(resolveDefaultVisibility(spaceId));
+        }
         // 添加审核信息
         fillReviewInfo(picture, loginUser);
 
@@ -275,6 +287,12 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
             // 封装图片信息
             pictureVO.setUser(userVO);
         }
+        // 7/24 更新：URL 路由保护，不暴露原始存储路径
+        boolean isPublic = isPicturePublic(picture);
+        pictureVO.setUrl(null);
+        pictureVO.setThumbnailUrl(null);
+        pictureVO.setAccessUrl(fileAccessService.resolveAccessUrl(picture.getUrl(), isPublic));
+        pictureVO.setThumbnailUrl(fileAccessService.getAccessUrl(picture.getThumbnailUrl(), isPublic));
         return pictureVO;
     }
 
@@ -303,13 +321,15 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
                 log.error("删除图片失败，id = {}", pictureId);
                 throw new BusinessException(ErrorCode.OPERATION_ERROR, "删除图片失败");
             }
-            // 更新空间额度信息
-            boolean update = spaceService.lambdaUpdate()
-                    .eq(Space::getId, oldPicture.getSpaceId())
-                    .setSql("totalSize = totalSize - " + oldPicture.getPicSize())
-                    .setSql("totalCount = totalCount - 1")
-                    .update();
-            ThrowUtils.throwIf(!update, ErrorCode.OPERATION_ERROR, "更新空间信息失败");
+            // 更新空间额度信息（仅空间内图片）
+            if (oldPicture.getSpaceId() != null) {
+                boolean update = spaceService.lambdaUpdate()
+                        .eq(Space::getId, oldPicture.getSpaceId())
+                        .setSql("totalSize = totalSize - " + oldPicture.getPicSize())
+                        .setSql("totalCount = totalCount - 1")
+                        .update();
+                ThrowUtils.throwIf(!update, ErrorCode.OPERATION_ERROR, "更新空间信息失败");
+            }
 
             // todo 更新 分类表中的资源数量，后续可以考虑优化一下
             return true;
@@ -337,10 +357,9 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
             setResourceTagsRequest.setTargetId(picture.getId());
             setResourceTagsRequest.setTargetType(ResourceTypeEnum.PICTURE.getValue());
             resourceTagService.setResourceTags(setResourceTagsRequest, loginUser.getId());
+            picture.setTags(JSONUtil.toJsonStr(tags));
         }
 
-
-        picture.setTags(JSONUtil.toJsonStr(tags));
         // 如果传了 categoryId，同步更新 category 名称
         if (picture.getCategoryId() != null) {
             Category category = categoryService.getById(picture.getCategoryId());
@@ -358,16 +377,21 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         ThrowUtils.throwIf(oldPicture == null, ErrorCode.NOT_FOUND_ERROR);
         // 权限校验，已经改为Sa-Token注解进行校验
         // checkPictureSpaceAuth(loginUser, oldPicture);
+        // 可见性校验
+        String visibility = pictureEditRequest.getVisibility();
+        if (StrUtil.isNotBlank(visibility)) {
+            ThrowUtils.throwIf(!ResourceVisibilityEnum.getValues().contains(visibility),
+                    ErrorCode.PARAMS_ERROR, "visibility 非法值");
+            validatePictureVisibility(visibility, oldPicture.getSpaceId());
+            picture.setVisibility(visibility);
+        }
         // 添加审核信息
         this.fillReviewInfo(picture, loginUser);
         // 操作数据库
         boolean result = this.updateById(picture);
 
-        // todo 编辑图片这里，还是和上传的地方有问题，这里没有更新空间信息，如果编辑的图片信息中包含了空间 id 的话，那么就要更新空间信息，如果没有的话，就不更新空间信息，这个逻辑有点麻烦，后续可以考虑优化一下，比如说在编辑图片的时候，不允许修改空间 id，这样就可以避免这个问题了
-        if (result) {
-            // 删除对象存储
-            this.clearPictureFile(oldPicture);
-        } else {
+        // 编辑元信息不删 COS 文件（文件变更走 uploadPicture 的 clearPictureFile）
+        if (!result) {
             log.error("编辑图片失败，id = {}", id);
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "编辑图片失败");
         }
@@ -404,11 +428,10 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
     /**
      * 获取图片列表封装的方法，可以为原有的图片关联创建用户的信息
      * @param picturePage 图片分页信息
-     * @param request 请求
      * @return 图片列表
      */
     @Override
-    public Page<PictureVO> getPictureVOPage(Page<Picture> picturePage, HttpServletRequest request) {
+    public Page<PictureVO> getPictureVOPage(Page<Picture> picturePage) {
         // 定义返回值
         Page<PictureVO> pictureVOPage = new Page<>(picturePage.getCurrent(), picturePage.getSize(), picturePage.getTotal());
         // 获取列表信息
@@ -417,35 +440,49 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         if (CollUtil.isEmpty(pictureList)) {
             return pictureVOPage;
         }
-        // 图片列表pictureList不为空
-        List<PictureVO> pictureVOList = pictureList
-                .stream()
-                .map(PictureVO::objToVo)
-                .toList(); // stream 流 + lambda表达式
 
-        // 优化
+        // 优化：不是针对每条数据都查询一次用户，而是先获取到要查询的用户 id 列表，只发送一次查询用户表的请求，再将查到的值设置到图片对象中
         // 先获取userId集合（去重）
         Set<Long> userIdSet = pictureList.stream()
                 .map(Picture::getUserId)
                 .filter(ObjUtil::isNotNull)
                 .collect(Collectors.toSet());
         // 根据userId集合查询用户信息，得到一个Map，key是userId，value是User对象
-        Map<Long, List<User>> map = userService.listByIds(userIdSet)
+        Map<Long, List<User>> userMap = userService.listByIds(userIdSet)
                 .stream()
                 .collect(Collectors.groupingBy(User::getId, Collectors.toList()));
 
-        // 然后根据这个Map来完成返回值的写入 即写入 userVO
-        pictureVOList.forEach(
-                pictureVO -> {
-                    Long userId = pictureVO.getUserId();
+        // 批量查标签（一次 IN 查询，解决 N+1，对齐 VideoServiceImpl.getVideoVOPage()）
+        List<Long> pictureIds = pictureList.stream().map(Picture::getId).toList();
+        Map<Long, List<TagVO>> tagMap =
+                resourceTagService.getResourceTagsBatch(ResourceTypeEnum.PICTURE.getValue(), pictureIds);
+
+        // 然后根据这个Map来完成返回值的写入 即写入 userVO + 标签 + 设置图片访问地址
+        List<PictureVO> pictureVOList = pictureList.stream()
+                .map(pic -> {
+                    PictureVO vo = PictureVO.objToVo(pic);
+                    Long uid = vo.getUserId();
                     User user = null;
-                    if (map.containsKey(userId)) {
-                        List<User> users = map.get(userId);// 得到user列表（其实就是1个）
+                    if (userMap.containsKey(uid)) {
+                        List<User> users = userMap.get(uid);// 得到user列表（其实就是1个）
                         user = users.get(0);
                     }
-                    pictureVO.setUser(userService.getUserVO(user));
-                }
-        );
+                    vo.setUser(userService.getUserVO(user));
+                    // 批量查标签（TagVO → String），解决 N+1；未命中则保留 objToVo 从 JSON 解析的 tags
+                    List<TagVO> batchTags = tagMap.get(pic.getId());
+                    if (CollUtil.isNotEmpty(batchTags)) {
+                        vo.setTags(batchTags.stream().map(TagVO::getName).collect(Collectors.toList()));
+                    }
+                    // 设置图片访问地址（与 getPictureVO() 一致）
+                    boolean isPublic = isPicturePublic(pic);
+                    vo.setUrl(null);
+                    vo.setThumbnailUrl(null);
+                    vo.setAccessUrl(fileAccessService.resolveAccessUrl(pic.getUrl(), isPublic));
+                    vo.setThumbnailUrl(fileAccessService.getAccessUrl(pic.getThumbnailUrl(), isPublic));
+                    return vo;
+                })
+                .toList();
+
         pictureVOPage.setRecords(pictureVOList);
         return pictureVOPage;
     }
@@ -504,7 +541,8 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         }
         // 4. 查询数据库，计算相似度
         Color searchPicColor = Color.decode(picColor);// 搜索图片颜色转为Color对象
-        List<PictureVO> sortedPictures = (pictureList.stream()
+        // 4. 查询数据库，计算相似度 → sort + limit + URL 路由 → 一个 stream 完成
+        List<PictureVO> sortedPictures = pictureList.stream()
                 .sorted(Comparator.comparingDouble(
                         picture -> {
                             String getPicColor = picture.getPicColor();
@@ -516,9 +554,15 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
                             return -ColorSimilarUtils.calculateSimilarity(searchPicColor, picturePicColor);
                 }))
                 .limit(8) // 取相似度最高的8张图片
-                .toList())
-                .stream()
-                .map((PictureVO::objToVo))
+                .map(pic -> {
+                    PictureVO vo = PictureVO.objToVo(pic);
+                    boolean isPublic = isPicturePublic(pic);
+                    vo.setUrl(null);
+                    vo.setThumbnailUrl(null);
+                    vo.setAccessUrl(fileAccessService.resolveAccessUrl(pic.getUrl(), isPublic));
+                    vo.setThumbnailUrl(fileAccessService.getAccessUrl(pic.getThumbnailUrl(), isPublic));
+                    return vo;
+                })
                 .toList();
 
         // 5. 返回结果
@@ -602,7 +646,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         // 3. 创建外部绘画任务
         CreateOutPaintingTaskRequest createOutPaintingTaskRequest = new CreateOutPaintingTaskRequest();
         CreateOutPaintingTaskRequest.Input input = new CreateOutPaintingTaskRequest.Input();
-        input.setImageUrl(picture.getUrl());
+        input.setImageUrl(fileAccessService.resolveAccessUrl(picture.getUrl(), true));
         createOutPaintingTaskRequest.setInput(input);
         createOutPaintingTaskRequest.setParameters(parameters);
 
@@ -672,6 +716,9 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         String searchText = pictureQueryRequest.getSearchText();
         Long userId = pictureQueryRequest.getUserId();
         Long spaceId = pictureQueryRequest.getSpaceId();
+
+        String visibility = pictureQueryRequest.getVisibility();
+
         boolean isPublic = pictureQueryRequest.isBePublic();
         boolean isSpace = pictureQueryRequest.isBeSpace();
         Date startEditTime = pictureQueryRequest.getStartEditTime();
@@ -685,6 +732,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         queryWrapper.eq(ObjectUtil.isNotEmpty(userId), "userId", userId);
         queryWrapper.eq(ObjectUtil.isNotEmpty(spaceId), "spaceId", spaceId);
         queryWrapper.isNull(isPublic, "spaceId");// 如果是公共图库，则spaceId为null
+        queryWrapper.eq(ObjectUtil.isNotEmpty(visibility), "visibility", visibility);
         queryWrapper.isNull(isSpace, "reviewerName");// 私有图库，不需要审核人，则reviewerName为null
         queryWrapper.eq(ObjectUtil.isNotEmpty(picSize), "picSize", picSize);
         queryWrapper.eq(ObjectUtil.isNotEmpty(picWidth), "picWidth", picWidth);
@@ -768,35 +816,60 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
     }
 
     /**
-     * 单独抽象一个审核信息封装的方法
+     * 单独抽象一个审核信息封装的方法（对齐 VideoServiceImpl.fillReviewInfo）
+     * - 公共库：普通用户需审，管理员自动过
+     * - 空间内非 SHARED（TEAM/PRIVATE）：自动过审，仅空间内可见
+     * - 空间内 SHARED：需审核（对外公开）
+     *
      * @param picture  图片
      * @param loginUser  当前登录用户
      */
     @Override
     public void fillReviewInfo(Picture picture, User loginUser) {
-
-        // 如果是私密空间的图片
-        if (picture.getSpaceId() != null) {
-            // 私密空间的图片默认是通过审核的
-            picture.setReviewStatus(PictureReviewStatusEnum.PASS.getValue());
-            picture.setReviewerId(loginUser.getId());
-            picture.setReviewTime(new Date());
-            //picture.setReviewerName(loginUser.getUserName()); // todo 先让他为空，为了验证图片管理的tab切换是否能行
-            picture.setReviewMessage("私密空间图片自动通过");
+        ThrowUtils.throwIf(loginUser == null, ErrorCode.NOT_LOGIN_ERROR, "请先登录");
+        if (requiresPictureReview(picture, loginUser)) {
+            picture.setReviewStatus(PictureReviewStatusEnum.REVIEWING.getValue());
             return;
-        } else {
-            // 管理员上传的图片应当是自动过审，而用户上传的图片必须是待审核
-            if (userService.isAdmin(loginUser)) {
-                picture.setReviewStatus(PictureReviewStatusEnum.PASS.getValue());
-                picture.setReviewerId(loginUser.getId());
-                picture.setReviewTime(new Date());
-                picture.setReviewerName(loginUser.getUserName());
-                picture.setReviewMessage("管理员上传自动通过");
-            } else {
-                // 用户上传的图片默认是待审核状态
-                picture.setReviewStatus(PictureReviewStatusEnum.REVIEWING.getValue());
-            }
         }
+        // 自动通过
+        picture.setReviewStatus(PictureReviewStatusEnum.PASS.getValue());
+        picture.setReviewerId(loginUser.getId());
+        picture.setReviewTime(new Date());
+        picture.setReviewMessage(resolveAutoPassMessage(picture, loginUser));
+        if (picture.getPublishTime() == null) {
+            picture.setPublishTime(new Date());
+        }
+    }
+
+    /**
+     * 判断图片是否需要进入待审核
+     */
+    private boolean requiresPictureReview(Picture picture, User loginUser) {
+        // 公共库：普通用户需审，管理员自动过
+        if (picture.getSpaceId() == null) {
+            return !userService.isAdmin(loginUser);
+        }
+        // 仅「对外公开 shared」需审核；team/private 仅空间内可见
+        if (!ResourceVisibilityEnum.SHARED.getValue().equals(picture.getVisibility())) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * 自动通过时设置审核信息
+     */
+    private String resolveAutoPassMessage(Picture picture, User loginUser) {
+        if (picture.getSpaceId() == null) {
+            return "管理员上传自动通过";
+        }
+        if (ResourceVisibilityEnum.TEAM.getValue().equals(picture.getVisibility())) {
+            return "团队空间内可见，自动通过";
+        }
+        if (ResourceVisibilityEnum.PRIVATE.getValue().equals(picture.getVisibility())) {
+            return "空间内私有可见，自动通过";
+        }
+        return "自动通过";
     }
 
     /**
@@ -877,20 +950,48 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
                 .eq(Picture::getUrl, pictureUrl)
                 .count();
         // 有不止一条记录用到了该图片，不清理
-        if (count > 1) {
-            return;
+        if (count > 1) return;
+
+        String mainKey = fileAccessService.toCosKey(pictureUrl);
+        String thumbKey = fileAccessService.toCosKey(oldPicture.getThumbnailUrl());// 缩略图
+
+        // 删除压缩图
+        if (StrUtil.isNotBlank(mainKey) && !mainKey.startsWith("http")) {
+            // 文件上传：url 就是 COS key → 直接删
+            cosManager.deleteObject(mainKey);
+        } else if (StrUtil.isNotBlank(thumbKey) && !thumbKey.startsWith("http")) {
+            // URL 上传：url 是外部地址 → 从缩略图 key 反推压缩图 key
+            // 缩略图: privateSpace/123/2026-04-25_abc123_thumbnailpng
+            // 压缩图: privateSpace/123/2026-04-25_abc123.webp
+            // 规则：去掉路径最后一个 / 之后的 _thumbnail{格式后缀}，补上 .{picFormat}
+            String derivedKey = deriveCompressedKeyFromThumbnail(thumbKey, oldPicture.getPicFormat());
+            if (StrUtil.isNotBlank(derivedKey)) {
+                cosManager.deleteObject(derivedKey);
+            } else {
+                log.warn("无法从缩略图反推压缩图 key，跳过删除: thumbnail={}", thumbKey);
+            }
         }
-        // 拿到key，也就是去掉域名的路径
-        String host = cosManager.getObjectUrl();
-        String key1 = pictureUrl.replace(host + "/", "");
-        // FIXME 注意，这里的 url 包含了域名，实际上只要传 key 值（存储路径）就够了
-        cosManager.deleteObject(key1);
-        // 清理缩略图
-        String thumbnailUrl = oldPicture.getThumbnailUrl();
-        String key2 = thumbnailUrl.replace(host + "/", "");
-        if (StrUtil.isNotBlank(key2)) {
-            cosManager.deleteObject(key2);
+        // 删除缩略图
+        if (StrUtil.isNotBlank(thumbKey) && !thumbKey.startsWith("http")) {
+            cosManager.deleteObject(thumbKey);
         }
+    }
+
+    /**
+     * 从缩略图 COS key 反推压缩图 key
+     * 缩略图: public/123/2026-04-25_abc123_thumbnailpng  →  压缩图: public/123/2026-04-25_abc123.webp
+     * 规则：去掉 _thumbnail{格式后缀}，补上 .{picFormat}
+     */
+    private String deriveCompressedKeyFromThumbnail(String thumbKey, String picFormat) {
+        if (StrUtil.isBlank(thumbKey) || StrUtil.isBlank(picFormat)) return null;
+        // 分离目录 + 文件名
+        int lastSlash = thumbKey.lastIndexOf('/');
+        String dir = lastSlash >= 0 ? thumbKey.substring(0, lastSlash + 1) : "";
+        String filename = lastSlash >= 0 ? thumbKey.substring(lastSlash + 1) : thumbKey;
+        // 去掉 _thumbnail{任意格式后缀}
+        String baseName = filename.replaceAll("(?i)_thumbnail[a-z]+$", "");
+        if (baseName.equals(filename)) return null; // 没匹配到 thumbnail 标记，不是预期格式
+        return dir + baseName + "." + picFormat;
     }
 
     /**
@@ -914,6 +1015,86 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
                 throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无该图片空间权限");
             }
         }
+    }
+
+    /**
+     * 判断图片是否对游客公开
+     * 新逻辑：reviewStatus == PASS && visibility == SHARED
+     * 存量兼容：visibility 为 null 时回退旧逻辑（PASS && spaceId == null）
+     */
+    @Override
+    public boolean isPicturePublic(Picture picture) {
+        if (picture == null) {
+            return false;
+        }
+        if (!Objects.equals(picture.getReviewStatus(), PictureReviewStatusEnum.PASS.getValue())) {
+            return false;
+        }
+        if (picture.getVisibility() == null) {
+            // 存量数据兼容：无 visibility 字段时，公共图库视为公开
+            return picture.getSpaceId() == null;
+        }
+        return ResourceVisibilityEnum.SHARED.getValue().equals(picture.getVisibility());
+    }
+
+    /**
+     * 上传时按空间归属设置默认可见性（对齐 VideoServiceImpl.resolveDefaultVisibility）
+     */
+    private String resolveDefaultVisibility(Long spaceId) {
+        if (spaceId == null) {
+            return ResourceVisibilityEnum.SHARED.getValue();
+        }
+        Space space = spaceService.getById(spaceId);
+        ThrowUtils.throwIf(space == null, ErrorCode.NOT_FOUND_ERROR, "空间不存在");
+        if (Objects.equals(space.getSpaceType(), 1)) { // SpaceTypeEnum.TEAM
+            return ResourceVisibilityEnum.TEAM.getValue();
+        }
+        return ResourceVisibilityEnum.PRIVATE.getValue();
+    }
+
+    /**
+     * 校验可见性（公共库只允许 SHARED，私密空间不允许 TEAM）
+     */
+    private void validatePictureVisibility(String visibility, Long spaceId) {
+        if (spaceId == null) {
+            ThrowUtils.throwIf(
+                    !ResourceVisibilityEnum.SHARED.getValue().equals(visibility),
+                    ErrorCode.PARAMS_ERROR, "公共库图片仅支持公开分享"
+            );
+            return;
+        }
+        Space space = spaceService.getById(spaceId);
+        ThrowUtils.throwIf(space == null, ErrorCode.NOT_FOUND_ERROR, "空间不存在");
+        if (Objects.equals(space.getSpaceType(), 0)) { // SpaceTypeEnum.PRIVATE
+            ThrowUtils.throwIf(
+                    ResourceVisibilityEnum.TEAM.getValue().equals(visibility),
+                    ErrorCode.PARAMS_ERROR, "私密空间不支持团队可见"
+            );
+        }
+    }
+
+    /**
+     * 图片搜索接口 封装360图片搜索 API
+     * @param pictureUrl 图片 URL（COS Key 或外部 URL）
+     * @return 图片搜索结果
+     */
+    @Override
+    public List<So360ImageSearchResult> searchPictureBySo360(String pictureUrl) {
+        // COS Key → 生成 3 分钟预签名 URL；外部 URL → 原样使用
+        String accessibleUrl = fileAccessService.resolveAccessUrl(pictureUrl, true);
+        return SoImageSearchApiFacade.searchImage(accessibleUrl, 0);
+    }
+
+    /**
+     * 图片搜索接口 封装百度图片搜索 API
+     * @param pictureUrl 图片 URL（COS Key 或外部 URL）
+     * @return 图片搜索结果
+     */
+    @Override
+    public List<ImageSearchResult> searchPictureByBaiDu(String pictureUrl) {
+        // COS Key → 生成 3 分钟预签名 URL；外部 URL → 原样使用
+        String accessibleUrl = fileAccessService.resolveAccessUrl(pictureUrl, true);
+        return ImageSearchApiFacade.searchImage(accessibleUrl);
     }
 }
 

@@ -11,7 +11,7 @@ import lombok.Data;
 @Data
 public class UploadPictureResultParsing {
     /**
-     * 图片地址
+     * 图片地址 （修订后 不带域名），只保留文件路径· public/2043262256791285762/2026-04-14_srd4msequ7zlhv9o.jpg
      */
     private String url;
 
@@ -46,7 +46,7 @@ public class UploadPictureResultParsing {
     private String picFormat;
 
     /**
-     * 缩略图 url
+     * 缩略图 url （修订后 不带域名），只保留文件路径  privateSpace/2047925569326788610/2026-04-25_c9ovwibj8ns54gu9_thumbnailpng
      */
     private String thumbnailUrl;
 

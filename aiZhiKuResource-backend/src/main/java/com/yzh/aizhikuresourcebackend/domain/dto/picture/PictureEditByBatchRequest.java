@@ -44,5 +44,11 @@ public class PictureEditByBatchRequest implements Serializable {
      */
     private String nameRule;
 
+    /**
+     * 可见性
+     */
+    private String visibility;       // private / shared / team
+
+
     private static final long serialVersionUID = 1L;
 }

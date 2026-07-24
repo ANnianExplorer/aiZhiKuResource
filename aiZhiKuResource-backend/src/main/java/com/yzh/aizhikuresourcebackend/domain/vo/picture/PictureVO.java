@@ -115,6 +115,22 @@ public class PictureVO implements Serializable {
     private String picColor;
 
     /**
+     * 可见性
+     */
+    private String visibility;         // private / shared
+
+    /**
+     * 公开时间
+     */
+    private Date publishTime;          // 审核通过后公开时间（对齐 Picture 字段）
+
+
+    /**
+     * 可达 路径
+     */
+    private String accessUrl;
+
+    /**
      * 权限列表  新增--Sa-Token权限认证后，前端需要知道用户对图片有哪些权限，来决定是否展示编辑和删除按钮等操作按钮
      */
     private List<String> permissionList = new ArrayList<>();

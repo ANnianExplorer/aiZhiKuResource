@@ -69,6 +69,38 @@ public class FileAccessService {
     }
 
     /**
+     * 解析资源访问 URL（兼容外部源 URL）
+     * - COS 存储的文件 → 公开走 CDN / 私有走预签名
+     * - 外部 URL（非本项目 COS 域名）→ 原样透传，不做处理
+     *
+     * 使用场景：Picture 模块支持 URL 上传，url 字段存的是外部原始链接，不能当 COS Key 处理
+     */
+    public String resolveAccessUrl(String storedUrl, boolean isPublic) {
+        if (StrUtil.isBlank(storedUrl)) return null;
+        if (!isCosStoredUrl(storedUrl)) {
+            return storedUrl;   // 外部 URL：原样透传
+        }
+        return getAccessUrl(storedUrl, isPublic);
+    }
+
+    /**
+     * 判断 url 是不是本项目的 COS 文件（即能被 toCosKey 解析为纯 key 的）
+     */
+    private boolean isCosStoredUrl(String url) {
+        if (StrUtil.isBlank(url)) return false;
+        // 纯 key（无 http 前缀）→ COS 文件
+        if (!url.startsWith("http")) return true;
+        // 匹配 COS host → COS 文件
+        String cosHost = cosClientConfig.getHost().replaceAll("/$", "");
+        if (url.startsWith(cosHost)) return true;
+        // 匹配 CDN host → COS 文件
+        String cdn = StrUtil.blankToDefault(cdnHost, "").replaceAll("/$", "");
+        if (StrUtil.isNotBlank(cdn) && url.startsWith(cdn)) return true;
+        // 其他域名的 URL → 外部源
+        return false;
+    }
+
+    /**
      * 将存储的 URL 或 object key 统一解析为纯 object key
      * 兼容：完整 URL / 带协议 URL / 纯 key 三种格式
      * ⚠️ public 方法（供 Service 层复用），因为删除时也要拿到 cosKey

@@ -1,4 +1,4 @@
-package com.yzh.aizhikuresourcebackend.manager.upload;
+package com.yzh.aizhikuresourcebackend.manager.upload.picture;
 
 import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.date.DateUtil;
@@ -130,7 +130,8 @@ public abstract class PictureUploadTemplate {
      */
     private UploadPictureResultParsing buildResult(String uploadPath, String originalFilename, ImageInfo imageInfo, File tempFile) {
         UploadPictureResultParsing uploadPictureResultParsing = new UploadPictureResultParsing();
-        uploadPictureResultParsing.setUrl(cosClientConfig.getHost() + "/" + uploadPath);
+//        uploadPictureResultParsing.setUrl(cosClientConfig.getHost() + "/" + uploadPath);
+        uploadPictureResultParsing.setUrl(uploadPath);
         uploadPictureResultParsing.setPicName(FileUtil.mainName(originalFilename));
         int picWidth = imageInfo.getWidth();
         int picHeight = imageInfo.getHeight();
@@ -157,8 +158,10 @@ public abstract class PictureUploadTemplate {
     private UploadPictureResultParsing buildResult(String originalFilename, CIObject compressCiObject, CIObject thumbnailCiObject, ImageInfo imageInfo) {
         UploadPictureResultParsing uploadPictureResultParsing = new UploadPictureResultParsing();
 
-        // key 是图片处理之后的路径，包含了上传路径前缀和文件名称（不包含域名），所以拼接成完整的 URL 时需要加上域名
-        uploadPictureResultParsing.setUrl(cosClientConfig.getHost() + "/" + compressCiObject.getKey());
+        // === 旧：key 是图片处理之后的路径，包含了上传路径前缀和文件名称（不包含域名），所以拼接成完整的 URL 时需要加上域名
+        // === 新： 这里不拼接域名，直接返回 key
+//        uploadPictureResultParsing.setUrl(cosClientConfig.getHost() + "/" + compressCiObject.getKey());
+        uploadPictureResultParsing.setUrl(compressCiObject.getKey());
         uploadPictureResultParsing.setPicName(FileUtil.mainName(originalFilename));
         int picWidth = compressCiObject.getWidth();
         int picHeight = compressCiObject.getHeight();
@@ -167,7 +170,8 @@ public abstract class PictureUploadTemplate {
         uploadPictureResultParsing.setPicHeight(picHeight);
         uploadPictureResultParsing.setPicScale(picScale);
         uploadPictureResultParsing.setPicSize(compressCiObject.getSize().longValue());
-        uploadPictureResultParsing.setThumbnailUrl(cosClientConfig.getHost() + "/" + thumbnailCiObject.getKey());
+//        uploadPictureResultParsing.setThumbnailUrl(cosClientConfig.getHost() + "/" + thumbnailCiObject.getKey());
+        uploadPictureResultParsing.setThumbnailUrl(thumbnailCiObject.getKey());
 
         // 获取图片颜色
         uploadPictureResultParsing.setPicColor(imageInfo.getAve());

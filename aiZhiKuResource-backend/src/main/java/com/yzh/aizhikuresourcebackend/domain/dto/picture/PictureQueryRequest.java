@@ -123,5 +123,10 @@ public class PictureQueryRequest extends PageRequest implements Serializable {
      */
     private boolean beSpace;
 
+    /**
+     * 可见性
+     */
+    private String visibility;       // private / shared / team
+
     private static final long serialVersionUID = 1L;
 }

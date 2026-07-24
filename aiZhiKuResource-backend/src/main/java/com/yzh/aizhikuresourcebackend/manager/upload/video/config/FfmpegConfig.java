@@ -26,13 +26,15 @@ public class FfmpegConfig {
     @ConditionalOnProperty(name = "video.mode", havingValue = "ffmpeg")
     public ThreadPoolTaskExecutor ffmpegExecutor(
             @Value("${video.ffmpeg.thread-pool-size:4}") int poolSize) {
-        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-        executor.setCorePoolSize(poolSize);
-        executor.setMaxPoolSize(poolSize);
-        executor.setQueueCapacity(100);
-        executor.setThreadNamePrefix("ffmpeg-");
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor(); // ThreadPoolTaskExecutor 继承 ThreadPoolExecutor ，用于 创建线程池
+        executor.setCorePoolSize(poolSize); // 核心线程数
+        executor.setMaxPoolSize(poolSize); // 最大线程数
+        executor.setQueueCapacity(100); // 队列容量
+        executor.setThreadNamePrefix("ffmpeg-"); // 线程前缀名
+        // 设置当线程池和队列都满时，新任务的处理策略。这里使用的是 CallerRunsPolicy，意味着如果无法处理任务，那么调用者线程将尝试运行它。
+        // 当线程池和队列都满时，新任务将由调用者线程执行。
         executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
-        executor.initialize();
+        executor.initialize(); // 初始化线程池
         return executor;
     }
 }
