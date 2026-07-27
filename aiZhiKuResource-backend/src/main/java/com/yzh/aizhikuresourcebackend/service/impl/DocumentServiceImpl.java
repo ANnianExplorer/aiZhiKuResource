@@ -19,7 +19,7 @@ import com.yzh.aizhikuresourcebackend.domain.entity.Category;
 import com.yzh.aizhikuresourcebackend.domain.entity.Document;
 import com.yzh.aizhikuresourcebackend.domain.entity.Space;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
-import com.yzh.aizhikuresourcebackend.domain.enums.DocumentReviewStatusEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.ReviewStatusEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceVisibilityEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.SpaceTypeEnum;
@@ -40,6 +40,7 @@ import com.yzh.aizhikuresourcebackend.service.DocumentService;
 import com.yzh.aizhikuresourcebackend.service.ResourceTagService;
 import com.yzh.aizhikuresourcebackend.service.SpaceService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
+import com.yzh.aizhikuresourcebackend.service.review.ReviewService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RLock;
@@ -94,6 +95,8 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
     // 若暂不引入，见文档顶部「技术组件真实性对照表 · C 段」的降级方案（StringRedisTemplate.setIfAbsent + 空值缓存）
     @Resource
     private RedissonClient redissonClient;
+    @Resource
+    private ReviewService reviewService;
 
     /**
      * 上传文档
@@ -195,9 +198,9 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
                 doc.setPageCount(uploadDocumentResult.getPageCount());
                 doc.setWordCount(uploadDocumentResult.getWordCount());
                 doc.setSha256(uploadDocumentResult.getSha256());
-                doc.setVisibility(resolveDefaultVisibility(spaceId));
+                doc.setVisibility(reviewService.resolveDefaultVisibility(spaceId));
                 User loginUser = userService.getById(userId);
-                fillReviewInfo(doc, loginUser);
+                reviewService.fillReviewInfo(doc, loginUser);
                 if (documentId != null) {
                     // 要加入更多的字段信息
                     doc.setId(documentId);
@@ -270,7 +273,7 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
                 ErrorCode.PARAMS_ERROR, "visibility 非法值"
         );
         if (StrUtil.isNotBlank(visibility)) {
-            validateDocumentVisibility(visibility, document.getSpaceId());
+            reviewService.validateVisibility(visibility, document.getSpaceId());
             document.setVisibility(visibility);
         }
         // 更新标签
@@ -287,7 +290,7 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
         }
 
         // 添加审核信息
-        this.fillReviewInfo(document, userService.getById(userId));
+        reviewService.fillReviewInfo(document, userService.getById(userId));
         boolean b = this.updateById(document);
         ThrowUtils.throwIf(!b, ErrorCode.OPERATION_ERROR, "更新文档失败");
     }
@@ -327,7 +330,7 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
         oldDocument.setEditTime(new Date());
 
         // 添加审核信息
-        this.fillReviewInfo(oldDocument, userService.getById(adminId));
+        reviewService.fillReviewInfo(oldDocument, userService.getById(adminId));
 
         // 如果tags更新了，审核信息加上管理员修改了tags
         if (tags != null && !JSONUtil.toJsonStr(tags).equals(oldTagsStr)) {
@@ -352,14 +355,6 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
         // 权限判断：公开文档游客可访问；私有文档仅本人/空间成员
         boolean isPublic = DocumentPreviewService.isDocumentPublic(document);
         // 已经在 cotroller 中通过 StpKit.SPACE.hasPermission(SpaceUserPermissionConstant.RESOURCE_VIEW) 进行权限校验
-//        if (!isPublic) {
-//            ThrowUtils.throwIf(userId == null, ErrorCode.NOT_LOGIN_ERROR, "请先登录");
-//            boolean isOwner = Objects.equals(document.getUserId(), userId);
-//            boolean isSpaceMember = document.getSpaceId() != null
-//                    && spaceService.isSpaceMember(document.getSpaceId(), userId);
-//            ThrowUtils.throwIf(!isOwner && !isSpaceMember,
-//                    ErrorCode.NO_AUTH_ERROR, "无权访问该文档");
-//        }
 
         return buildVO(document, isPublic, userId, null, null, null);
     }
@@ -387,11 +382,11 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
 
         if (spaceId == null) {
             // 首页/公共广场：公共库 + 各空间已共享且审核通过的文档（不设 bePublic，避免排除空间内共享文档）
-            request.setReviewStatus(DocumentReviewStatusEnum.PASS.getValue());
+            request.setReviewStatus(ReviewStatusEnum.PASS.getValue());
             request.setVisibility(ResourceVisibilityEnum.SHARED.getValue());
         } else if (!hasSpaceView) {
             // 匿名或无空间权限：仅可看该空间内已共享且审核通过的文档
-            request.setReviewStatus(DocumentReviewStatusEnum.PASS.getValue());
+            request.setReviewStatus(ReviewStatusEnum.PASS.getValue());
             request.setVisibility(ResourceVisibilityEnum.SHARED.getValue());
         }
         // else：空间成员，保留请求原条件，可查看空间内全部文档
@@ -535,8 +530,8 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
 
         Long documentId = documentReviewRequest.getId();
         Integer reviewStatus = documentReviewRequest.getReviewStatus();
-        DocumentReviewStatusEnum reviewStatusEnum = DocumentReviewStatusEnum.getEnumByValue(reviewStatus);
-        ThrowUtils.throwIf(documentId == null || DocumentReviewStatusEnum.REVIEWING.equals(reviewStatusEnum), ErrorCode.PARAMS_ERROR, "参数错误");
+        ReviewStatusEnum reviewStatusEnum = ReviewStatusEnum.getEnumByValue(reviewStatus);
+        ThrowUtils.throwIf(documentId == null || ReviewStatusEnum.REVIEWING.equals(reviewStatusEnum), ErrorCode.PARAMS_ERROR, "参数错误");
 
         // 2. 获取文档信息
         Document oldDocument = this.getById(documentId);
@@ -742,129 +737,6 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
             queryWrapper.orderBy(StrUtil.isNotBlank(sortField), "ascend".equals(sortOrder), sortField);
         }
         return queryWrapper;
-    }
-
-    /**
-     * 填充审核信息
-     * <ul>
-     *   <li>公共库：普通用户上传/编辑需审核，管理员自动过审</li>
-     *   <li>私密空间 + shared：需审核后才可在公共库展示</li>
-     *   <li>团队空间 + team/private：空间内可见，无需审核</li>
-     *   <li>团队空间 + shared：对外公开需审核</li>
-     * </ul>
-     */
-    private void fillReviewInfo(Document document, User loginUser) {
-        ThrowUtils.throwIf(loginUser == null, ErrorCode.NOT_LOGIN_ERROR, "请先登录");
-        if (requiresDocumentReview(document, loginUser)) {
-            document.setReviewStatus(DocumentReviewStatusEnum.REVIEWING.getValue());
-            return;
-        }
-        document.setReviewStatus(DocumentReviewStatusEnum.PASS.getValue());
-        document.setReviewerId(loginUser.getId());
-        document.setReviewTime(new Date());
-        document.setReviewMessage(resolveAutoPassReviewMessage(document, loginUser));
-        if (document.getPublishTime() == null) {
-            document.setPublishTime(new Date());
-        }
-    }
-
-    /**
-     * 判断文档是否需要进入待审核
-     * @param document 文档
-     * @param loginUser 登录用户
-     * @return true:需要审核 false:不需要审核
-     */
-    private boolean requiresDocumentReview(Document document, User loginUser) {
-        // 公共库：对齐图片，普通用户需审核
-        if (document.getSpaceId() == null) {
-            return !userService.isAdmin(loginUser);
-        }
-        // 仅「对外公开 shared」需审核；team/private 仅空间内可见
-        if (!ResourceVisibilityEnum.SHARED.getValue().equals(document.getVisibility())) {
-            return false;
-        }
-        return isPrivateSpace(document.getSpaceId()) || isTeamSpace(document.getSpaceId());
-    }
-
-    /**
-     * 上传时按空间归属设置默认可见性
-     * @param spaceId 空间id
-     * @return 可见性
-     */
-    private String resolveDefaultVisibility(Long spaceId) {
-        if (spaceId == null) {
-            return ResourceVisibilityEnum.SHARED.getValue();
-        }
-        Space space = spaceService.getById(spaceId);
-        ThrowUtils.throwIf(space == null, ErrorCode.NOT_FOUND_ERROR, "空间不存在");
-        if (Objects.equals(space.getSpaceType(), SpaceTypeEnum.TEAM.getValue())) {
-            return ResourceVisibilityEnum.TEAM.getValue();
-        }
-        return ResourceVisibilityEnum.PRIVATE.getValue();
-    }
-
-    /**
-     * 编辑时校验可见性与空间类型是否匹配
-     * @param visibility 可见性
-     * @param spaceId 空间id
-     */
-    private void validateDocumentVisibility(String visibility, Long spaceId) {
-        if (spaceId == null) {
-            ThrowUtils.throwIf(
-                    !ResourceVisibilityEnum.SHARED.getValue().equals(visibility),
-                    ErrorCode.PARAMS_ERROR, "公共库文档仅支持公开分享"
-            );
-            return;
-        }
-        Space space = spaceService.getById(spaceId);
-        ThrowUtils.throwIf(space == null, ErrorCode.NOT_FOUND_ERROR, "空间不存在");
-        if (Objects.equals(space.getSpaceType(), SpaceTypeEnum.PRIVATE.getValue())) {
-            ThrowUtils.throwIf(
-                    ResourceVisibilityEnum.TEAM.getValue().equals(visibility),
-                    ErrorCode.PARAMS_ERROR, "私密空间不支持团队可见"
-            );
-        }
-    }
-
-    /**
-     * 自动通过审核时设置审核信息
-     * @param document 文档
-     * @param loginUser 登录用户
-     */
-    private String resolveAutoPassReviewMessage(Document document, User loginUser) {
-        if (document.getSpaceId() == null) {
-            return "管理员上传自动通过";
-        }
-        if (ResourceVisibilityEnum.TEAM.getValue().equals(document.getVisibility())) {
-            return "团队空间内可见，自动通过";
-        }
-        if (ResourceVisibilityEnum.PRIVATE.getValue().equals(document.getVisibility())) {
-            return "空间内私有可见，自动通过";
-        }
-        return "自动通过";
-    }
-
-    /**
-     * 判断空间是否为「私密空间」
-     * @param spaceId 空间id
-     * @return true:是 false:否
-     */
-    private boolean isPrivateSpace(Long spaceId) {
-        if (spaceId == null) {
-            return false;
-        }
-        Space space = spaceService.getById(spaceId);
-        return space != null
-                && Objects.equals(space.getSpaceType(), SpaceTypeEnum.PRIVATE.getValue());
-    }
-
-    private boolean isTeamSpace(Long spaceId) {
-        if (spaceId == null) {
-            return false;
-        }
-        Space space = spaceService.getById(spaceId);
-        return space != null
-                && Objects.equals(space.getSpaceType(), SpaceTypeEnum.TEAM.getValue());
     }
 }
 

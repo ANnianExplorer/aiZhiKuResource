@@ -4,12 +4,12 @@ import cn.hutool.core.util.ObjUtil;
 import lombok.Getter;
 
 /**
- * 文档审核状态枚举
+ * 审核状态枚举
  * @author yzh
- * @since 2026/7/19
+ * @since 2026/7/27 更新 -- 统一为ReviewStatusEnum，替代 PictureReviewStatusEnum / DocumentReviewStatusEnum / VideoReviewStatusEnum
  */
 @Getter
-public enum DocumentReviewStatusEnum {
+public enum ReviewStatusEnum {
     REVIEWING("待审核", 0),
     PASS("通过", 1),
     REJECT("拒绝", 2);
@@ -17,7 +17,7 @@ public enum DocumentReviewStatusEnum {
     private final String text;
     private final int value;
 
-    DocumentReviewStatusEnum(String text, int value) {
+    ReviewStatusEnum(String text, int value) {
         this.text = text;  
         this.value = value;  
     }  
@@ -25,13 +25,13 @@ public enum DocumentReviewStatusEnum {
     /**  
      * 根据 value 获取枚举  
      */  
-    public static DocumentReviewStatusEnum getEnumByValue(Integer value) {
+    public static ReviewStatusEnum getEnumByValue(Integer value) {
         if (ObjUtil.isEmpty(value)) {
             return null;  
         }  
-        for (DocumentReviewStatusEnum documentReviewStatusEnum : DocumentReviewStatusEnum.values()) {
-            if (documentReviewStatusEnum.value == value) {
-                return documentReviewStatusEnum;
+        for (ReviewStatusEnum pictureReviewStatusEnum : ReviewStatusEnum.values()) {
+            if (pictureReviewStatusEnum.value == value) {  
+                return pictureReviewStatusEnum;  
             }  
         }  
         return null;  

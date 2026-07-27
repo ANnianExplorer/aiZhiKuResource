@@ -90,14 +90,6 @@ public interface PictureService extends IService<Picture> {
     void reviewPicture(PictureReviewRequest pictureReviewRequest, User loginUser);
 
     /**
-     * 单独抽象一个审核信息封装的方法
-     * @param picture  图片
-     * @param loginUser  当前登录用户
-     */
-    public void fillReviewInfo(Picture picture, User loginUser);
-
-
-    /**
      * 批量抓取和创建图片
      *
      * @param pictureUploadByBatchRequest
@@ -155,13 +147,6 @@ public interface PictureService extends IService<Picture> {
      */
     GetOutPaintingTaskResponse getOutPaintingTask(String taskId);
 
-    /**
-     * 判断图片是否公开
-     * @param picture 图片信息
-     * @return 是否公开
-     */
-    boolean isPicturePublic(Picture picture);
-
 
     // 以图搜图的两个方法抽象到 service 层，方便后续扩展
 
@@ -178,4 +163,11 @@ public interface PictureService extends IService<Picture> {
      * @return 图片搜索结果列表
      */
     List<ImageSearchResult> searchPictureByBaiDu(String pictureUrl);
+
+    /**
+     * 填充图片审核信息
+     * @param picture 图片
+     * @param currentUser 当前用户
+     */
+    void fillReviewInfo(Picture picture, User currentUser);
 }

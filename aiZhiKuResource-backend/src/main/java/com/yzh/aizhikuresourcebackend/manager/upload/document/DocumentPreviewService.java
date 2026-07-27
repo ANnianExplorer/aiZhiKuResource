@@ -3,7 +3,7 @@ package com.yzh.aizhikuresourcebackend.manager.upload.document;
 import cn.hutool.core.util.StrUtil;
 import com.yzh.aizhikuresourcebackend.constant.FileConstant;
 import com.yzh.aizhikuresourcebackend.domain.entity.Document;
-import com.yzh.aizhikuresourcebackend.domain.enums.DocumentReviewStatusEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.ReviewStatusEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceVisibilityEnum;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
@@ -107,7 +107,7 @@ public class DocumentPreviewService {
         if (doc == null) {
             return false;
         }
-        return Objects.equals(doc.getReviewStatus(), DocumentReviewStatusEnum.PASS.getValue())
+        return Objects.equals(doc.getReviewStatus(), ReviewStatusEnum.PASS.getValue())
                 && ResourceVisibilityEnum.SHARED.getValue().equals(doc.getVisibility());
     }
 }

@@ -73,6 +73,13 @@ public interface VideoService extends IService<Video> {
      */
     void doVideoReview(VideoReviewRequest request, Long adminId);
 
+    /**
+     * 更新视频
+     *
+     * @param videoUpdateRequest 更新参数
+     * @param userId             用户 ID
+     */
+    void updateVideo(VideoUpdateRequest videoUpdateRequest, Long userId);
 
     /**
      * 判断视频是否公开
@@ -81,12 +88,4 @@ public interface VideoService extends IService<Video> {
      * @return 是否公开
      */
     boolean isVideoPublic(Video video);
-
-    /**
-     * 更新视频
-     *
-     * @param videoUpdateRequest 更新参数
-     * @param userId             用户 ID
-     */
-    void updateVideo(VideoUpdateRequest videoUpdateRequest, Long userId);
 }

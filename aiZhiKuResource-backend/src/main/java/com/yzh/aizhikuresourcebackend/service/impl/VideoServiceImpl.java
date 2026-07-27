@@ -19,7 +19,11 @@ import com.yzh.aizhikuresourcebackend.domain.entity.Category;
 import com.yzh.aizhikuresourcebackend.domain.entity.Space;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.entity.Video;
-import com.yzh.aizhikuresourcebackend.domain.enums.*;
+import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.ResourceVisibilityEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.SpaceTypeEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.TranscodeStatusEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.ReviewStatusEnum;
 import com.yzh.aizhikuresourcebackend.domain.vo.tag.TagVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.video.UploadVideoResult;
 import com.yzh.aizhikuresourcebackend.domain.vo.video.VideoVO;
@@ -37,6 +41,7 @@ import com.yzh.aizhikuresourcebackend.service.ResourceTagService;
 import com.yzh.aizhikuresourcebackend.service.SpaceService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
 import com.yzh.aizhikuresourcebackend.service.VideoService;
+import com.yzh.aizhikuresourcebackend.service.review.ReviewService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RLock;
@@ -92,6 +97,8 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
     private RedissonClient redissonClient;
     @Resource
     private VideoUploadTemplate videoUploadTemplate;
+    @Resource
+    private ReviewService reviewService;
 
     // ── 配置 ──
     @Value("${video.upload.max-size:524288000}")  // 默认 500MB
@@ -212,11 +219,11 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
                     video.setBitrate(result.getMetadata().getBitrate());
                     video.setFileMd5(result.getMetadata().getFileMd5());
                 }
-                video.setVisibility(resolveDefaultVisibility(req.getSpaceId()));
+                video.setVisibility(reviewService.resolveDefaultVisibility(req.getSpaceId()));
                 video.setTranscodeStatus(TranscodeStatusEnum.PENDING.getValue());
                 video.setTranscodeMode(videoMode);
                 User loginUser = userService.getById(userId);
-                fillReviewInfo(video, loginUser);
+                reviewService.fillReviewInfo(video, loginUser);
 
                 // 如果是更新
                 if (videoId != null) {
@@ -278,7 +285,7 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
     @Override
     public VideoVO getVideoVO(Video video, Long viewerId) {
         ThrowUtils.throwIf(video == null, ErrorCode.NOT_FOUND_ERROR, "视频不存在");
-        boolean isPublic = isVideoPublic(video);
+        boolean isPublic = reviewService.isResourcePublic(video);
         return buildVO(video, isPublic, viewerId, null, null, null);
     }
 
@@ -350,7 +357,7 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
         if (StrUtil.isNotBlank(visibility)) {
             ThrowUtils.throwIf(!ResourceVisibilityEnum.getValues().contains(visibility),
                     ErrorCode.PARAMS_ERROR, "visibility 非法值");
-            validateVideoVisibility(visibility, video.getSpaceId());
+            reviewService.validateVisibility(visibility, video.getSpaceId());
             video.setVisibility(visibility);
         }
 
@@ -365,7 +372,7 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
         }
 
         // 审核信息（对齐 DocumentServiceImpl.fillReviewInfo）
-        fillReviewInfo(video, userService.getById(userId));
+        reviewService.fillReviewInfo(video, userService.getById(userId));
         boolean b = this.updateById(video);
         ThrowUtils.throwIf(!b, ErrorCode.OPERATION_ERROR, "更新视频失败");
     }
@@ -406,8 +413,8 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
         }
         oldVideo.setEditTime(new Date());
 
-        // 添加审核信息
-        this.fillReviewInfo(oldVideo, userService.getById(adminId));
+        // 使用ReviewService添加审核信息
+        reviewService.fillReviewInfo(oldVideo, userService.getById(adminId));
 
         // 如果tags更新了，审核信息加上管理员修改了tags
         if (tags != null && !JSONUtil.toJsonStr(tags).equals(oldTagsStr)) {
@@ -416,6 +423,17 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
 
         boolean b = this.updateById(oldVideo);
         ThrowUtils.throwIf(!b, ErrorCode.OPERATION_ERROR, "更新视频失败");
+    }
+
+    /**
+     * 判断视频是否公开  -- 单独给controller用，其他模块请使用reviewService.isResourcePublic，避免循环依赖
+     *
+     * @param video 视频
+     * @return 是否公开
+     */
+    @Override
+    public boolean isVideoPublic(Video video) {
+        return reviewService.isResourcePublic(video);
     }
 
 
@@ -442,11 +460,11 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
 
         if (spaceId == null) {
             // 首页/公共广场：公共库 + 各空间已共享且审核通过的视频（不设 bePublic，避免排除空间内共享视频）
-            request.setReviewStatus(VideoReviewStatusEnum.PASS.getValue());
+            request.setReviewStatus(ReviewStatusEnum.PASS.getValue());
             request.setVisibility(ResourceVisibilityEnum.SHARED.getValue());
         } else if (!hasSpaceView) {
             // 匿名或无空间权限：仅可看该空间内已共享且审核通过的视频
-            request.setReviewStatus(VideoReviewStatusEnum.PASS.getValue());
+            request.setReviewStatus(ReviewStatusEnum.PASS.getValue());
             request.setVisibility(ResourceVisibilityEnum.SHARED.getValue());
         }
         // else：空间成员，保留请求原条件，可查看空间内全部视频
@@ -502,7 +520,7 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
         List<VideoVO> videoVOList = videoList.stream()
                 .map(video -> buildVO(
                         video,
-                        isVideoPublic(video),
+                        reviewService.isResourcePublic(video),
                         viewerId,
                         userMap.get(video.getUserId()),
                         tagMap.get(video.getId()),
@@ -609,8 +627,8 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
 
         Long videoId = request.getId();
         Integer reviewStatus = request.getReviewStatus();
-        VideoReviewStatusEnum reviewStatusEnum = VideoReviewStatusEnum.getEnumByValue(reviewStatus);
-        ThrowUtils.throwIf(videoId == null || VideoReviewStatusEnum.REVIEWING.equals(reviewStatusEnum),
+        ReviewStatusEnum reviewStatusEnum = ReviewStatusEnum.getEnumByValue(reviewStatus);
+        ThrowUtils.throwIf(videoId == null || ReviewStatusEnum.REVIEWING.equals(reviewStatusEnum),
                 ErrorCode.PARAMS_ERROR, "参数错误");
 
         Video oldVideo = this.getById(videoId);
@@ -744,147 +762,19 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
         return query;
     }
 
-    /**
-     * 视频是否公开可访问
-     */
-    @Override
-    public boolean isVideoPublic(Video video) {
-        if (video == null) {
-            return false;
-        }
-        return Objects.equals(video.getReviewStatus(), VideoReviewStatusEnum.PASS.getValue())
-                && ResourceVisibilityEnum.SHARED.getValue().equals(video.getVisibility());
-    }
+//    /**
+//     * 视频是否公开可访问
+//     */
+//    @Override
+//    public boolean isVideoPublic(Video video) {
+//        if (video == null) {
+//            return false;
+//        }
+//        return Objects.equals(video.getReviewStatus(), ReviewStatusEnum.PASS.getValue())
+//                && ResourceVisibilityEnum.SHARED.getValue().equals(video.getVisibility());
+//    }
 
-    /**
-     * 上传时按空间归属设置默认可见性
-     *
-     * @param spaceId 空间id
-     * @return 可见性
-     */
-    private String resolveDefaultVisibility(Long spaceId) {
-        if (spaceId == null) {
-            return ResourceVisibilityEnum.SHARED.getValue();
-        }
-        Space space = spaceService.getById(spaceId);
-        ThrowUtils.throwIf(space == null, ErrorCode.NOT_FOUND_ERROR, "空间不存在");
-        if (Objects.equals(space.getSpaceType(), SpaceTypeEnum.TEAM.getValue())) {
-            return ResourceVisibilityEnum.TEAM.getValue();
-        }
-        return ResourceVisibilityEnum.PRIVATE.getValue();
-    }
 
-    // todo 文档和视频的审核这个，后面要抽出来，统一审核接口
-
-    /**
-     * 填充审核信息
-     * <ul>
-     *   <li>公共库：普通用户上传/编辑需审核，管理员自动过审</li>
-     *   <li>私密空间 + shared：需审核后才可在公共库展示</li>
-     *   <li>团队空间 + team/private：空间内可见，无需审核</li>
-     *   <li>团队空间 + shared：对外公开需审核</li>
-     * </ul>
-     */
-    private void fillReviewInfo(Video video, User loginUser) {
-        ThrowUtils.throwIf(loginUser == null, ErrorCode.NOT_LOGIN_ERROR, "请先登录");
-        if (requiresDocumentReview(video, loginUser)) {
-            video.setReviewStatus(DocumentReviewStatusEnum.REVIEWING.getValue());
-            return;
-        }
-        video.setReviewStatus(DocumentReviewStatusEnum.PASS.getValue());
-        video.setReviewerId(loginUser.getId());
-        video.setReviewTime(new Date());
-        video.setReviewMessage(resolveAutoPassReviewMessage(video, loginUser));
-        if (video.getPublishTime() == null) {
-            video.setPublishTime(new Date());
-        }
-    }
-
-    /**
-     * 判断视频是否需要进入待审核
-     *
-     * @param video     视频
-     * @param loginUser 登录用户
-     * @return true:需要审核 false:不需要审核
-     */
-    private boolean requiresDocumentReview(Video video, User loginUser) {
-        // 公共库：对齐图片，普通用户需审核
-        if (video.getSpaceId() == null) {
-            return !userService.isAdmin(loginUser);
-        }
-        // 仅「对外公开 shared」需审核；team/private 仅空间内可见
-        if (!ResourceVisibilityEnum.SHARED.getValue().equals(video.getVisibility())) {
-            return false;
-        }
-        return isPrivateSpace(video.getSpaceId()) || isTeamSpace(video.getSpaceId());
-    }
-
-    /**
-     * 自动通过审核时设置审核信息
-     *
-     * @param video     视频
-     * @param loginUser 登录用户
-     */
-    private String resolveAutoPassReviewMessage(Video video, User loginUser) {
-        if (video.getSpaceId() == null) {
-            return "管理员上传自动通过";
-        }
-        if (ResourceVisibilityEnum.TEAM.getValue().equals(video.getVisibility())) {
-            return "团队空间内可见，自动通过";
-        }
-        if (ResourceVisibilityEnum.PRIVATE.getValue().equals(video.getVisibility())) {
-            return "空间内私有可见，自动通过";
-        }
-        return "自动通过";
-    }
-
-    /**
-     * 判断空间是否为「私密空间」
-     *
-     * @param spaceId 空间id
-     * @return true:是 false:否
-     */
-    private boolean isPrivateSpace(Long spaceId) {
-        if (spaceId == null) {
-            return false;
-        }
-        Space space = spaceService.getById(spaceId);
-        return space != null
-                && Objects.equals(space.getSpaceType(), SpaceTypeEnum.PRIVATE.getValue());
-    }
-
-    private boolean isTeamSpace(Long spaceId) {
-        if (spaceId == null) {
-            return false;
-        }
-        Space space = spaceService.getById(spaceId);
-        return space != null
-                && Objects.equals(space.getSpaceType(), SpaceTypeEnum.TEAM.getValue());
-    }
-
-    /**
-     * 校验视频可见性
-     *
-     * @param visibility 可见性
-     * @param spaceId    空间 ID
-     */
-    private void validateVideoVisibility(String visibility, Long spaceId) {
-        if (spaceId == null) {
-            ThrowUtils.throwIf(
-                    !ResourceVisibilityEnum.SHARED.getValue().equals(visibility),
-                    ErrorCode.PARAMS_ERROR, "公共库视频仅支持公开分享"
-            );
-            return;
-        }
-        Space space = spaceService.getById(spaceId);
-        ThrowUtils.throwIf(space == null, ErrorCode.NOT_FOUND_ERROR, "空间不存在");
-        if (Objects.equals(space.getSpaceType(), SpaceTypeEnum.PRIVATE.getValue())) {
-            ThrowUtils.throwIf(
-                    ResourceVisibilityEnum.TEAM.getValue().equals(visibility),
-                    ErrorCode.PARAMS_ERROR, "私密空间不支持团队可见"
-            );
-        }
-    }
 
     /**
      * 每一个小时扫描 processing 的视频，检查转码状态，超过 30 分钟，若失败则标记为失败

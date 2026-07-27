@@ -1,6 +1,8 @@
 package com.yzh.aizhikuresourcebackend.domain.entity;
 
 import com.baomidou.mybatisplus.annotation.*;
+import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
+import com.yzh.aizhikuresourcebackend.service.review.AuditableResource;
 import lombok.Data;
 
 import java.io.Serializable;
@@ -12,7 +14,7 @@ import java.util.Date;
  */
 @TableName(value ="picture")
 @Data
-public class Picture implements Serializable {
+public class Picture implements Serializable, AuditableResource {
     /**
      * id
      */
@@ -153,4 +155,21 @@ public class Picture implements Serializable {
 
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;
+
+
+    // ═══════════════════ AuditableResource 接口实现 ═══════════════════
+    @Override
+    public ResourceTypeEnum getTargetType() {
+        return ResourceTypeEnum.PICTURE;
+    }
+
+    @Override
+    public Long getTargetId() {
+        return this.getId();
+    }
+
+    @Override
+    public String getTitle() {
+        return this.getName();  // ← Picture 字段叫 name
+    }
 }

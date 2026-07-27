@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
+import com.yzh.aizhikuresourcebackend.service.review.AuditableResource;
 import lombok.Data;
 
 import java.io.Serializable;
@@ -15,7 +17,7 @@ import java.util.Date;
  */
 @TableName(value ="document")
 @Data
-public class Document implements Serializable {
+public class Document implements Serializable, AuditableResource {
     /**
      * id
      *
@@ -170,4 +172,12 @@ public class Document implements Serializable {
     private Integer isDelete;
 
     private static final long serialVersionUID = 1L;
+
+    //  ------------------------- AuditableResource 接口实现 -------------------------
+    @Override public ResourceTypeEnum getTargetType() {
+        return ResourceTypeEnum.DOCUMENT;
+    }
+    @Override public Long getTargetId() {
+        return this.getId();
+    }
 }

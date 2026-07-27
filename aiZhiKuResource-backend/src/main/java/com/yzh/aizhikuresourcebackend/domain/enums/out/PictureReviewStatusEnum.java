@@ -1,4 +1,4 @@
-package com.yzh.aizhikuresourcebackend.domain.enums;
+package com.yzh.aizhikuresourcebackend.domain.enums.out;
 
 import cn.hutool.core.util.ObjUtil;
 import lombok.Getter;
@@ -9,6 +9,7 @@ import lombok.Getter;
  * @since 2026/4/14
  */
 @Getter
+@Deprecated
 public enum PictureReviewStatusEnum {  
     REVIEWING("待审核", 0),  
     PASS("通过", 1),  

@@ -8,7 +8,7 @@ import cn.hutool.json.JSONUtil;
 import com.yzh.aizhikuresourcebackend.domain.entity.Video;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceVisibilityEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.TranscodeStatusEnum;
-import com.yzh.aizhikuresourcebackend.domain.enums.VideoReviewStatusEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.ReviewStatusEnum;
 import com.yzh.aizhikuresourcebackend.manager.CosManager;
 import com.yzh.aizhikuresourcebackend.manager.upload.FileAccessService;
 import com.yzh.aizhikuresourcebackend.manager.upload.video.model.VideoUploadCredential;
@@ -279,7 +279,7 @@ public class FfmpegVideoProcessingStrategy implements VideoProcessingStrategy {
         }
         boolean isPublic = (ResourceVisibilityEnum.SHARED.getValue()).equals(video.getVisibility())
                 && video.getReviewStatus() != null
-                && video.getReviewStatus().equals(VideoReviewStatusEnum.PASS.getValue());
+                && video.getReviewStatus().equals(ReviewStatusEnum.PASS.getValue());
 
         if (isPublic) {
             // 公开：走 FileAccessService 统一路由（CDN 直链）
