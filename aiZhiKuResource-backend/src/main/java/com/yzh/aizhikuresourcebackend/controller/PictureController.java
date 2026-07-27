@@ -19,7 +19,7 @@ import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
 import com.yzh.aizhikuresourcebackend.config.CosClientConfig;
 import com.yzh.aizhikuresourcebackend.domain.entity.Space;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
-import com.yzh.aizhikuresourcebackend.domain.enums.PictureReviewStatusEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.ReviewStatusEnum;
 import com.yzh.aizhikuresourcebackend.domain.vo.picture.PictureVO;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
@@ -208,7 +208,7 @@ public class PictureController {
         Space space = null;
         if (spaceId == null) {
             // 公共图库
-            ThrowUtils.throwIf(picture.getReviewStatus() != PictureReviewStatusEnum.PASS.getValue(), ErrorCode.NO_AUTH_ERROR, "图片未审核通过");
+            ThrowUtils.throwIf(picture.getReviewStatus() != ReviewStatusEnum.PASS.getValue(), ErrorCode.NO_AUTH_ERROR, "图片未审核通过");
         } else {
             // 已经改为 Sa-Token 的方式校验权限
             boolean hasPermission = StpKit.SPACE.hasPermission(SpaceUserPermissionConstant.RESOURCE_VIEW);
@@ -286,7 +286,7 @@ public class PictureController {
         if (spaceId == null) {
             // 只能查看公共图库
             // 普通用户只能看到审核通过的信息
-            pictureQueryRequest.setReviewStatus(PictureReviewStatusEnum.PASS.getValue());
+            pictureQueryRequest.setReviewStatus(ReviewStatusEnum.PASS.getValue());
             pictureQueryRequest.setBePublic(true);
         } else {
             // 把这一句挪到else里面，避免公共图库游客访问主页图片时，校验失败被强制跳转到登录页
@@ -321,7 +321,7 @@ public class PictureController {
         ThrowUtils.throwIf(pageSize > 20, ErrorCode.PARAMS_ERROR, "禁止非法采集信息");
 
         // 普通用户只能看到审核通过的信息
-        pictureQueryRequest.setReviewStatus(PictureReviewStatusEnum.PASS.getValue());
+        pictureQueryRequest.setReviewStatus(ReviewStatusEnum.PASS.getValue());
 
         // =========== Redis 缓存逻辑 ===========
         String redisCacheValue = cacheManager.getPictureVOPageRedisCacheValue(pictureQueryRequest);
@@ -358,7 +358,7 @@ public class PictureController {
         ThrowUtils.throwIf(pageSize > 20, ErrorCode.PARAMS_ERROR, "禁止非法采集信息");
 
         // 普通用户只能看到审核通过的信息
-        pictureQueryRequest.setReviewStatus(PictureReviewStatusEnum.PASS.getValue());
+        pictureQueryRequest.setReviewStatus(ReviewStatusEnum.PASS.getValue());
 
         // =========== Caffeine 本地缓存逻辑 ===========
         String caffeineCacheValue
@@ -392,7 +392,7 @@ public class PictureController {
         ThrowUtils.throwIf(pageSize > 20, ErrorCode.PARAMS_ERROR, "禁止非法采集信息");
 
         // 普通用户只能看到审核通过的信息
-        pictureQueryRequest.setReviewStatus(PictureReviewStatusEnum.PASS.getValue());
+        pictureQueryRequest.setReviewStatus(ReviewStatusEnum.PASS.getValue());
 
         // 1. Caffeine 本地缓存逻辑
         String caffeineCacheValue
