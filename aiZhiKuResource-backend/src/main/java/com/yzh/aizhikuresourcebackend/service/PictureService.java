@@ -14,6 +14,7 @@ import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.vo.picture.PictureVO;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
@@ -170,4 +171,27 @@ public interface PictureService extends IService<Picture> {
      * @param currentUser 当前用户
      */
     void fillReviewInfo(Picture picture, User currentUser);
+
+    /**
+     * 分享图片审核结果
+     * @param pictureId 图片ID
+     * @param approved 审核结果
+     * @param prevVisibility 上一次的图片可见性
+     */
+    void onShareAuditResult(Long pictureId, boolean approved, String prevVisibility);
+
+    /**
+     * 更新 图片
+     * @param picture  图片
+     * @param userId 用户ID
+     * @param prevVisibility 上一次的图片可见性
+     */
+    void updatePicture(Picture picture, Long userId, String prevVisibility);
+
+    /**
+     * 取消 / 撤销 分享
+     * @param bizId 业务ID
+     * @param prevVisibility 上一次的图片可见性
+     */
+    void onShareCancelled(Long bizId, String prevVisibility);
 }

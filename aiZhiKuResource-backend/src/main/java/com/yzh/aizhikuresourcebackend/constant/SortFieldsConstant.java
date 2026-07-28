@@ -21,4 +21,7 @@ public interface SortFieldsConstant {
     // 资源
     List<String> RESOURCE_ALLOWED_SORT_FIELDS = List.of(CREAT_TIME, UPDATE_TIME);
 
+    // 工作流定义
+    List<String> WORKFLOW__ALLOWED_SORT_FIELDS = List.of(CREAT_TIME, UPDATE_TIME);
+
 }

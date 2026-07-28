@@ -21,9 +21,8 @@ import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.entity.Video;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceVisibilityEnum;
-import com.yzh.aizhikuresourcebackend.domain.enums.SpaceTypeEnum;
-import com.yzh.aizhikuresourcebackend.domain.enums.TranscodeStatusEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ReviewStatusEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.TranscodeStatusEnum;
 import com.yzh.aizhikuresourcebackend.domain.vo.tag.TagVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.video.UploadVideoResult;
 import com.yzh.aizhikuresourcebackend.domain.vo.video.VideoVO;
@@ -37,17 +36,16 @@ import com.yzh.aizhikuresourcebackend.manager.upload.FileAccessService;
 import com.yzh.aizhikuresourcebackend.manager.upload.video.VideoProcessingStrategy;
 import com.yzh.aizhikuresourcebackend.manager.upload.video.VideoUploadTemplate;
 import com.yzh.aizhikuresourcebackend.mapper.VideoMapper;
-import com.yzh.aizhikuresourcebackend.service.ResourceTagService;
-import com.yzh.aizhikuresourcebackend.service.SpaceService;
-import com.yzh.aizhikuresourcebackend.service.UserService;
-import com.yzh.aizhikuresourcebackend.service.VideoService;
+import com.yzh.aizhikuresourcebackend.service.*;
 import com.yzh.aizhikuresourcebackend.service.review.ReviewService;
+import com.yzh.aizhikuresourcebackend.service.workflow.ReviewWorkflowBridge;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -99,6 +97,13 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
     private VideoUploadTemplate videoUploadTemplate;
     @Resource
     private ReviewService reviewService;
+
+    @Resource
+    private ReviewWorkflowBridge reviewWorkflowBridge;
+
+    @Lazy
+    @Resource
+    private WorkflowService workflowService;
 
     // ── 配置 ──
     @Value("${video.upload.max-size:524288000}")  // 默认 500MB
@@ -264,6 +269,14 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
                                 videoStrategy.triggerTranscode(video);
                             }
                         });
+
+                // ② 事务提交之后再触发工作流创建判断（内部会检查 reviewStatus 是否为 REVIEWING，非 REVIEWING 直接 no-op）
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        reviewWorkflowBridge.bridgeAfterCommit(video, userId, null);
+                    }
+                });
                 return video;
             } catch (Exception e) {
                 log.error("视频持久化失败: userId={}, cosKey={}", userId, result.getCosKey(), e);
@@ -323,6 +336,10 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
                     });
             return true;
         });
+
+        // 资源已物理删除，联动取消其可能存在的在途审核工作流，避免审核队列出现"僵尸审核"
+        // 详见 Z-plan/D-upgrade/audit 审查报告 §2.4
+        workflowService.cancelPendingWorkflow(ResourceTypeEnum.VIDEO.getValue(), id, "资源已删除");
     }
 
     /**
@@ -344,6 +361,10 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
         ThrowUtils.throwIf(id == null, ErrorCode.PARAMS_ERROR, "视频id不能为空");
         Video video = this.getById(id);
         ThrowUtils.throwIf(video == null, ErrorCode.NOT_FOUND_ERROR, "视频不存在");
+
+        // ① 必须在修改 visibility 之前捕获旧值
+        final String prevVisibility = video.getVisibility();
+
         ThrowUtils.throwIf(!Objects.equals(video.getUserId(), userId),
                 ErrorCode.NO_AUTH_ERROR, "无权限");
 
@@ -373,8 +394,19 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
 
         // 审核信息（对齐 DocumentServiceImpl.fillReviewInfo）
         reviewService.fillReviewInfo(video, userService.getById(userId));
-        boolean b = this.updateById(video);
-        ThrowUtils.throwIf(!b, ErrorCode.OPERATION_ERROR, "更新视频失败");
+        transactionTemplate.execute(status -> {
+            boolean ok = this.updateById(video);
+            ThrowUtils.throwIf(!ok, ErrorCode.OPERATION_ERROR, "编辑视频失败");
+            return true;
+        });
+
+        // ② 事务提交之后再触发工作流创建判断（内部会检查 reviewStatus 是否为 REVIEWING，非 REVIEWING 直接 no-op）
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                reviewWorkflowBridge.bridgeAfterCommit(video, userId, prevVisibility);
+            }
+        });
     }
 
 
@@ -392,6 +424,10 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
         ThrowUtils.throwIf(id == null, ErrorCode.PARAMS_ERROR, "视频id不能为空");
         Video oldVideo = this.getById(id);
         ThrowUtils.throwIf(oldVideo == null, ErrorCode.NOT_FOUND_ERROR, "视频不存在");
+
+        // ① 必须在修改 visibility 之前捕获旧值
+        final String prevVisibility = oldVideo.getVisibility();
+
         // 保存修改前的标签值用于后续比较（getTags() 返回 Object 类型，存的是 JSON 字符串）
         String oldTagsStr = oldVideo.getTags() != null ? oldVideo.getTags().toString() : null;
         if (StrUtil.isNotBlank(videoUpdateRequest.getTitle())) oldVideo.setTitle(videoUpdateRequest.getTitle());
@@ -421,8 +457,19 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
             oldVideo.setReviewMessage(oldVideo.getReviewMessage() + "\n 同时管理员修改了标签");
         }
 
-        boolean b = this.updateById(oldVideo);
-        ThrowUtils.throwIf(!b, ErrorCode.OPERATION_ERROR, "更新视频失败");
+        transactionTemplate.execute(status -> {
+            boolean ok = this.updateById(oldVideo);
+            ThrowUtils.throwIf(!ok, ErrorCode.OPERATION_ERROR, "编辑视频失败");
+            return true;
+        });
+
+        // ② 事务提交之后再触发工作流创建判断（内部会检查 reviewStatus 是否为 REVIEWING，非 REVIEWING 直接 no-op）
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                reviewWorkflowBridge.bridgeAfterCommit(oldVideo, adminId, prevVisibility);
+            }
+        });
     }
 
     /**
@@ -824,6 +871,66 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
         if (!orphans.isEmpty()) {
             log.info("清理孤儿视频 {} 条", orphans.size());
         }
+    }
+
+    /**
+     * PictureService / DocumentService / VideoService 各自实现此方法
+     * 由 WorkflowEventListener.onWorkflowComplete 调用
+     *
+     * 通过时：reviewStatus=PASS, publishTime=now, visibility 保持 SHARED
+     * 拒绝时：reviewStatus=REJECT, visibility 精确回退到 prevVisibility
+     *
+     * @param resourceId    资源 ID
+     * @param approved      是否通过
+     * @param prevVisibility 申请前的可见性（拒绝时回退用，可为 null → 回退到空间默认值）
+     */
+    @Transactional(rollbackFor = Exception.class)
+    @Override
+    public void onShareAuditResult(Long videoId, boolean approved, String prevVisibility) {
+        Video video = this.getById(videoId);
+        if (video == null) {
+            log.warn("onShareAuditResult: 视频不存在，可能已被删除: videoId={}", videoId);
+            return; // 资源已删除，静默处理
+        }
+
+        if (approved) {
+            video.setReviewStatus(ReviewStatusEnum.PASS.getValue());
+            video.setPublishTime(new Date());
+            // visibility 保持 SHARED，不做修改
+        } else {
+            video.setReviewStatus(ReviewStatusEnum.REJECT.getValue());
+            // 精确回退：优先使用申请前保存的 prevVisibility，无则退到空间默认值
+            String fallback = (prevVisibility != null)
+                    ? prevVisibility
+                    : reviewService.resolveDefaultVisibility(video.getSpaceId());
+            video.setVisibility(fallback);
+        }
+        this.updateById(video);
+    }
+
+    /**
+     * 取消 / 撤销 分享
+     *
+     * @param bizId          业务ID
+     * @param prevVisibility 上一次的视频可见性
+     */
+    @Transactional(rollbackFor = Exception.class)
+    @Override
+    public void onShareCancelled(Long bizId, String prevVisibility) {
+        Video video = this.getById(bizId);
+        if (video == null) {
+            log.warn("onShareCancelled: 视频不存在，可能已被删除: videoId={}", bizId);
+            return; // 资源已删除，静默处理
+        }
+
+        video.setReviewStatus(ReviewStatusEnum.CANCELED.getValue());
+        // 精确回退：优先使用申请前保存的 prevVisibility，无则退到空间默认值
+        String fallback = (prevVisibility != null)
+                ? prevVisibility
+                : reviewService.resolveDefaultVisibility(video.getSpaceId());
+        video.setVisibility(fallback);
+
+        this.updateById(video);
     }
 }
 

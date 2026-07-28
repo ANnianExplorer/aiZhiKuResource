@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.yzh.aizhikuresourcebackend.mapper.WorkflowInstanceMapper">
+
+    <resultMap id="BaseResultMap" type="com.yzh.aizhikuresourcebackend.domain.entity.WorkflowInstance">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="definitionId" column="definitionId" jdbcType="BIGINT"/>
+        <result property="bizType" column="bizType" jdbcType="VARCHAR"/>
+        <result property="bizId" column="bizId" jdbcType="BIGINT"/>
+        <result property="applicantId" column="applicantId" jdbcType="BIGINT"/>
+        <result property="spaceId" column="spaceId" jdbcType="BIGINT"/>
+        <result property="prevVisibility" column="prevVisibility" jdbcType="VARCHAR"/>
+        <result property="currentStep" column="currentStep" jdbcType="INTEGER"/>
+        <result property="status" column="status" jdbcType="VARCHAR"/>
+        <result property="aiSuggestion" column="aiSuggestion" jdbcType="VARCHAR"/>
+        <result property="aiAuditSummary" column="aiAuditSummary" jdbcType="VARCHAR"/>
+        <result property="createTime" column="createTime" jdbcType="TIMESTAMP"/>
+        <result property="updateTime" column="updateTime" jdbcType="TIMESTAMP"/>
+        <result property="isDelete" column="isDelete" jdbcType="TINYINT"/>
+        <result property="pendingKey" column="pendingKey" jdbcType="VARCHAR"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id,definitionId,bizType,
+        bizId,applicantId,spaceId,prevVisibility,
+        currentStep,status,aiSuggestion,
+        aiAuditSummary,createTime,updateTime,isDelete,pendingKey
+    </sql>
+
+    <!-- WorkflowInstanceMapper.xml -->
+    <select id="selectByIdForUpdate" resultMap="BaseResultMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM workflow_instance
+        WHERE id = #{id}
+        AND isDelete = 0
+        FOR UPDATE NOWAIT
+    </select>
+</mapper>

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.yzh.aizhikuresourcebackend.mapper.WorkflowApprovalMapper">
+
+    <resultMap id="BaseResultMap" type="com.yzh.aizhikuresourcebackend.domain.entity.WorkflowApproval">
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="instanceId" column="instanceId" jdbcType="BIGINT"/>
+        <result property="step" column="step" jdbcType="INTEGER"/>
+        <result property="stepName" column="stepName" jdbcType="VARCHAR"/>
+        <result property="approverType" column="approverType" jdbcType="VARCHAR"/>
+        <result property="approverId" column="approverId" jdbcType="BIGINT"/>
+        <result property="action" column="action" jdbcType="VARCHAR"/>
+        <result property="comment" column="comment" jdbcType="VARCHAR"/>
+        <result property="createTime" column="createTime" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id,instanceId,step,
+        stepName,approverType,approverId,
+        action,comment,createTime
+    </sql>
+</mapper>

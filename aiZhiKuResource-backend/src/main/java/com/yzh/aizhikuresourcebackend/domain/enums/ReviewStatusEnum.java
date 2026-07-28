@@ -12,7 +12,8 @@ import lombok.Getter;
 public enum ReviewStatusEnum {
     REVIEWING("待审核", 0),
     PASS("通过", 1),
-    REJECT("拒绝", 2);
+    REJECT("拒绝", 2),
+    CANCELED("已取消", 3);
 
     private final String text;
     private final int value;
@@ -29,9 +30,9 @@ public enum ReviewStatusEnum {
         if (ObjUtil.isEmpty(value)) {
             return null;  
         }  
-        for (ReviewStatusEnum pictureReviewStatusEnum : ReviewStatusEnum.values()) {
-            if (pictureReviewStatusEnum.value == value) {  
-                return pictureReviewStatusEnum;  
+        for (ReviewStatusEnum reviewStatusEnum : ReviewStatusEnum.values()) {
+            if (reviewStatusEnum.value == value) {
+                return reviewStatusEnum;
             }  
         }  
         return null;  

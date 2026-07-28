@@ -162,13 +162,12 @@ public class PictureController {
         long id = pictureUpdateRequest.getId();
         Picture oldPicture = pictureService.getById(id);
         ThrowUtils.throwIf(oldPicture == null, ErrorCode.NOT_FOUND_ERROR);
-
+        User currentUser = userService.getCurrentUser(request);
         // 添加审核信息
-        pictureService.fillReviewInfo(picture, userService.getCurrentUser(request));
+        pictureService.fillReviewInfo(picture, currentUser);
 
         // 操作数据库
-        boolean result = pictureService.updateById(picture);
-        ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR);
+        pictureService.updatePicture(picture, currentUser.getId(), oldPicture.getVisibility());
         return ResultUtils.success(true);
     }
 

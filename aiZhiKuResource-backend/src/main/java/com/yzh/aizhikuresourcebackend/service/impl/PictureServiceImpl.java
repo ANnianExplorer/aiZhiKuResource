@@ -24,9 +24,9 @@ import com.yzh.aizhikuresourcebackend.domain.entity.Category;
 import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
 import com.yzh.aizhikuresourcebackend.domain.entity.Space;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
-import com.yzh.aizhikuresourcebackend.domain.enums.ReviewStatusEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceVisibilityEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.ReviewStatusEnum;
 import com.yzh.aizhikuresourcebackend.domain.vo.picture.PictureVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.tag.TagVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.user.UserVO;
@@ -41,6 +41,7 @@ import com.yzh.aizhikuresourcebackend.manager.upload.picture.UrlPictureUpload;
 import com.yzh.aizhikuresourcebackend.mapper.PictureMapper;
 import com.yzh.aizhikuresourcebackend.service.*;
 import com.yzh.aizhikuresourcebackend.service.review.ReviewService;
+import com.yzh.aizhikuresourcebackend.service.workflow.ReviewWorkflowBridge;
 import com.yzh.aizhikuresourcebackend.utils.ColorSimilarUtils;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
@@ -50,10 +51,12 @@ import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.jsoup.select.Elements;
 import org.springframework.beans.BeanUtils;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.awt.*;
@@ -63,13 +66,13 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 /**
-* @author yzh
-* @description 针对表【picture(图片)】的数据库操作Service实现
-* @createDate 2026-04-14 14:50:39
-*/
+ * @author yzh
+ * @description 针对表【picture(图片)】的数据库操作Service实现
+ * @createDate 2026-04-14 14:50:39
+ */
 @Service
 @Slf4j
-public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> implements PictureService{
+public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> implements PictureService {
     @Resource
     private UserService userService;
 
@@ -103,14 +106,21 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
     private FileAccessService fileAccessService;
 
     @Resource
+    private ReviewWorkflowBridge reviewWorkflowBridge;
+
+    @Resource
     private ReviewService reviewService;
+
+    @Lazy
+    @Resource
+    private WorkflowService workflowService;
 
     /**
      * 上传图片
      *
-     * @param inputResource   文件
+     * @param inputResource        文件
      * @param pictureUploadRequest 上传图片请求
-     * @param loginUser  当前登录用户
+     * @param loginUser            当前登录用户
      * @return 图片信息
      */
     // 经过模板方法之后，修改的上传图片业务逻辑，同时支持本地图片上传和URL图片文件上传
@@ -215,13 +225,17 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
             }
             return true;
         });
+        // 事务提交之后再触发工作流创建判断（内部会检查 reviewStatus 是否为 REVIEWING，非 REVIEWING 直接 no-op）
+        reviewWorkflowBridge.bridgeAfterCommit(picture, loginUser.getId(), null);
         return getPictureVO(picture, null);
     }
+
     /**
      * 获取图片信息
-     * @param loginUser 当前登录用户
+     *
+     * @param loginUser     当前登录用户
      * @param resultParsing 图片上传结果解析信息
-     * @param pictureId 图片id
+     * @param pictureId     图片id
      * @return 图片信息
      */
     public Picture getPicture(User loginUser, UploadPictureResultParsing resultParsing,
@@ -274,6 +288,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
 
     /**
      * 获取图片封装的方法，可以为原有的图片关联创建用户的信息
+     *
      * @param picture 图片
      * @param request 请求
      * @return 图片信息
@@ -300,6 +315,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
 
     /**
      * 封装删除业务逻辑
+     *
      * @param pictureId 图片id
      * @param loginUser 当前登录用户
      */
@@ -336,20 +352,27 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
             // todo 更新 分类表中的资源数量，后续可以考虑优化一下
             return true;
         });
+
+        // 资源已物理删除，联动取消其可能存在的在途审核工作流，避免审核队列出现"僵尸审核"
+        // 详见 Z-plan/D-upgrade/audit 审查报告 §2.4
+        workflowService.cancelPendingWorkflow(ResourceTypeEnum.PICTURE.getValue(), pictureId, "资源已删除");
     }
 
     /**
      * 封装用户编辑业务逻辑
+     *
      * @param pictureEditRequest 图片编辑请求
-     * @param loginUser 当前登录用户
+     * @param loginUser          当前登录用户
      */
     @Override
     public void editPicture(PictureEditRequest pictureEditRequest, User loginUser) {
+        // 判断是否存在
+        Picture oldPicture = this.getById(pictureEditRequest.getId());
+        ThrowUtils.throwIf(oldPicture == null, ErrorCode.NOT_FOUND_ERROR, "图片不存在");
         // 在此处将实体类和 DTO 进行转换
         Picture picture = new Picture();
         BeanUtils.copyProperties(pictureEditRequest, picture);
         // 注意将 list 转为 string
-
         List<String> tags = pictureEditRequest.getTags();
         // =========== 引入了标签 功能后，编辑图片时需要将标签列表转换为 JSON 字符串 ===========
         // 只要 tags 不为 null 就调用（包括空列表） 不判断.isEmpty()
@@ -373,13 +396,13 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         picture.setEditTime(new Date());
         // 数据校验
         validPicture(picture);
-        // 判断是否存在
-        long id = pictureEditRequest.getId();
-        Picture oldPicture = this.getById(id);
-        ThrowUtils.throwIf(oldPicture == null, ErrorCode.NOT_FOUND_ERROR);
         // 权限校验，已经改为Sa-Token注解进行校验
         // checkPictureSpaceAuth(loginUser, oldPicture);
+
         // 可见性校验
+        // ① 必须在修改 visibility 之前捕获旧值
+        final String prevVisibility = oldPicture.getVisibility();
+
         String visibility = pictureEditRequest.getVisibility();
         if (StrUtil.isNotBlank(visibility)) {
             ThrowUtils.throwIf(!ResourceVisibilityEnum.getValues().contains(visibility),
@@ -390,13 +413,15 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         // 添加审核信息
         reviewService.fillReviewInfo(picture, loginUser);
         // 操作数据库
-        boolean result = this.updateById(picture);
-
         // 编辑元信息不删 COS 文件（文件变更走 uploadPicture 的 clearPictureFile）
-        if (!result) {
-            log.error("编辑图片失败，id = {}", id);
-            throw new BusinessException(ErrorCode.OPERATION_ERROR, "编辑图片失败");
-        }
+        transactionTemplate.execute(status -> {
+            boolean ok = this.updateById(picture);
+            ThrowUtils.throwIf(!ok, ErrorCode.OPERATION_ERROR, "编辑图片失败");
+            return true;
+        });
+
+        // ② 事务提交之后再触发工作流创建判断（内部会检查 reviewStatus 是否为 REVIEWING，非 REVIEWING 直接 no-op）
+        reviewWorkflowBridge.bridgeAfterCommit(picture, loginUser.getId(), prevVisibility);
     }
 
     /**
@@ -409,6 +434,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
      */
     /**
      * 获取图片列表封装的方法，可以为原有的图片关联创建用户的信息
+     *
      * @param picturePage 图片分页信息
      * @return 图片列表
      */
@@ -470,11 +496,11 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
     }
 
 
-        /**
-         * 校验图片信息
-         *
-         * @param picture 图片信息
-         */
+    /**
+     * 校验图片信息
+     *
+     * @param picture 图片信息
+     */
     @Override
     public void validPicture(Picture picture) {
         ThrowUtils.throwIf(picture == null, ErrorCode.PARAMS_ERROR);
@@ -495,8 +521,8 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
     /**
      * 搜索图片
      *
-     * @param spaceId 空间id
-     * @param picColor 图片颜色
+     * @param spaceId   空间id
+     * @param picColor  图片颜色
      * @param loginUser 登录用户
      * @return 图片列表
      */
@@ -534,7 +560,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
                             Color picturePicColor = Color.decode(getPicColor);
                             // 计算相似度，返回负数是为了让相似度高的排在前面，因为默认是升序排序
                             return -ColorSimilarUtils.calculateSimilarity(searchPicColor, picturePicColor);
-                }))
+                        }))
                 .limit(8) // 取相似度最高的8张图片
                 .map(pic -> {
                     PictureVO vo = PictureVO.objToVo(pic);
@@ -555,7 +581,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
      * 图片批量编辑
      *
      * @param pictureUploadByBatchRequest 图片批量编辑请求
-     * @param loginUser 登录用户
+     * @param loginUser                   登录用户
      */
     @Override
     public void editPictureByBatch(PictureEditByBatchRequest pictureEditByBatchRequest, User loginUser) {
@@ -606,7 +632,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
      * 创建外部绘画任务（扩图）
      *
      * @param createOutPaintingTaskRequest 创建外部绘画任务请求
-     * @param loginUser 登录用户
+     * @param loginUser                    登录用户
      * @return 创建外部绘画任务响应
      */
     @Override
@@ -620,8 +646,8 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         Picture picture =
                 Optional.ofNullable(this.getById(pictureId))
                         .orElseThrow(
-                        () -> new BusinessException(ErrorCode.NOT_FOUND_ERROR, "图片不存在")
-                );
+                                () -> new BusinessException(ErrorCode.NOT_FOUND_ERROR, "图片不存在")
+                        );
         // 权限校验，已经改为Sa-Token注解进行校验
         //this.checkPictureSpaceAuth(loginUser, picture);
 
@@ -652,7 +678,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
      * 根据规则重命名图片
      *
      * @param pictureList 图片列表
-     * @param nameRule 重命名规则
+     * @param nameRule    重命名规则
      */
     private void fillPictureWithNameRule(List<Picture> pictureList, String nameRule) {
         if (StrUtil.isBlank(nameRule) || CollUtil.isEmpty(pictureList)) {
@@ -761,10 +787,12 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
 
         return queryWrapper;
     }
+
     /**
      * 图片审核
+     *
      * @param pictureReviewRequest 图片审核请求
-     * @param loginUser 当前登录用户
+     * @param loginUser            当前登录用户
      */
     @Override
     public void reviewPicture(PictureReviewRequest pictureReviewRequest, User loginUser) {
@@ -799,8 +827,9 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
 
     /**
      * 批量上传图片
+     *
      * @param pictureUploadByBatchRequest 图片上传请求
-     * @param loginUser 当前登录用户
+     * @param loginUser                   当前登录用户
      * @return 成功创建的图片数
      */
     @Override
@@ -863,6 +892,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
 
     /**
      * 异步清理图片文件
+     *
      * @param oldPicture 旧图片
      */
     @Async
@@ -921,8 +951,9 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
 
     /**
      * 检查图片空间权限
+     *
      * @param loginUser 登录用户
-     * @param picture 图片
+     * @param picture   图片
      */
     @Override
     public void checkPictureSpaceAuth(User loginUser, Picture picture) {
@@ -941,8 +972,10 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
             }
         }
     }
+
     /**
      * 图片搜索接口 封装360图片搜索 API
+     *
      * @param pictureUrl 图片 URL（COS Key 或外部 URL）
      * @return 图片搜索结果
      */
@@ -955,6 +988,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
 
     /**
      * 图片搜索接口 封装百度图片搜索 API
+     *
      * @param pictureUrl 图片 URL（COS Key 或外部 URL）
      * @return 图片搜索结果
      */
@@ -967,12 +1001,98 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
 
     /**
      * 填充图片审核信息 -- 单独给 controller 用，其他地方请用 reviewService.fillReviewInfo 避免循环依赖
-     * @param picture 图片
+     *
+     * @param picture     图片
      * @param currentUser 当前用户
      */
     @Override
     public void fillReviewInfo(Picture picture, User currentUser) {
         reviewService.fillReviewInfo(picture, currentUser);
+    }
+
+
+    /**
+     * PictureService / DocumentService / VideoService 各自实现此方法
+     * 由 WorkflowEventListener.onWorkflowComplete 调用
+     * <p>
+     * 通过时：reviewStatus=PASS, publishTime=now, visibility 保持 SHARED
+     * 拒绝时：reviewStatus=REJECT, visibility 精确回退到 prevVisibility
+     *
+     * @param resourceId     资源 ID
+     * @param approved       是否通过
+     * @param prevVisibility 申请前的可见性（拒绝时回退用，可为 null → 回退到空间默认值）
+     */
+    @Transactional(rollbackFor = Exception.class)
+    @Override
+    public void onShareAuditResult(Long pictureId, boolean approved, String prevVisibility) {
+        Picture picture = this.getById(pictureId);
+        if (picture == null) {
+            log.warn("onShareAuditResult: 图片不存在，可能已被删除: pictureId={}", pictureId);
+            return; // 资源已删除，静默处理
+        }
+
+        if (approved) {
+            picture.setReviewStatus(ReviewStatusEnum.PASS.getValue());
+            picture.setPublishTime(new Date());
+            // visibility 保持 SHARED，不做修改
+        } else {
+            picture.setReviewStatus(ReviewStatusEnum.REJECT.getValue());
+            // 精确回退：优先使用申请前保存的 prevVisibility，无则退到空间默认值
+            String fallback = (prevVisibility != null)
+                    ? prevVisibility
+                    : reviewService.resolveDefaultVisibility(picture.getSpaceId());
+            picture.setVisibility(fallback);
+        }
+        this.updateById(picture);
+    }
+
+    /**
+     * 管理员更新图片信息
+     *
+     * @param picture        图片信息
+     * @param userId         用户ID
+     * @param prevVisibility 申请前的可见性（拒绝时回退用，可为 null → 回退到空间默认值）
+     */
+    @Override
+    public void updatePicture(Picture picture, Long userId, String prevVisibility) {
+        transactionTemplate.execute(status -> {
+            boolean ok = this.updateById(picture);
+            ThrowUtils.throwIf(!ok, ErrorCode.OPERATION_ERROR, "编辑图片失败");
+            return true;
+        });
+
+        // ② 事务提交之后再触发工作流创建判断（内部会检查 reviewStatus 是否为 REVIEWING，非 REVIEWING 直接 no-op）
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                reviewWorkflowBridge.bridgeAfterCommit(picture, userId, prevVisibility);
+            }
+        });
+    }
+
+    /**
+     * 取消 / 撤销 分享
+     *
+     * @param bizId          业务ID
+     * @param prevVisibility 上一次的图片可见性
+     */
+    @Transactional(rollbackFor = Exception.class)
+    @Override
+    public void onShareCancelled(Long bizId, String prevVisibility) {
+        Picture picture = this.getById(bizId);
+        if (picture == null) {
+            log.warn("onShareCancelled: 图片不存在，可能已被删除: pictureId={}", bizId);
+            return; // 资源已删除，静默处理
+        }
+
+        picture.setReviewStatus(ReviewStatusEnum.CANCELED.getValue());
+        // 精确回退：优先使用申请前保存的 prevVisibility，无则退到空间默认值
+        String fallback = (prevVisibility != null)
+                ? prevVisibility
+                : reviewService.resolveDefaultVisibility(picture.getSpaceId());
+        picture.setVisibility(fallback);
+
+        this.updateById(picture);
     }
 }
 

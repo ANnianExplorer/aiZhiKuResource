@@ -15,14 +15,10 @@ import com.yzh.aizhikuresourcebackend.constant.SortFieldsConstant;
 import com.yzh.aizhikuresourcebackend.domain.dto.document.*;
 import com.yzh.aizhikuresourcebackend.domain.dto.tag.ResourceTagSetRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.tag.ResourceTagsQueryRequest;
-import com.yzh.aizhikuresourcebackend.domain.entity.Category;
-import com.yzh.aizhikuresourcebackend.domain.entity.Document;
-import com.yzh.aizhikuresourcebackend.domain.entity.Space;
-import com.yzh.aizhikuresourcebackend.domain.entity.User;
-import com.yzh.aizhikuresourcebackend.domain.enums.ReviewStatusEnum;
+import com.yzh.aizhikuresourcebackend.domain.entity.*;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceVisibilityEnum;
-import com.yzh.aizhikuresourcebackend.domain.enums.SpaceTypeEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.ReviewStatusEnum;
 import com.yzh.aizhikuresourcebackend.domain.vo.document.DocumentVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.document.UploadDocumentResult;
 import com.yzh.aizhikuresourcebackend.domain.vo.tag.TagVO;
@@ -36,17 +32,16 @@ import com.yzh.aizhikuresourcebackend.manager.upload.FileAccessService;
 import com.yzh.aizhikuresourcebackend.manager.upload.document.DocumentPreviewService;
 import com.yzh.aizhikuresourcebackend.manager.upload.document.DocumentUploadTemplate;
 import com.yzh.aizhikuresourcebackend.mapper.DocumentMapper;
-import com.yzh.aizhikuresourcebackend.service.DocumentService;
-import com.yzh.aizhikuresourcebackend.service.ResourceTagService;
-import com.yzh.aizhikuresourcebackend.service.SpaceService;
-import com.yzh.aizhikuresourcebackend.service.UserService;
+import com.yzh.aizhikuresourcebackend.service.*;
 import com.yzh.aizhikuresourcebackend.service.review.ReviewService;
+import com.yzh.aizhikuresourcebackend.service.workflow.ReviewWorkflowBridge;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.springframework.beans.BeanUtils;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -97,6 +92,13 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
     private RedissonClient redissonClient;
     @Resource
     private ReviewService reviewService;
+
+    @Lazy
+    @Resource
+    private WorkflowService workflowService;
+
+    @Resource
+    private ReviewWorkflowBridge reviewWorkflowBridge;
 
     /**
      * 上传文档
@@ -230,6 +232,13 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
                             .update();
                     ThrowUtils.throwIf(!update, ErrorCode.OPERATION_ERROR, "更新空间信息失败");
                 }
+                // ② 事务提交之后再触发工作流创建判断（内部会检查 reviewStatus 是否为 REVIEWING，非 REVIEWING 直接 no-op）
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        reviewWorkflowBridge.bridgeAfterCommit(doc, userId, null);
+                    }
+                });
                 return doc;
             } catch (Exception e) {
                 status.setRollbackOnly();
@@ -261,6 +270,10 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
         ThrowUtils.throwIf(id == null, ErrorCode.PARAMS_ERROR, "文档id不能为空");
         Document document = this.getById(id);
         ThrowUtils.throwIf(document == null, ErrorCode.NOT_FOUND_ERROR, "文档不存在");
+
+        // ① 必须在修改 visibility 之前捕获旧值
+        final String prevVisibility = document.getVisibility();
+
         ThrowUtils.throwIf(!Objects.equals(document.getUserId(), userId), ErrorCode.NO_AUTH_ERROR, "无权限");
         // 更新文档元信息
         document.setTitle(title);
@@ -291,8 +304,19 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
 
         // 添加审核信息
         reviewService.fillReviewInfo(document, userService.getById(userId));
-        boolean b = this.updateById(document);
-        ThrowUtils.throwIf(!b, ErrorCode.OPERATION_ERROR, "更新文档失败");
+        transactionTemplate.execute(status -> {
+            boolean ok = this.updateById(document);
+            ThrowUtils.throwIf(!ok, ErrorCode.OPERATION_ERROR, "编辑文档失败");
+            return true;
+        });
+
+        // ② 事务提交之后再触发工作流创建判断（内部会检查 reviewStatus 是否为 REVIEWING，非 REVIEWING 直接 no-op）
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                reviewWorkflowBridge.bridgeAfterCommit(document, userId, prevVisibility);
+            }
+        });
     }
 
     /**
@@ -309,6 +333,10 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
         ThrowUtils.throwIf(id == null, ErrorCode.PARAMS_ERROR, "文档id不能为空");
         Document oldDocument = this.getById(id);
         ThrowUtils.throwIf(oldDocument == null, ErrorCode.NOT_FOUND_ERROR, "文档不存在");
+
+        // ① 必须在修改 visibility 之前捕获旧值
+        final String prevVisibility = oldDocument.getVisibility();
+
         // 保存修改前的标签值用于后续比较（getTags() 返回 Object 类型，存的是 JSON 字符串）
         String oldTagsStr = oldDocument.getTags() != null ? oldDocument.getTags().toString() : null;
         if (StrUtil.isNotBlank(request.getTitle())) oldDocument.setTitle(request.getTitle());
@@ -337,8 +365,19 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
             oldDocument.setReviewMessage(oldDocument.getReviewMessage() + "\n 同时管理员修改了标签");
         }
 
-        boolean b = this.updateById(oldDocument);
-        ThrowUtils.throwIf(!b, ErrorCode.OPERATION_ERROR, "更新文档失败");
+        transactionTemplate.execute(status -> {
+            boolean ok = this.updateById(oldDocument);
+            ThrowUtils.throwIf(!ok, ErrorCode.OPERATION_ERROR, "编辑文档失败");
+            return true;
+        });
+
+        // ② 事务提交之后再触发工作流创建判断（内部会检查 reviewStatus 是否为 REVIEWING，非 REVIEWING 直接 no-op）
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                reviewWorkflowBridge.bridgeAfterCommit(oldDocument, adminId, prevVisibility);
+            }
+        });
     }
 
     /**
@@ -512,8 +551,13 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
 
             // todo 更新 分类-标签-互动 中的资源相关信息，后续可以考虑优化一下
             // 删除相关的 资源 ，一些计数器和数据库记录就需要变更
+            // 事务提交后再联动取消工作流（见下方 transactionTemplate.execute 返回处），避免事务未提交时资源查询不到
             return true;
         });
+
+        // 资源已物理删除，联动取消其可能存在的在途审核工作流，避免审核队列出现"僵尸审核"
+        // 详见 Z-plan/D-upgrade/audit 审查报告 §2.4
+        workflowService.cancelPendingWorkflow(ResourceTypeEnum.DOCUMENT.getValue(), id, "资源已删除");
     }
 
     /**
@@ -568,19 +612,6 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
     public Long applyShare(Long documentId, Long userId) {
         return 0L;
     }
-
-    /**
-     * 分享审核结果回调
-     *
-     * @param documentId 文档id
-     * @param approved   审核结果
-     * @param instanceId 实例id
-     */
-    @Override
-    public void onShareAuditResult(Long documentId, boolean approved, Long instanceId) {
-
-    }
-
 
     /**
      * 上传参数与空间容量预检（无事务）
@@ -737,6 +768,66 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
             queryWrapper.orderBy(StrUtil.isNotBlank(sortField), "ascend".equals(sortOrder), sortField);
         }
         return queryWrapper;
+    }
+
+    /**
+     * PictureService / DocumentService / VideoService 各自实现此方法
+     * 由 WorkflowEventListener.onWorkflowComplete 调用
+     *
+     * 通过时：reviewStatus=PASS, publishTime=now, visibility 保持 SHARED
+     * 拒绝时：reviewStatus=REJECT, visibility 精确回退到 prevVisibility
+     *
+     * @param resourceId    资源 ID
+     * @param approved      是否通过
+     * @param prevVisibility 申请前的可见性（拒绝时回退用，可为 null → 回退到空间默认值）
+     */
+    @Transactional(rollbackFor = Exception.class)
+    @Override
+    public void onShareAuditResult(Long documentId, boolean approved, String prevVisibility) {
+        Document document = this.getById(documentId);
+        if (document == null) {
+            log.warn("onShareAuditResult: 文档不存在，可能已被删除: documentId={}", documentId);
+            return; // 资源已删除，静默处理
+        }
+
+        if (approved) {
+            document.setReviewStatus(ReviewStatusEnum.PASS.getValue());
+            document.setPublishTime(new Date());
+            // visibility 保持 SHARED，不做修改
+        } else {
+            document.setReviewStatus(ReviewStatusEnum.REJECT.getValue());
+            // 精确回退：优先使用申请前保存的 prevVisibility，无则退到空间默认值
+            String fallback = (prevVisibility != null)
+                    ? prevVisibility
+                    : reviewService.resolveDefaultVisibility(document.getSpaceId());
+            document.setVisibility(fallback);
+        }
+        this.updateById(document);
+    }
+
+    /**
+     * 取消 / 撤销 分享
+     *
+     * @param bizId          业务ID
+     * @param prevVisibility 上一次的文档可见性
+     */
+    @Transactional(rollbackFor = Exception.class)
+    @Override
+    public void onShareCancelled(Long bizId, String prevVisibility) {
+        Document document = this.getById(bizId);
+        if (document == null) {
+            log.warn("onShareCancelled: 文档不存在，可能已被删除: documentId={}", bizId);
+            return; // 资源已删除，静默处理
+        }
+
+        document.setReviewStatus(ReviewStatusEnum.CANCELED.getValue());
+        // 精确回退：优先使用申请前保存的 prevVisibility，无则退到空间默认值
+        String fallback = (prevVisibility != null)
+                ? prevVisibility
+                : reviewService.resolveDefaultVisibility(document.getSpaceId());
+        document.setVisibility(fallback);
+
+        this.updateById(document);
     }
 }
 

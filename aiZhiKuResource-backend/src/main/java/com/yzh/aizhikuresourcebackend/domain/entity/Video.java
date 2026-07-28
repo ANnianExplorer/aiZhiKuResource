@@ -206,7 +206,7 @@ public class Video implements Serializable, AuditableResource {
 
     //  ------------------------- AuditableResource 接口实现 -------------------------
     @Override public ResourceTypeEnum getTargetType() {
-        return ResourceTypeEnum.DOCUMENT;
+        return ResourceTypeEnum.VIDEO;
     }
     @Override public Long getTargetId() {
         return this.getId();

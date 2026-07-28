@@ -88,4 +88,20 @@ public interface VideoService extends IService<Video> {
      * @return 是否公开
      */
     boolean isVideoPublic(Video video);
+
+
+    /**
+     * 分享文档审核结果
+     * @param videoId 视频ID
+     * @param approved 审核结果
+     * @param prevVisibility 上一次的视频可见性
+     */
+    void onShareAuditResult(Long videoId, boolean approved, String prevVisibility);
+
+    /**
+     * 取消 / 撤销 分享
+     * @param bizId 业务ID
+     * @param prevVisibility 上一次的视频可见性
+     */
+    void onShareCancelled(Long bizId, String prevVisibility);
 }

@@ -46,7 +46,7 @@ create table if not exists picture
 
 ALTER TABLE picture
     -- 添加新列
-    ADD COLUMN reviewStatus  INT DEFAULT 0 NOT NULL COMMENT '审核状态：0-待审核; 1-通过; 2-拒绝',
+    ADD COLUMN reviewStatus  INT DEFAULT 0 NOT NULL COMMENT '审核状态：0-待审核; 1-通过; 2-拒绝; 3-取消',
     ADD COLUMN reviewMessage VARCHAR(512)  NULL COMMENT '审核信息',
     ADD COLUMN reviewerId    BIGINT        NULL COMMENT '审核人 ID',
     ADD COLUMN reviewTime    DATETIME      NULL COMMENT '审核时间';
@@ -376,7 +376,7 @@ CREATE TABLE `document`
     `metadata`      JSON                  NULL COMMENT '扩展元数据（作者、版本等）',
     -- 可见性与审核
     `visibility`    VARCHAR(20) DEFAULT 'private' COMMENT '可见性：private/team/shared',
-    `reviewStatus`  TINYINT     DEFAULT 0 COMMENT '审核状态：0=待审核 1=通过 2=拒绝',
+    `reviewStatus`  TINYINT     DEFAULT 0 COMMENT '审核状态：0=待审核 1=通过 2=拒绝; 3-取消',
     `reviewMessage` VARCHAR(500)          NULL COMMENT '审核备注',
     `reviewerId`    BIGINT                NULL COMMENT '审核人ID',
     `reviewTime`    DATETIME              NULL COMMENT '审核时间',
@@ -440,7 +440,7 @@ CREATE TABLE `video`
 
     -- 可见性与审核（复用文档模块逻辑）
     `visibility`      VARCHAR(20) DEFAULT 'private' COMMENT 'private/team/shared',
-    `reviewStatus`    TINYINT     DEFAULT 0 COMMENT '0=待审核 1=通过 2=拒绝',
+    `reviewStatus`    TINYINT     DEFAULT 0 COMMENT '0=待审核 1=通过 2=拒绝; 3=取消',
     `reviewMessage`   VARCHAR(500)          NULL COMMENT '审核备注',
     `reviewerId`      BIGINT                NULL COMMENT '审核人ID',
     `reviewTime`      DATETIME              NULL COMMENT '审核时间',
@@ -473,34 +473,46 @@ CREATE TABLE `video`
 CREATE TABLE `workflow_definition`
 (
     `id`          BIGINT AUTO_INCREMENT PRIMARY KEY,
-    `name`        VARCHAR(100) NOT NULL COMMENT '工作流名称',
-    `type`        VARCHAR(50)  NOT NULL COMMENT '类型：resource_share',
-    `description` VARCHAR(500) NULL,
-    `config`      JSON         NOT NULL COMMENT '工作流步骤配置',
+    `name`        VARCHAR(100)       NOT NULL COMMENT '工作流名称',
+    `type`        VARCHAR(50)        NOT NULL COMMENT '类型: direct_admin_review / team_shared_review',
+    `description` VARCHAR(500)       NULL,
+    `config`      JSON               NOT NULL COMMENT '工作流步骤配置（平铺 JSON 数组）',
     `status`      TINYINT  DEFAULT 1 COMMENT '状态：0=禁用 1=启用',
     `createTime`  DATETIME DEFAULT CURRENT_TIMESTAMP,
-    `updateTime`  DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-) COMMENT '工作流定义表' COLLATE = utf8mb4_unicode_ci;
+    `updateTime`  DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    `isDelete`    TINYINT  DEFAULT 0 NOT NULL,
+    UNIQUE KEY `uk_type` (`type`) -- type 唯一，防止重复定义导致随机取到错误配置
+) COMMENT '工作流定义表';
 
 -- 工作流实例表
 CREATE TABLE `workflow_instance`
 (
     `id`             BIGINT AUTO_INCREMENT PRIMARY KEY,
-    `definitionId`   BIGINT      NOT NULL COMMENT '工作流定义ID',
-    `bizType`        VARCHAR(50) NOT NULL COMMENT '业务类型：picture/document/video',
-    `bizId`          BIGINT      NOT NULL COMMENT '业务ID（资源主键）',
-    `applicantId`    BIGINT      NOT NULL COMMENT '申请人ID',
-    `currentStep`    INT         DEFAULT 1 COMMENT '当前步骤序号',
-    `status`         VARCHAR(20) DEFAULT 'pending' COMMENT 'pending/approved/rejected/cancelled',
-    -- ⬇️ AI 审核摘要字段（由 4-内容审核与AI多Agent方案.md §5.1 要求，供人工审核员参考）
-    `aiSuggestion`   VARCHAR(20) NULL COMMENT 'AI最终建议: Pass/Block/Review（NULL=尚未AI审核）',
-    `aiAuditSummary` TEXT        NULL COMMENT 'AI各Agent评分明细（JSON格式，展示给审核员）',
+    `definitionId`   BIGINT                NOT NULL COMMENT '工作流定义ID',
+    `bizType`        VARCHAR(50)           NOT NULL COMMENT '业务类型：picture/document/video',
+    `bizId`          BIGINT                NOT NULL COMMENT '业务ID（资源主键）',
+    `applicantId`    BIGINT                NOT NULL COMMENT '申请人ID',
+    `spaceId`        BIGINT                NULL COMMENT '所属空间ID（用于 space_admin 审批校验）',
+    `prevVisibility` VARCHAR(20)           NULL COMMENT '申请前的可见性，拒绝时精确回退用',
+    `currentStep`    INT         DEFAULT 1 COMMENT '当前步骤序号（从1开始）',
+    `status`         VARCHAR(20) DEFAULT 'pending'
+        COMMENT 'pending / approved / rejected / cancelled',
+    `aiSuggestion`   VARCHAR(20)           NULL COMMENT 'AI建议: Pass/Block/Review（NULL=未AI审核）',
+    `aiAuditSummary` TEXT                  NULL COMMENT 'AI各Agent评分明细（JSON）',
     `createTime`     DATETIME    DEFAULT CURRENT_TIMESTAMP,
     `updateTime`     DATETIME    DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    INDEX `idx_biz` (`bizType`, `bizId`),
+    `isDelete`       TINYINT     DEFAULT 0 NOT NULL,
+    -- 生成列：仅 status='pending' 时取值，其余状态为 NULL（MySQL 唯一索引允许多个 NULL 并存）
+    -- 用于"同一资源同时只能有一个 pending 实例"的局部唯一约束，不影响同一资源历史上多次 approved/rejected 记录共存
+    `pendingKey`     VARCHAR(120) GENERATED ALWAYS AS (
+        IF(`status` = 'pending', CONCAT(`bizType`, '-', `bizId`), NULL)
+        ) STORED,
+    -- 同一资源同时只能有一个 pending 实例（DB 层唯一约束兜底，配合 Redisson 锁形成双保险）
+    UNIQUE KEY `uk_biz_pending` (`pendingKey`),
     INDEX `idx_applicant` (`applicantId`),
-    INDEX `idx_status` (`status`)
-) COMMENT '工作流实例表' COLLATE = utf8mb4_unicode_ci;
+    INDEX `idx_status` (`status`),
+    INDEX `idx_spaceId` (`spaceId`)
+) COMMENT '工作流实例表';
 
 -- 工作流审批记录表
 CREATE TABLE `workflow_approval`
@@ -509,10 +521,13 @@ CREATE TABLE `workflow_approval`
     `instanceId`   BIGINT       NOT NULL COMMENT '工作流实例ID',
     `step`         INT          NOT NULL COMMENT '步骤序号',
     `stepName`     VARCHAR(50)  NULL COMMENT '步骤名称',
-    `approverType` VARCHAR(20)  NOT NULL COMMENT '审批人类型：user/admin/ai_agent',
-    `approverId`   BIGINT       NULL COMMENT '审批人ID',
-    `action`       VARCHAR(20)  NULL COMMENT 'approve/reject',
+    `approverType` VARCHAR(20) NOT NULL COMMENT '审批人类型：system_admin / space_admin',
+    `approverId`   BIGINT      NOT NULL COMMENT '审批人ID',
+    `action`       VARCHAR(20) NOT NULL COMMENT 'approve / reject',
     `comment`      VARCHAR(500) NULL COMMENT '审批意见',
     `createTime`   DATETIME DEFAULT CURRENT_TIMESTAMP,
-    INDEX `idx_instanceId` (`instanceId`)
-) COMMENT '工作流审批记录表' COLLATE = utf8mb4_unicode_ci;
+    INDEX `idx_instanceId` (`instanceId`),
+    -- 同一审批人对同一步骤只能审批一次（DB 层幂等兜底）
+    UNIQUE KEY `uk_instance_step_approver` (`instanceId`, `step`, `approverId`)
+) COMMENT '工作流审批记录表';
+

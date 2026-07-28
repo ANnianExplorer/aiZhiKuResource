@@ -91,12 +91,17 @@ public interface DocumentService extends IService<Document> {
     Long applyShare(Long documentId, Long userId);
 
     /**
-     * 分享审核结果
-     *
-     * @param documentId 文档id
-     * @param approved    是否通过
-     * @param instanceId  分享实例id
+     * 分享文档审核结果
+     * @param documentId 文档ID
+     * @param approved 审核结果
+     * @param prevVisibility 上一次的文档可见性
      */
-    void onShareAuditResult(Long documentId, boolean approved, Long instanceId);
+    void onShareAuditResult(Long documentId, boolean approved, String prevVisibility);
 
+    /**
+     * 取消 / 撤销 分享
+     * @param bizId 业务id
+     * @param prevVisibility 上一次的文档可见性
+     */
+    void onShareCancelled(Long bizId, String prevVisibility);
 }

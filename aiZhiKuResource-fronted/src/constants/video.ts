@@ -49,18 +49,21 @@ export const VIDEO_REVIEW_STATUS_ENUM = {
   REVIEWING: 0,
   PASS: 1,
   REJECT: 2,
+  CANCELED: 3,
 } as const
 
 export const VIDEO_REVIEW_STATUS_MAP: Record<number, string> = {
   [VIDEO_REVIEW_STATUS_ENUM.REVIEWING]: '待审核',
   [VIDEO_REVIEW_STATUS_ENUM.PASS]: '已通过',
   [VIDEO_REVIEW_STATUS_ENUM.REJECT]: '已拒绝',
+  [VIDEO_REVIEW_STATUS_ENUM.CANCELED]: '已取消',
 }
 
 export const VIDEO_REVIEW_STATUS_OPTIONS = [
   { value: VIDEO_REVIEW_STATUS_ENUM.REVIEWING, label: '待审核' },
   { value: VIDEO_REVIEW_STATUS_ENUM.PASS, label: '已通过' },
   { value: VIDEO_REVIEW_STATUS_ENUM.REJECT, label: '已拒绝' },
+  { value: VIDEO_REVIEW_STATUS_ENUM.CANCELED, label: '已取消' },
 ]
 
 /** 转码状态文案映射 */
