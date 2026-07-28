@@ -95,7 +95,9 @@ public class WorkflowServiceImpl implements WorkflowService {
         ThrowUtils.throwIf(user == null, ErrorCode.PARAMS_ERROR, "启动工作流失败，用户不合法");
 
         // 1. 根据空间类型选择工作流定义
+        log.info("startAudit 入参: bizType={}, bizId={}, spaceId={}, prevVisibility={}", bizType, bizId, spaceId, prevVisibility);
         String workflowType = definitionService.resolveWorkflowTypeBySpace(spaceId);
+        log.info("resolveWorkflowTypeBySpace 结果: spaceId={}, workflowType={}", spaceId, workflowType);
 
         // 2. 数据库校验 工作流定义是否启用存在
         WorkflowDefinition workflowDefinition = definitionService.getByType(workflowType);

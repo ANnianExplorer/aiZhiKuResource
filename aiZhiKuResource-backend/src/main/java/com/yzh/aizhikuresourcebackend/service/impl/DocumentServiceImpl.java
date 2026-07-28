@@ -201,7 +201,16 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
                 doc.setPageCount(uploadDocumentResult.getPageCount());
                 doc.setWordCount(uploadDocumentResult.getWordCount());
                 doc.setSha256(uploadDocumentResult.getSha256());
-                doc.setVisibility(reviewService.resolveDefaultVisibility(spaceId));
+                // 设置可见性：上传请求中的 visibility 优先，否则按空间类型取默认值
+                if (StrUtil.isNotBlank(request.getVisibility())) {
+                    String vis = request.getVisibility();
+                    ThrowUtils.throwIf(!ResourceVisibilityEnum.getValues().contains(vis),
+                            ErrorCode.PARAMS_ERROR, "visibility 非法值");
+                    reviewService.validateVisibility(vis, spaceId);
+                    doc.setVisibility(vis);
+                } else {
+                    doc.setVisibility(reviewService.resolveDefaultVisibility(spaceId));
+                }
                 User loginUser = userService.getById(userId);
                 reviewService.fillReviewInfo(doc, loginUser);
                 if (documentId != null) {

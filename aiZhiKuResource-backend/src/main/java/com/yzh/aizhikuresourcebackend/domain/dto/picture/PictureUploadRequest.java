@@ -43,6 +43,11 @@ public class PictureUploadRequest implements Serializable {
      * 主色调
      */
     private String picColor;
-  
-    private static final long serialVersionUID = 1L;  
+
+    /**
+     * 可见性：private / team / shared
+     */
+    private String visibility;
+
+    private static final long serialVersionUID = 1L;
 }

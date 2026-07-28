@@ -1,6 +1,7 @@
 package com.yzh.aizhikuresourcebackend.domain.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
@@ -94,7 +95,10 @@ public class WorkflowInstance implements Serializable {
      * 但不限制历史终态记录的重复。MySQL 不直接支持局部唯一索引，
      * 采用生成列方案：新增虚拟列 `pendingKey`，仅当 `status='pending'` 时取值为 `CONCAT(bizType,'-',bizId)`，
      * 否则为 `NULL`（MySQL 里多个 `NULL` 不违反唯一约束），对 `pendingKey` 建唯一索引，替换原来的 `uk_biz_pending`。
+     *
+     * GENERATED ALWAYS AS 列，禁止 MyBatis-Plus 在 INSERT/UPDATE 中显式设值
      */
+    @TableField(exist = false)
     private String pendingKey;
 
     private static final long serialVersionUID = 1L;

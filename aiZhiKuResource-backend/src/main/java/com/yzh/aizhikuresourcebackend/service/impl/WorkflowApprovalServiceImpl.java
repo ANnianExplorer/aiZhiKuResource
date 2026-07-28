@@ -79,7 +79,7 @@ public class WorkflowApprovalServiceImpl extends ServiceImpl<WorkflowApprovalMap
     @Override
     public Page<WorkflowApprovalVO> getWorkflowApprovalPage(WorkflowApprovalQueryRequest request) {
         // 1. 查询审批记录 （针对某一项 工作流 实例）
-        ThrowUtils.throwIf(request == null || request.getInstanceId() == null, ErrorCode.PARAMS_ERROR, "工作流实例不能为空");
+        ThrowUtils. throwIf(request == null, ErrorCode.PARAMS_ERROR, "参数无效");
         QueryWrapper<WorkflowApproval> queryWrapper = getQueryWrapper(request);
         queryWrapper.orderByAsc("step");
         Page<WorkflowApproval> page = this.page(new Page<>(request.getCurrent(), request.getPageSize()), queryWrapper);

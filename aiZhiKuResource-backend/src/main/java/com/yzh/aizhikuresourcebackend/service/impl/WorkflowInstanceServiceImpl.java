@@ -17,6 +17,7 @@ import com.yzh.aizhikuresourcebackend.domain.enums.SpaceRoleEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.WorkFlowInstanceStatusEnum;
 import com.yzh.aizhikuresourcebackend.domain.vo.user.UserVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.workflow.WorkflowInstanceVO;
+import com.yzh.aizhikuresourcebackend.domain.vo.workflow.WorkflowStatsVO;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
@@ -281,7 +282,7 @@ public class WorkflowInstanceServiceImpl extends ServiceImpl<WorkflowInstanceMap
         // 获取当前步骤名称
         WorkflowDefinition definition = workflowDefinitionService.getById(instance.getDefinitionId());
         List<WorkflowStep> steps = workflowDefinitionService.parseSteps(definition);
-        vo.setCurrentStepName(steps.get(instance.getCurrentStep()).getName());
+        vo.setCurrentStepName(steps.get(instance.getCurrentStep() - 1).getName()); // 获取当前步骤名称，减1是因为步骤索引从1开始
 
         // 审批历史（委托 WorkflowApprovalService，内部批量查审批人）
         vo.setApprovalRecords(workflowApprovalService.listByInstanceId(instanceId));
@@ -460,5 +461,68 @@ public class WorkflowInstanceServiceImpl extends ServiceImpl<WorkflowInstanceMap
         }
         wrapper.orderByDesc(WorkflowInstance::getCreateTime);
         return wrapper;
+    }
+
+    // ═══════════════════════════════════════════════════════
+    //  统计
+    // ═══════════════════════════════════════════════════════
+
+    /**
+     * 获取统计信息（管理端，系统管理员可查看所有，空间管理员仅可查看自己管理空间的）
+     * @param viewerId 登录用户id
+     * @return 统计信息
+     */
+    @Override
+    public WorkflowStatsVO getStats(Long viewerId) {
+        // 1. 校验用户
+        ThrowUtils.throwIf(viewerId == null, ErrorCode.NO_AUTH_ERROR, "viewerId 不能为空");
+        User viewer = userService.getById(viewerId);
+        ThrowUtils.throwIf(viewer == null, ErrorCode.NO_AUTH_ERROR, "当前用户不存在");
+
+        // 2. 获取统计信息
+        QueryWrapper<WorkflowInstance> wrapper = new QueryWrapper<>();
+        wrapper.select("status", "count(*) as cnt").groupBy("status");
+
+        // 仅管理员可查看所有，空间管理员仅可查看自己管理空间的，非管理员无权查看
+        if (!userService.isAdmin(viewer)) {
+            List<Long> managedSpaceIds = resolveManagedSpaceIds(viewerId);
+            if (managedSpaceIds.isEmpty()) {
+                return emptyStats();
+            }
+            wrapper.in("spaceId", managedSpaceIds);
+        }
+
+        // 3. 执行查询并统计结果
+        List<Map<String, Object>> rows = listMaps(wrapper);
+        WorkflowStatsVO stats = emptyStats();
+        for (Map<String, Object> row : rows) {
+            String status = (String) row.get("status");
+            Long cnt = ((Number) row.get("cnt")).longValue();
+            WorkFlowInstanceStatusEnum statusEnum = WorkFlowInstanceStatusEnum.getEnumByValue(status);
+            if (statusEnum != null) {
+                switch (statusEnum) {
+                    case PENDING -> stats.setPending(cnt);
+                    case APPROVED -> stats.setApproved(cnt);
+                    case REJECTED -> stats.setRejected(cnt);
+                    case CANCELED -> stats.setCanceled(cnt);
+                    default -> {
+                        log.warn("未知审核状态: {}", status);
+                    }
+                }
+            }
+        }
+        return stats;
+    }
+
+    /**
+     * 获取统计数据 默认值 0
+     */
+    private WorkflowStatsVO emptyStats() {
+        WorkflowStatsVO stats = new WorkflowStatsVO();
+        stats.setPending(0L);
+        stats.setApproved(0L);
+        stats.setRejected(0L);
+        stats.setCanceled(0L);
+        return stats;
     }
 }

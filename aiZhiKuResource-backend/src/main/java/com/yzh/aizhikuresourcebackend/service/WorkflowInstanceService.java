@@ -8,6 +8,7 @@ import com.yzh.aizhikuresourcebackend.domain.dto.workflow.WorkflowInstanceQueryR
 import com.yzh.aizhikuresourcebackend.domain.dto.workflow.WorkflowMyListRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.WorkflowInstance;
 import com.yzh.aizhikuresourcebackend.domain.vo.workflow.WorkflowInstanceVO;
+import com.yzh.aizhikuresourcebackend.domain.vo.workflow.WorkflowStatsVO;
 
 /**
  * 工作流实例 Service
@@ -109,4 +110,14 @@ public interface WorkflowInstanceService extends IService<WorkflowInstance> {
      * @return 完整 WorkflowInstanceVO（含 approvalRecords）
      */
     WorkflowInstanceVO getDetail(Long instanceId, Long viewerId);
+
+    // ═══════════════════  统计  ═══════════════════
+
+    /**
+     * 获取工作流审批统计（按状态分组计数）
+     * 权限收敛逻辑与 listForApprover 一致：
+     * - 系统管理员：查看全部；
+     * - 空间管理员：仅统计其管理的空间下的实例。
+     */
+    WorkflowStatsVO getStats(Long viewerId);
 }

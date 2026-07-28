@@ -225,7 +225,16 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
                     video.setBitrate(result.getMetadata().getBitrate());
                     video.setFileMd5(result.getMetadata().getFileMd5());
                 }
-                video.setVisibility(reviewService.resolveDefaultVisibility(req.getSpaceId()));
+                // 设置可见性：上传请求中的 visibility 优先，否则按空间类型取默认值
+                if (StrUtil.isNotBlank(req.getVisibility())) {
+                    String vis = req.getVisibility();
+                    ThrowUtils.throwIf(!ResourceVisibilityEnum.getValues().contains(vis),
+                            ErrorCode.PARAMS_ERROR, "visibility 非法值");
+                    reviewService.validateVisibility(vis, req.getSpaceId());
+                    video.setVisibility(vis);
+                } else {
+                    video.setVisibility(reviewService.resolveDefaultVisibility(req.getSpaceId()));
+                }
                 video.setTranscodeStatus(TranscodeStatusEnum.PENDING.getValue());
                 video.setTranscodeMode(videoMode);
                 User loginUser = userService.getById(userId);

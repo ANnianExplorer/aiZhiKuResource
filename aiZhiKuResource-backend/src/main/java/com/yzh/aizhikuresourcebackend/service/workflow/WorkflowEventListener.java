@@ -5,16 +5,12 @@ import com.yzh.aizhikuresourcebackend.domain.entity.WorkflowInstance;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.event.WorkflowCancelledEvent;
 import com.yzh.aizhikuresourcebackend.domain.event.WorkflowCompleteEvent;
-import com.yzh.aizhikuresourcebackend.domain.event.WorkflowNotifyEvent;
-import com.yzh.aizhikuresourcebackend.domain.event.WorkflowStepAdvancedEvent;
 import com.yzh.aizhikuresourcebackend.manager.ResourceRouter;
 import com.yzh.aizhikuresourcebackend.service.DocumentService;
 import com.yzh.aizhikuresourcebackend.service.PictureService;
 import com.yzh.aizhikuresourcebackend.service.VideoService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.event.EventListener;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -107,32 +103,32 @@ public class WorkflowEventListener {
                 instance.getBizType(), instance.getBizId());
     }
 
-    // ── 工作流步骤推进（中间步骤通过，通知下一步审批人）──
-    @Async("notificationExecutor")
-    @EventListener
-    public void onWorkflowStepAdvanced(WorkflowStepAdvancedEvent event) {
-        try {
-            WorkflowInstance instance = event.getInstance();
-            ResourceInfo info = resourceRouter.getResourceInfo(
-                    instance.getBizType(), instance.getBizId());
-            if (info == null) return;
-
-            // todo 通知申请人：进度更新
-            // notificationService.sendStepAdvancedNotification(instance.getApplicantId(), info, event.getNextStep().getName());
-        } catch (Exception e) {
-            log.error("步骤推进通知失败，降级: instanceId={}", event.getInstance().getId(), e);
-        }
-    }
-
-    // ── todo 工作流通知事件（通知当前步骤的审批人）──
-    @Async("notificationExecutor")
-    @EventListener
-    public void onWorkflowNotify(WorkflowNotifyEvent event) {
-        try {
-            // notificationService.sendApproverNotification(event.getInstance(), event.getStep());
-        } catch (Exception e) {
-            log.error("审批人通知失败，降级: instanceId={}", event.getInstance().getId(), e);
-        }
-    }
+//    // ── 工作流步骤推进（中间步骤通过，通知下一步审批人）──
+//    @Async("notificationExecutor")
+//    @EventListener
+//    public void onWorkflowStepAdvanced(WorkflowStepAdvancedEvent event) {
+//        try {
+//            WorkflowInstance instance = event.getInstance();
+//            ResourceInfo info = resourceRouter.getResourceInfo(
+//                    instance.getBizType(), instance.getBizId());
+//            if (info == null) return;
+//
+//            // todo 通知申请人：进度更新
+//            // notificationService.sendStepAdvancedNotification(instance.getApplicantId(), info, event.getNextStep().getName());
+//        } catch (Exception e) {
+//            log.error("步骤推进通知失败，降级: instanceId={}", event.getInstance().getId(), e);
+//        }
+//    }
+//
+//    // ── todo 工作流通知事件（通知当前步骤的审批人）──
+//    @Async("notificationExecutor")
+//    @EventListener
+//    public void onWorkflowNotify(WorkflowNotifyEvent event) {
+//        try {
+//            // notificationService.sendApproverNotification(event.getInstance(), event.getStep());
+//        } catch (Exception e) {
+//            log.error("审批人通知失败，降级: instanceId={}", event.getInstance().getId(), e);
+//        }
+//    }
 
 }

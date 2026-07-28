@@ -27,6 +27,10 @@ public class VideoUploadRequest implements Serializable {
 
     private Long spaceId;
 
+    /**
+     * 可见性：private / team / shared
+     */
+    private String visibility;
 
     private static final long serialVersionUID = 1L;
 }

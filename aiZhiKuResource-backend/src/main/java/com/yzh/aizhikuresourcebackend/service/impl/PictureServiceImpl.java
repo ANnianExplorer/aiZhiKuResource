@@ -271,8 +271,14 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
 
         // 添加空间信息
         picture.setSpaceId(spaceId);
-        // 设置可见性默认值（上传请求中的 visibility 优先）
-        if (picture.getVisibility() == null) {
+        // 设置可见性：上传请求中的 visibility 优先，否则按空间类型取默认值
+        if (StrUtil.isNotBlank(pictureUploadRequest.getVisibility())) {
+            String vis = pictureUploadRequest.getVisibility();
+            ThrowUtils.throwIf(!ResourceVisibilityEnum.getValues().contains(vis),
+                    ErrorCode.PARAMS_ERROR, "visibility 非法值");
+            reviewService.validateVisibility(vis, spaceId);
+            picture.setVisibility(vis);
+        } else if (picture.getVisibility() == null) {
             picture.setVisibility(reviewService.resolveDefaultVisibility(spaceId));
         }
         // 添加审核信息
@@ -371,8 +377,8 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         Picture oldPicture = this.getById(pictureEditRequest.getId());
         ThrowUtils.throwIf(oldPicture == null, ErrorCode.NOT_FOUND_ERROR, "图片不存在");
         // 在此处将实体类和 DTO 进行转换
-        Picture picture = new Picture();
-        BeanUtils.copyProperties(pictureEditRequest, picture);
+        // Picture picture = new Picture();
+        BeanUtils.copyProperties(pictureEditRequest, oldPicture);
         // 注意将 list 转为 string
         List<String> tags = pictureEditRequest.getTags();
         // =========== 引入了标签 功能后，编辑图片时需要将标签列表转换为 JSON 字符串 ===========
@@ -380,23 +386,23 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         if (tags != null) {
             ResourceTagSetRequest setResourceTagsRequest = new ResourceTagSetRequest();
             setResourceTagsRequest.setTags(tags);
-            setResourceTagsRequest.setTargetId(picture.getId());
+            setResourceTagsRequest.setTargetId(oldPicture.getId());
             setResourceTagsRequest.setTargetType(ResourceTypeEnum.PICTURE.getValue());
             resourceTagService.setResourceTags(setResourceTagsRequest, loginUser.getId());
-            picture.setTags(JSONUtil.toJsonStr(tags));
+            oldPicture.setTags(JSONUtil.toJsonStr(tags));
         }
 
         // 如果传了 categoryId，同步更新 category 名称
-        if (picture.getCategoryId() != null) {
-            Category category = categoryService.getById(picture.getCategoryId());
+        if (oldPicture.getCategoryId() != null) {
+            Category category = categoryService.getById(oldPicture.getCategoryId());
             if (category != null) {
-                picture.setCategory(category.getName());
+                oldPicture.setCategory(category.getName());
             }
         }
         // 设置编辑时间
-        picture.setEditTime(new Date());
+        oldPicture.setEditTime(new Date());
         // 数据校验
-        validPicture(picture);
+        validPicture(oldPicture);
         // 权限校验，已经改为Sa-Token注解进行校验
         // checkPictureSpaceAuth(loginUser, oldPicture);
 
@@ -409,20 +415,20 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
             ThrowUtils.throwIf(!ResourceVisibilityEnum.getValues().contains(visibility),
                     ErrorCode.PARAMS_ERROR, "visibility 非法值");
             reviewService.validateVisibility(visibility, oldPicture.getSpaceId());
-            picture.setVisibility(visibility);
+            oldPicture.setVisibility(visibility);
         }
         // 添加审核信息
-        reviewService.fillReviewInfo(picture, loginUser);
+        reviewService.fillReviewInfo(oldPicture, loginUser);
         // 操作数据库
         // 编辑元信息不删 COS 文件（文件变更走 uploadPicture 的 clearPictureFile）
         transactionTemplate.execute(status -> {
-            boolean ok = this.updateById(picture);
+            boolean ok = this.updateById(oldPicture);
             ThrowUtils.throwIf(!ok, ErrorCode.OPERATION_ERROR, "编辑图片失败");
             return true;
         });
 
         // ② 事务提交之后再触发工作流创建判断（内部会检查 reviewStatus 是否为 REVIEWING，非 REVIEWING 直接 no-op）
-        reviewWorkflowBridge.bridgeAfterCommit(picture, loginUser.getId(), prevVisibility);
+        reviewWorkflowBridge.bridgeAfterCommit(oldPicture, loginUser.getId(), prevVisibility);
     }
 
     /**

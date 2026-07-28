@@ -10,6 +10,7 @@ import com.yzh.aizhikuresourcebackend.domain.dto.workflow.*;
 import com.yzh.aizhikuresourcebackend.domain.entity.WorkflowDefinition;
 import com.yzh.aizhikuresourcebackend.domain.vo.workflow.WorkflowApprovalVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.workflow.WorkflowInstanceVO;
+import com.yzh.aizhikuresourcebackend.domain.vo.workflow.WorkflowStatsVO;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.service.WorkflowApprovalService;
@@ -149,5 +150,15 @@ public class AdminWorkflowController {
         Long viewerId = UserContext.getUserId();
         WorkflowInstanceVO instanceVO = workflowInstanceService.getDetail(id, viewerId);
         return ResultUtils.success(instanceVO);
+    }
+
+    /**
+     * 获取工作流审批统计（按状态分组计数：待审批/已通过/已拒绝/已取消）
+     */
+    @GetMapping("/instance/stats")
+    public BaseResponse<WorkflowStatsVO> getWorkflowStats() {
+        Long viewerId = UserContext.getUserId();
+        WorkflowStatsVO stats = workflowInstanceService.getStats(viewerId);
+        return ResultUtils.success(stats);
     }
 }

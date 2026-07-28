@@ -14,7 +14,7 @@ import java.util.Date;
  * 工作流审批记录 VO（嵌套在 WorkflowInstanceVO.approvalRecords 中，用于详情页展示审批历史）
  * <p>
  * 设计原则：
- * - 不暴露 instanceId（嵌套使用时冗余）
+ * - instanceId 在嵌套使用时冗余，但在审批记录明细独立查询时必需（用于回查实例详情）
  * - approverType 原始枚举值不下发（前端只需中文标签 approverTypeText 用于展示）
  * - approverId 保留（对齐 PictureVO.userId 惯例，approver.id 同值但各有用途）
  * - action 原始值保留（前端据此决定样式：通过=绿色，拒绝=红色）
@@ -29,6 +29,11 @@ public class WorkflowApprovalVO implements Serializable {
      * 审批记录 ID（列表 key）
      */
     private Long id;
+
+    /**
+     * 所属工作流实例 ID（审批记录明细独立查询时用于回查实例详情）
+     */
+    private Long instanceId;
 
     /**
      * 步骤序号（从 1 开始，用于进度展示）

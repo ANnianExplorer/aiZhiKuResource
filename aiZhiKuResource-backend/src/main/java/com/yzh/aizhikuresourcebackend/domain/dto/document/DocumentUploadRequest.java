@@ -30,6 +30,11 @@ public class DocumentUploadRequest implements Serializable {
 
     private Long spaceId;
 
+    /**
+     * 可见性：private / team / shared
+     */
+    private String visibility;
+
 //    private Long categoryId;
 //
 //    @Size(max = 5, message = "标签最多5个")

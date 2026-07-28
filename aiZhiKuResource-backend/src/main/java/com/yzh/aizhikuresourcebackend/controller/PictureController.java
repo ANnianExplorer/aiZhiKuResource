@@ -19,6 +19,7 @@ import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
 import com.yzh.aizhikuresourcebackend.config.CosClientConfig;
 import com.yzh.aizhikuresourcebackend.domain.entity.Space;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
+import com.yzh.aizhikuresourcebackend.domain.enums.ResourceVisibilityEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ReviewStatusEnum;
 import com.yzh.aizhikuresourcebackend.domain.vo.picture.PictureVO;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
@@ -283,10 +284,9 @@ public class PictureController {
         // 空间权限校验
         Long spaceId = pictureQueryRequest.getSpaceId();
         if (spaceId == null) {
-            // 只能查看公共图库
-            // 普通用户只能看到审核通过的信息
+            // 首页/公共广场：公共库 + 各空间已共享且审核通过的图片（不设 bePublic，避免排除空间内共享图片）
             pictureQueryRequest.setReviewStatus(ReviewStatusEnum.PASS.getValue());
-            pictureQueryRequest.setBePublic(true);
+            pictureQueryRequest.setVisibility(ResourceVisibilityEnum.SHARED.getValue());
         } else {
             // 把这一句挪到else里面，避免公共图库游客访问主页图片时，校验失败被强制跳转到登录页
 //            User currentUser = userService.getCurrentUser(request);
@@ -319,8 +319,9 @@ public class PictureController {
         // 限制爬虫
         ThrowUtils.throwIf(pageSize > 20, ErrorCode.PARAMS_ERROR, "禁止非法采集信息");
 
-        // 普通用户只能看到审核通过的信息
+        // 首页/公共广场：公共库 + 各空间已共享且审核通过的图片
         pictureQueryRequest.setReviewStatus(ReviewStatusEnum.PASS.getValue());
+        pictureQueryRequest.setVisibility(ResourceVisibilityEnum.SHARED.getValue());
 
         // =========== Redis 缓存逻辑 ===========
         String redisCacheValue = cacheManager.getPictureVOPageRedisCacheValue(pictureQueryRequest);
@@ -356,8 +357,9 @@ public class PictureController {
         // 限制爬虫
         ThrowUtils.throwIf(pageSize > 20, ErrorCode.PARAMS_ERROR, "禁止非法采集信息");
 
-        // 普通用户只能看到审核通过的信息
+        // 首页/公共广场：公共库 + 各空间已共享且审核通过的图片
         pictureQueryRequest.setReviewStatus(ReviewStatusEnum.PASS.getValue());
+        pictureQueryRequest.setVisibility(ResourceVisibilityEnum.SHARED.getValue());
 
         // =========== Caffeine 本地缓存逻辑 ===========
         String caffeineCacheValue
