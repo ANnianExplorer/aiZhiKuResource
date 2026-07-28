@@ -99,6 +99,7 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
     private ReviewService reviewService;
 
     @Resource
+    @Lazy
     private ReviewWorkflowBridge reviewWorkflowBridge;
 
     @Lazy

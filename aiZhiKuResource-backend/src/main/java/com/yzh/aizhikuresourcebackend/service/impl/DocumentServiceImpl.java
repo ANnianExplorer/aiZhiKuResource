@@ -98,6 +98,7 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
     private WorkflowService workflowService;
 
     @Resource
+    @Lazy
     private ReviewWorkflowBridge reviewWorkflowBridge;
 
     /**

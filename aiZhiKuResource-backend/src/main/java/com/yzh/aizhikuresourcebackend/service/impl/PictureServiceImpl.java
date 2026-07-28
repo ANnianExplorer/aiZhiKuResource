@@ -106,6 +106,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
     private FileAccessService fileAccessService;
 
     @Resource
+    @Lazy
     private ReviewWorkflowBridge reviewWorkflowBridge;
 
     @Resource
