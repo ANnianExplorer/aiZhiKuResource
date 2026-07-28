@@ -27,6 +27,10 @@ import TagManagePage from '@/pages/admin/TagManagePage.vue'
 import MyLikesPage from '@/pages/interaction/MyLikesPage.vue'
 import MyFavoritesPage from '@/pages/interaction/MyFavoritesPage.vue'
 import MyCommentsPage from '@/pages/interaction/MyCommentsPage.vue'
+import MyWorkflowPage from '@/pages/interaction/MyWorkflowPage.vue'
+import SpaceWorkflowApprovalPage from '@/pages/space/SpaceWorkflowApprovalPage.vue'
+import WorkflowManagePage from '@/pages/admin/WorkflowManagePage.vue'
+import WorkflowDefinitionManagePage from '@/pages/admin/WorkflowDefinitionManagePage.vue'
 import InteractionManagePage from '@/pages/admin/InteractionManagePage.vue'
 import CommentManagePage from '@/pages/admin/CommentManagePage.vue'
 import AddDocumentPage from '@/pages/document/AddDocumentPage.vue'
@@ -205,6 +209,24 @@ const router = createRouter({
       },
     },
     {
+      path: '/admin/workflowManage',
+      name: '工作流审批',
+      component: WorkflowManagePage,
+      meta: {
+        access: ACCESS_ENUM.ADMIN,
+        title: '工作流审批',
+      },
+    },
+    {
+      path: '/admin/workflowDefinitionManage',
+      name: '工作流定义管理',
+      component: WorkflowDefinitionManagePage,
+      meta: {
+        access: ACCESS_ENUM.ADMIN,
+        title: '工作流定义管理',
+      },
+    },
+    {
       path: '/admin/spaceManage',
       name: '空间管理',
       component: SpaceManagePage,
@@ -248,6 +270,15 @@ const router = createRouter({
       path: '/space/:id',
       name: '空间详情',
       component: SpaceDetailPage,
+      props: true,
+      meta: {
+        access: ACCESS_ENUM.USER,
+      },
+    },
+    {
+      path: '/space/:id/workflow',
+      name: '空间审批中心',
+      component: SpaceWorkflowApprovalPage,
       props: true,
       meta: {
         access: ACCESS_ENUM.USER,
@@ -360,6 +391,14 @@ const router = createRouter({
       path: '/my/comments',
       name: '我的评论',
       component: MyCommentsPage,
+      meta: {
+        access: ACCESS_ENUM.USER,
+      },
+    },
+    {
+      path: '/my/workflow',
+      name: '我的审批申请',
+      component: MyWorkflowPage,
       meta: {
         access: ACCESS_ENUM.USER,
       },

@@ -84,12 +84,13 @@
         </template>
         <template v-if="column.key === 'action'">
           <a-space>
-            <a-popconfirm v-if="record.reviewStatus !== DOC_REVIEW_STATUS_ENUM.PASS" title="确认通过审核？" @confirm="handleReview(record, DOC_REVIEW_STATUS_ENUM.PASS)">
-              <a-button type="link">通过</a-button>
-            </a-popconfirm>
-            <a-popconfirm v-if="record.reviewStatus !== DOC_REVIEW_STATUS_ENUM.REJECT" title="确认拒绝？" @confirm="handleReview(record, DOC_REVIEW_STATUS_ENUM.REJECT)">
-              <a-button type="link" danger>拒绝</a-button>
-            </a-popconfirm>
+            <a-button
+              v-if="record.reviewStatus === DOC_REVIEW_STATUS_ENUM.REVIEWING"
+              type="link"
+              @click="goToWorkflowApproval('document', record.id)"
+            >
+              去审批
+            </a-button>
             <a-button type="link" :href="`/add_document?id=${record.id}`" target="_blank">编辑</a-button>
             <a-popconfirm title="确认删除？" @confirm="handleDelete(record)">
               <a-button type="link" danger>删除</a-button>
@@ -112,7 +113,7 @@ import {
   DOC_REVIEW_STATUS_OPTIONS,
 } from '@/constants/document'
 import { RESOURCE_VISIBILITY_MAP } from '@/constants/resource'
-import { deleteDocument, getDocumentList, reviewDocument } from '@/api/documentController'
+import { deleteDocument, getDocumentList } from '@/api/documentController'
 import { listCategoryTree } from '@/api/categoryController'
 import { listTags } from '@/api/tagController'
 import '@/components/document/document.css'
@@ -230,18 +231,11 @@ const doTableChange = (pag: any) => {
   fetchData()
 }
 
-const handleReview = async (record: API.Document, reviewStatus: number) => {
-  const res = await reviewDocument({
-    id: record.id,
-    reviewStatus,
-    reviewMessage: reviewStatus === DOC_REVIEW_STATUS_ENUM.PASS ? '管理员操作通过' : '管理员操作拒绝',
+const goToWorkflowApproval = (bizType: string, bizId?: number) => {
+  router.push({
+    path: '/admin/workflowManage',
+    query: { targetType: bizType, targetId: String(bizId ?? '') },
   })
-  if (res.data.code === 0) {
-    message.success('审核成功')
-    fetchData()
-  } else {
-    message.error('审核失败')
-  }
 }
 
 const handleDelete = async (record: API.Document) => {

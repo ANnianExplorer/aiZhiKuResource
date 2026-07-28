@@ -2,6 +2,7 @@
 /* eslint-disable */
 // API 更新时间：
 // API 唯一标识：
+import * as workflowController from './workflowController'
 import * as wechatController from './wechatController'
 import * as videoController from './videoController'
 import * as userController from './userController'
@@ -20,9 +21,11 @@ import * as commentLikeController from './commentLikeController'
 import * as commentController from './commentController'
 import * as adminCommentController from './adminCommentController'
 import * as categoryController from './categoryController'
+import * as adminWorkflowController from './adminWorkflowController'
 import * as adminUserController from './adminUserController'
 import * as adminResourceInteractionController from './adminResourceInteractionController'
 export default {
+  workflowController,
   wechatController,
   videoController,
   userController,
@@ -41,6 +44,7 @@ export default {
   commentController,
   adminCommentController,
   categoryController,
+  adminWorkflowController,
   adminUserController,
   adminResourceInteractionController,
 }

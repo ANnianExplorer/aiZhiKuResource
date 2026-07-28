@@ -367,6 +367,24 @@ declare namespace API {
     message?: string
   }
 
+  type BaseResponsePageWorkflowApprovalVO = {
+    code?: number
+    data?: PageWorkflowApprovalVO
+    message?: string
+  }
+
+  type BaseResponsePageWorkflowDefinition = {
+    code?: number
+    data?: PageWorkflowDefinition
+    message?: string
+  }
+
+  type BaseResponsePageWorkflowInstanceVO = {
+    code?: number
+    data?: PageWorkflowInstanceVO
+    message?: string
+  }
+
   type BaseResponsePicture = {
     code?: number
     data?: Picture
@@ -454,6 +472,24 @@ declare namespace API {
   type BaseResponseVideoVO = {
     code?: number
     data?: VideoVO
+    message?: string
+  }
+
+  type BaseResponseWorkflowDefinition = {
+    code?: number
+    data?: WorkflowDefinition
+    message?: string
+  }
+
+  type BaseResponseWorkflowInstanceVO = {
+    code?: number
+    data?: WorkflowInstanceVO
+    message?: string
+  }
+
+  type BaseResponseWorkflowStatsVO = {
+    code?: number
+    data?: WorkflowStatsVO
     message?: string
   }
 
@@ -721,6 +757,8 @@ declare namespace API {
     editTime?: string
     updateTime?: string
     isDelete?: number
+    targetType?: 'PICTURE' | 'DOCUMENT' | 'VIDEO'
+    targetId?: number
   }
 
   type DocumentEditRequest = {
@@ -771,6 +809,7 @@ declare namespace API {
     id?: number
     title: string
     spaceId?: number
+    visibility?: string
   }
 
   type DocumentVO = {
@@ -911,6 +950,18 @@ declare namespace API {
   }
 
   type getVideoVoByIdParams = {
+    id: number
+  }
+
+  type getWorkflowDefinitionByIdParams = {
+    id: number
+  }
+
+  type getWorkflowInstanceById1Params = {
+    id: number
+  }
+
+  type getWorkflowInstanceByIdParams = {
     id: number
   }
 
@@ -1342,6 +1393,48 @@ declare namespace API {
     pages?: number
   }
 
+  type PageWorkflowApprovalVO = {
+    records?: WorkflowApprovalVO[]
+    total?: number
+    size?: number
+    current?: number
+    orders?: OrderItem[]
+    optimizeCountSql?: PageWorkflowApprovalVO
+    searchCount?: PageWorkflowApprovalVO
+    optimizeJoinOfCountSql?: boolean
+    maxLimit?: number
+    countId?: string
+    pages?: number
+  }
+
+  type PageWorkflowDefinition = {
+    records?: WorkflowDefinition[]
+    total?: number
+    size?: number
+    current?: number
+    orders?: OrderItem[]
+    optimizeCountSql?: PageWorkflowDefinition
+    searchCount?: PageWorkflowDefinition
+    optimizeJoinOfCountSql?: boolean
+    maxLimit?: number
+    countId?: string
+    pages?: number
+  }
+
+  type PageWorkflowInstanceVO = {
+    records?: WorkflowInstanceVO[]
+    total?: number
+    size?: number
+    current?: number
+    orders?: OrderItem[]
+    optimizeCountSql?: PageWorkflowInstanceVO
+    searchCount?: PageWorkflowInstanceVO
+    optimizeJoinOfCountSql?: boolean
+    maxLimit?: number
+    countId?: string
+    pages?: number
+  }
+
   type Parameters = {
     angle?: number
     outputRatio?: string
@@ -1406,6 +1499,9 @@ declare namespace API {
     picColor?: string
     visibility?: string
     publishTime?: string
+    targetType?: 'PICTURE' | 'DOCUMENT' | 'VIDEO'
+    title?: string
+    targetId?: number
   }
 
   type PictureEditByBatchRequest = {
@@ -1485,6 +1581,7 @@ declare namespace API {
     picName?: string
     spaceId?: number
     picColor?: string
+    visibility?: string
   }
 
   type PictureVO = {
@@ -2052,6 +2149,8 @@ declare namespace API {
     editTime?: string
     updateTime?: string
     isDelete?: number
+    targetType?: 'PICTURE' | 'DOCUMENT' | 'VIDEO'
+    targetId?: number
   }
 
   type VideoEditRequest = {
@@ -2110,6 +2209,7 @@ declare namespace API {
     id?: number
     title: string
     spaceId?: number
+    visibility?: string
   }
 
   type VideoVO = {
@@ -2142,5 +2242,155 @@ declare namespace API {
     transcodeMode?: string
     playTicket?: string
     vodFileId?: string
+  }
+
+  type workflowApprovalPageParams = {
+    request: WorkflowApprovalQueryRequest
+  }
+
+  type WorkflowApprovalQueryRequest = {
+    current?: number
+    pageSize?: number
+    sortField?: string
+    sortOrder?: string
+    id?: number
+    instanceId?: number
+    step?: number
+    stepName?: string
+    approverType?: string
+    approverId?: number
+    action?: string
+    searchText?: string
+    startTime?: string
+    endTime?: string
+  }
+
+  type WorkflowApprovalVO = {
+    id?: number
+    instanceId?: number
+    step?: number
+    stepName?: string
+    approverTypeText?: string
+    approverId?: number
+    action?: string
+    actionText?: string
+    comment?: string
+    createTime?: string
+    approver?: UserVO
+  }
+
+  type WorkflowApproveRequest = {
+    instanceId: number
+    approved?: boolean
+    comment?: string
+  }
+
+  type WorkflowCancelRequest = {
+    bizType: string
+    bizId: number
+    reason: string
+  }
+
+  type WorkflowDefinition = {
+    id?: number
+    name?: string
+    type?: string
+    description?: string
+    config?: Record<string, any>
+    status?: number
+    createTime?: string
+    updateTime?: string
+    isDelete?: number
+  }
+
+  type WorkflowDefinitionQueryRequest = {
+    current?: number
+    pageSize?: number
+    sortField?: string
+    sortOrder?: string
+    id?: number
+    type?: string
+    searchText?: string
+    startTime?: string
+    endTime?: string
+  }
+
+  type WorkflowDefinitionStatusRequest = {
+    id: number
+    status: number
+  }
+
+  type WorkflowDefinitionUpdateRequest = {
+    id?: number
+    name?: string
+    type?: string
+    description?: string
+    config?: WorkflowStep[]
+  }
+
+  type WorkflowInstanceQueryRequest = {
+    current?: number
+    pageSize?: number
+    sortField?: string
+    sortOrder?: string
+    id?: number
+    targetType?: string
+    targetId?: number
+    status?: string
+    applicantId?: number
+    definitionId?: number
+    spaceId?: number
+    spaceScope?: string
+    searchText?: string
+    startTime?: string
+    endTime?: string
+  }
+
+  type WorkflowInstanceVO = {
+    id?: number
+    bizType?: string
+    bizId?: number
+    applicantId?: number
+    spaceId?: number
+    currentStep?: number
+    status?: string
+    aiSuggestion?: string
+    createTime?: string
+    updateTime?: string
+    statusText?: string
+    currentStepName?: string
+    resourceTitle?: string
+    resourceThumbnail?: string
+    applicant?: UserVO
+    spaceName?: string
+    approvalRecords?: WorkflowApprovalVO[]
+  }
+
+  type WorkflowMyListRequest = {
+    current?: number
+    pageSize?: number
+    sortField?: string
+    sortOrder?: string
+    queryType?: string
+    bizType?: string
+  }
+
+  type WorkflowRevokeRequest = {
+    bizType: string
+    bizId: number
+  }
+
+  type WorkflowStatsVO = {
+    pending?: number
+    approved?: number
+    rejected?: number
+    canceled?: number
+  }
+
+  type WorkflowStep = {
+    step?: number
+    name?: string
+    approverType?: string
+    required?: boolean
   }
 }

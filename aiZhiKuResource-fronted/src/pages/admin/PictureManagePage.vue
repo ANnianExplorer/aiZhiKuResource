@@ -209,24 +209,14 @@
         </template>
         <template v-else-if="column.key === 'action'">
           <a-space wrap>
-            <a-popconfirm
-              v-if="record.reviewStatus !== PIC_REVIEW_STATUS_ENUM.PASS"
-              title="确定要通过审核吗？"
-              ok-text="确定"
-              cancel-text="取消"
-              @confirm="handleReview(record, PIC_REVIEW_STATUS_ENUM.PASS)"
+            <a-button
+              v-if="record.reviewStatus === PIC_REVIEW_STATUS_ENUM.REVIEWING"
+              type="link"
+              size="small"
+              @click="goToWorkflowApproval('picture', record.id)"
             >
-              <a-button type="link" size="small">通过</a-button>
-            </a-popconfirm>
-            <a-popconfirm
-              v-if="record.reviewStatus !== PIC_REVIEW_STATUS_ENUM.REJECT"
-              title="确定要拒绝审核吗？"
-              ok-text="确定"
-              cancel-text="取消"
-              @confirm="handleReview(record, PIC_REVIEW_STATUS_ENUM.REJECT)"
-            >
-              <a-button type="link" danger size="small">拒绝</a-button>
-            </a-popconfirm>
+              去审批
+            </a-button>
             <a-button type="link" size="small" :href="`/add_picture?id=${record.id}`" target="_blank">
               编辑
             </a-button>
@@ -250,7 +240,6 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import {
   deletePicture,
   getPictureList,
-  reviewPicture,
 } from '@/api/pictureController'
 import { listCategoryTree } from '@/api/categoryController'
 import { listTags } from '@/api/tagController'
@@ -524,22 +513,12 @@ const doDelete = async (id: string) => {
   }
 }
 
-// 审核图片
-const handleReview = async (record: API.Picture, reviewStatus: number) => {
-  const reviewMessage =
-    reviewStatus === PIC_REVIEW_STATUS_ENUM.PASS ? '管理员操作通过' : '管理员操作拒绝'
-  const res = await reviewPicture({
-    id: record.id,
-    reviewStatus,
-    reviewMessage,
+// 跳转到工作流审批页面，自动搜索对应资源
+const goToWorkflowApproval = (bizType: string, bizId?: number) => {
+  router.push({
+    path: '/admin/workflowManage',
+    query: { targetType: bizType, targetId: String(bizId ?? '') },
   })
-  if (res.data.code === 0 && res.data.data) {
-    message.success('审核操作成功')
-    // 重新获取列表数据
-    fetchData()
-  } else {
-    message.error('审核操作失败，' + res.data.message)
-  }
 }
 // const reviewerNameMap = reactive<Record<number, string>>({})
 // // 得到审核人用户名

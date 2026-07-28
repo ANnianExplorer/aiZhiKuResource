@@ -55,7 +55,15 @@
         空间分析
       </a-button>
       <button class="future-chip" @click="showComingSoon('协作动态')">协作动态</button>
-      <button class="future-chip" @click="showComingSoon('团队审核')">团队审核</button>
+      <a-button
+        shape="round"
+        :icon="h(AuditOutlined)"
+        :href="`/space/${id}/workflow`"
+        v-if="canManageSpaceUser"
+      >
+        审批中心
+        <a-badge v-if="pendingCount > 0" :count="pendingCount" :offset="[6, -4]" />
+      </a-button>
       <button class="future-chip" @click="showComingSoon('AI 整理')">AI 整理</button>
     </section>
 
@@ -163,9 +171,10 @@ import DocumentList from '@/components/document/DocumentList.vue'
 import DocumentSearchForm from '@/components/document/DocumentSearchForm.vue'
 import { getDocumentVoList } from '@/api/documentController'
 import { getVideoVoList } from '@/api/videoController'
+import { listWorkflowInstances } from '@/api/adminWorkflowController'
 import VideoList from '@/components/video/VideoList.vue'
 import VideoSearchForm from '@/components/video/VideoSearchForm.vue'
-import { EditOutlined, BarChartOutlined, TeamOutlined } from '@ant-design/icons-vue'
+import { EditOutlined, AuditOutlined, BarChartOutlined, TeamOutlined } from '@ant-design/icons-vue'
 import PictureSearchForm from '@/components/picture/PictureSearchForm.vue'
 import { ColorPicker } from 'vue3-colorpicker'
 import 'vue3-colorpicker/style.css'
@@ -414,6 +423,24 @@ const doBatchEdit = () => {
   }
 }
 
+const pendingCount = ref(0)
+
+const fetchPendingWorkflowCount = async () => {
+  try {
+    const res = await listWorkflowInstances({
+      current: 1,
+      pageSize: 1,
+      status: 'pending',
+      spaceId: props.id as unknown as number,
+    })
+    if (res.data.code === 0 && res.data.data) {
+      pendingCount.value = res.data.data.total ?? 0
+    }
+  } catch {
+    // ignore silently
+  }
+}
+
 const showComingSoon = (name: string) => {
   message.info(`${name}待开发`)
 }
@@ -423,6 +450,7 @@ watch(
   (newSpaceId) => {
     fetchSpaceDetail()
     fetchData()
+    fetchPendingWorkflowCount()
   }
 )
 
@@ -431,6 +459,7 @@ watch(
 onMounted(() => {
   fetchData()
   fetchSpaceDetail()
+  fetchPendingWorkflowCount()
 })
 </script>
 <style scoped>

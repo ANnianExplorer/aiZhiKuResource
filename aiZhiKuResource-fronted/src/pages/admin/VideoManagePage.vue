@@ -95,20 +95,13 @@
         </template>
         <template v-if="column.key === 'action'">
           <a-space>
-            <a-popconfirm
-              v-if="record.reviewStatus !== VIDEO_REVIEW_STATUS_ENUM.PASS"
-              title="确认通过审核？"
-              @confirm="handleReview(record, VIDEO_REVIEW_STATUS_ENUM.PASS)"
+            <a-button
+              v-if="record.reviewStatus === VIDEO_REVIEW_STATUS_ENUM.REVIEWING"
+              type="link"
+              @click="goToWorkflowApproval('video', record.id)"
             >
-              <a-button type="link">通过</a-button>
-            </a-popconfirm>
-            <a-popconfirm
-              v-if="record.reviewStatus !== VIDEO_REVIEW_STATUS_ENUM.REJECT"
-              title="确认拒绝？"
-              @confirm="handleReview(record, VIDEO_REVIEW_STATUS_ENUM.REJECT)"
-            >
-              <a-button type="link" danger>拒绝</a-button>
-            </a-popconfirm>
+              去审批
+            </a-button>
             <a-button type="link" :href="`/add_video?id=${record.id}`" target="_blank">编辑</a-button>
             <a-popconfirm title="确认删除？" @confirm="handleDelete(record)">
               <a-button type="link" danger>删除</a-button>
@@ -131,7 +124,7 @@ import {
   TRANSCODE_STATUS_MAP,
 } from '@/constants/video'
 import { RESOURCE_VISIBILITY_MAP } from '@/constants/resource'
-import { deleteVideo, getVideoList, reviewVideo } from '@/api/videoController'
+import { deleteVideo, getVideoList } from '@/api/videoController'
 import { listCategoryTree } from '@/api/categoryController'
 import { listTags } from '@/api/tagController'
 
@@ -267,18 +260,11 @@ const doTableChange = (pag: { current: number; pageSize: number }) => {
   fetchData()
 }
 
-const handleReview = async (record: API.Video, reviewStatus: number) => {
-  const res = await reviewVideo({
-    id: record.id,
-    reviewStatus,
-    reviewMessage: reviewStatus === VIDEO_REVIEW_STATUS_ENUM.PASS ? '管理员操作通过' : '管理员操作拒绝',
+const goToWorkflowApproval = (bizType: string, bizId?: number) => {
+  router.push({
+    path: '/admin/workflowManage',
+    query: { targetType: bizType, targetId: String(bizId ?? '') },
   })
-  if (res.data.code === 0) {
-    message.success('审核成功')
-    fetchData()
-  } else {
-    message.error('操作失败，' + res.data.message)
-  }
 }
 
 const handleDelete = async (record: API.Video) => {

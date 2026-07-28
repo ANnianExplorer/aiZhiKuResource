@@ -12,7 +12,7 @@ const DOCUMENT_COVER_BY_FORMAT: Record<string, string> = {
 export const DEFAULT_DOCUMENT_COVER = '/document/cover-default.svg'
 
 /** 仅信任浏览器可直接加载的缩略图 URL（排除 COS object key 等原始存储路径） */
-const isBrowserLoadableUrl = (url?: string): boolean => {
+export const isBrowserLoadableUrl = (url?: string): boolean => {
   const value = url?.trim()
   if (!value) return false
   return /^https?:\/\//i.test(value) || value.startsWith('data:') || value.startsWith('/')

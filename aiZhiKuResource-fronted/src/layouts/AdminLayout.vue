@@ -75,6 +75,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import {
   AppstoreOutlined,
+  AuditOutlined,
   BarChartOutlined,
   BookOutlined,
   PlayCircleOutlined,
@@ -140,6 +141,14 @@ const menuGroups = [
     children: [
       { path: '/admin/interactionManage', label: '互动数据', icon: CommentOutlined },
       { path: '/admin/commentManage', label: '评论管理', icon: MessageOutlined },
+    ],
+  },
+  {
+    key: 'workflow',
+    label: '审核工作流',
+    children: [
+      { path: '/admin/workflowManage', label: '工作流审批', icon: AuditOutlined },
+      { path: '/admin/workflowDefinitionManage', label: '工作流定义', icon: SettingOutlined },
     ],
   },
 ]

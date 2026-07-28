@@ -52,6 +52,7 @@
 <script lang="ts" setup>
 import { ref, watchEffect } from 'vue'
 import {
+  AuditOutlined,
   CommentOutlined,
   HeartOutlined,
   PictureOutlined,
@@ -90,6 +91,11 @@ const fixedMenuItems = [
     key: '/my/comments',
     label: '我的评论',
     icon: CommentOutlined,
+  },
+  {
+    key: '/my/workflow',
+    label: '我的审批申请',
+    icon: AuditOutlined,
   },
   {
     key: '/add_space?type=' + SPACE_TYPE_ENUM.TEAM,
