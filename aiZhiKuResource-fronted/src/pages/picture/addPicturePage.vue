@@ -97,6 +97,18 @@
               <TagSelector v-model="selectedTagNames" :max="MAX_TAGS_PER_RESOURCE" :targetType="RESOURCE_TYPE.PICTURE" />
             </a-form-item>
             <a-form-item v-if="showVisibilityField" label="可见性" name="visibility">
+              <!-- 醒目状态提示卡片 -->
+              <div class="visibility-status-card" :class="'card-' + pictureForm.visibility">
+                <div class="status-icon">
+                  <GlobalOutlined v-if="pictureForm.visibility === 'shared'" />
+                  <TeamOutlined v-else-if="pictureForm.visibility === 'team'" />
+                  <LockOutlined v-else />
+                </div>
+                <div class="status-text">
+                  <strong>{{ visibilityStatusLabel }}</strong>
+                  <span>{{ visibilityStatusDesc }}</span>
+                </div>
+              </div>
               <a-radio-group v-model:value="pictureForm.visibility" :options="visibilityOptions" />
               <p v-if="visibilityHint" class="visibility-hint">{{ visibilityHint }}</p>
             </a-form-item>
@@ -109,10 +121,18 @@
         </template>
       </div>
     </section>
+
+    <VisibilityConfirmModal
+      :visible="visibilityConfirmVisible"
+      :resource-title="pictureForm.name || ''"
+      @confirm="onVisibilityConfirm"
+      @cancel="onVisibilityCancel"
+    />
   </div>
 </template>
 <script setup lang="ts">
 import PictureUpload from '@/components/picture/upload/PictureUpload.vue'
+import VisibilityConfirmModal from '@/components/workflow/VisibilityConfirmModal.vue'
 import ImageOutPainting from '@/components/picture/outpainting/ImageOutPaintingModal.vue'
 import ImageCropperNew from '@/components/picture/cropper/ImageCropperNew.vue'
 import UrlPictureUpload from '@/components/picture/upload/URLPictureUpload.vue'
@@ -121,7 +141,6 @@ import UploadTargetFloat from '@/components/upload/UploadTargetFloat.vue'
 import { MAX_TAGS_PER_RESOURCE } from '@/constants/tag'
 import { RESOURCE_TYPE } from '@/constants/resource'
 import {
-  getDefaultPictureVisibility,
   getPictureVisibilityOptions,
   normalizePictureVisibility,
 } from '@/constants/picture'
@@ -135,7 +154,7 @@ import { useRoute } from 'vue-router'
 import { useLoginUserStore } from '@/stores/useLoginUserStore'
 import ACCESS_ENUM from '@/access/accessEnum'
 import { getSpaceVoById } from '@/api/spaceController'
-import { EditOutlined, FullscreenOutlined } from '@ant-design/icons-vue'
+import { EditOutlined, FullscreenOutlined, GlobalOutlined, TeamOutlined, LockOutlined } from '@ant-design/icons-vue'
 import { SPACE_TYPE_ENUM } from '@/constants/space'
 
 const loginUserStore = useLoginUserStore()
@@ -150,7 +169,7 @@ const loginUserStore = useLoginUserStore()
  */
 const picture = ref<API.PictureVO>()
 const pictureForm = reactive<API.PictureEditRequest>({
-  visibility: getDefaultPictureVisibility(),
+  visibility: 'private',
 })
 
 const inSpace = computed(() => !!spaceId.value || space.value?.spaceType != null)
@@ -166,6 +185,42 @@ const visibilityHint = computed(() => {
   }
   return ''
 })
+
+const visibilityStatusLabel = computed(() => {
+  const vis = pictureForm.visibility
+  if (vis === 'shared') return '公开分享'
+  if (vis === 'team') return '团队可见'
+  return '仅自己可见'
+})
+
+const visibilityStatusDesc = computed(() => {
+  const vis = pictureForm.visibility
+  if (vis === 'shared') return '保存后提交审核，通过后资源将在公共广场展示'
+  if (vis === 'team') return '仅空间内成员可以查看此资源'
+  return '仅你本人可以查看此资源'
+})
+
+const visibilityConfirmVisible = ref(false)
+const prevVisibility = ref<string>()
+const isInitializing = ref(true)
+
+// 切换到"公开分享"时弹出确认弹窗（仅用户手动切换时触发，初始化加载不触发）
+watch(() => pictureForm.visibility, (newVal, oldVal) => {
+  if (isInitializing.value) return
+  if (newVal === 'shared' && oldVal !== 'shared') {
+    prevVisibility.value = oldVal
+    visibilityConfirmVisible.value = true
+  }
+})
+
+const onVisibilityConfirm = () => {
+  visibilityConfirmVisible.value = false
+}
+
+const onVisibilityCancel = () => {
+  pictureForm.visibility = prevVisibility.value || 'private'
+  visibilityConfirmVisible.value = false
+}
 
 const syncVisibility = (visibility?: string) => {
   pictureForm.visibility = normalizePictureVisibility(visibility, space.value?.spaceType, inSpace.value)
@@ -354,10 +409,11 @@ const goBack = () => {
   router.back()
 }
 
-onMounted(() => {
-  getOldPicture()
-  getSpaceName()
+onMounted(async () => {
+  await getOldPicture()
+  await getSpaceName()
   getTagAndCategoryList()
+  isInitializing.value = false
 })
 </script>
 
@@ -488,11 +544,66 @@ onMounted(() => {
 }
 
 .visibility-hint {
-  margin: 8px 0 0;
+  margin: 10px 0 0;
   color: var(--az-text-tertiary);
   font-size: 12px;
   line-height: 1.6;
 }
+
+.visibility-status-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  margin-bottom: 14px;
+  border-radius: 16px;
+  border: 1px solid;
+  transition: all 0.3s ease;
+}
+
+.visibility-status-card .status-icon {
+  font-size: 28px;
+  flex-shrink: 0;
+}
+
+.visibility-status-card .status-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.visibility-status-card .status-text strong {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.visibility-status-card .status-text span {
+  font-size: 12px;
+  color: inherit;
+  opacity: 0.75;
+}
+
+/* 公开分享 — 橙色警示 */
+.card-shared {
+  background: linear-gradient(135deg, rgba(250, 140, 22, 0.12), rgba(250, 173, 20, 0.06));
+  border-color: rgba(250, 140, 22, 0.35);
+  color: #ad4e00;
+}
+
+/* 团队可见 — 蓝色 */
+.card-team {
+  background: linear-gradient(135deg, rgba(72, 124, 199, 0.1), rgba(72, 124, 199, 0.04));
+  border-color: rgba(72, 124, 199, 0.3);
+  color: #1f5a7a;
+}
+
+/* 仅自己 — 灰色 */
+.card-private {
+  background: linear-gradient(135deg, rgba(150, 150, 150, 0.08), rgba(150, 150, 150, 0.03));
+  border-color: rgba(150, 150, 150, 0.25);
+  color: #555;
+}
+
 
 @media (max-width: 960px) {
   .upload-hero {

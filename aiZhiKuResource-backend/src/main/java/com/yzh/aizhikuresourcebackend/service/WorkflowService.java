@@ -91,4 +91,27 @@ public interface WorkflowService {
      * @return 进行中的实例 ID，不存在时返回 null
      */
     Long findPendingInstance(String bizType, Long bizId);
+
+    /**
+     * 发起跨空间共享审批（独立入口，不走 resolveWorkflowTypeBySpace 自动判定）
+     * <p>
+     * 校验规则（任一不满足即抛异常）：
+     * - 源资源存在且审核状态为 PASS
+     * - 源空间必须为私人空间（PRIVATE）
+     * - 目标空间必须为团队空间（TEAM）
+     * - 发起人必须是源资源的 owner
+     * - 同一资源 + 同一目标空间不可重复申请
+     * <p>
+     * 事务内执行：插入 resource_space_apply → 插入 workflow_instance → 发布通知事件
+     *
+     * @param sourceBizType  源资源类型（picture / document / video）
+     * @param sourceBizId    源资源 ID
+     * @param applicantId    申请人用户 ID
+     * @param sourceSpaceId  源空间 ID
+     * @param targetSpaceId  目标团队空间 ID
+     * @return 新创建的 WorkflowInstance
+     */
+    WorkflowInstance startCrossSpaceShareAudit(String sourceBizType, Long sourceBizId,
+                                                Long applicantId, Long sourceSpaceId,
+                                                Long targetSpaceId);
 }

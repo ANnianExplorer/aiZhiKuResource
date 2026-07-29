@@ -118,6 +118,10 @@ public interface WorkflowInstanceService extends IService<WorkflowInstance> {
      * 权限收敛逻辑与 listForApprover 一致：
      * - 系统管理员：查看全部；
      * - 空间管理员：仅统计其管理的空间下的实例。
+     *
+     * @param viewerId 当前操作人 ID（用于角色判断和空间过滤）
+     * @param spaceId  空间 ID（Controller 层注入，空间管理员专用）
+     * @return 工作流审批统计
      */
-    WorkflowStatsVO getStats(Long viewerId);
+    WorkflowStatsVO getStats(Long viewerId, Long spaceId);
 }

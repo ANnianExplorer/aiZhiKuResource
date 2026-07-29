@@ -22,6 +22,7 @@ import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceVisibilityEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ReviewStatusEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.WorkFlowActionTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.vo.document.DocumentVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.document.UploadDocumentResult;
 import com.yzh.aizhikuresourcebackend.domain.vo.tag.TagVO;
@@ -36,6 +37,7 @@ import com.yzh.aizhikuresourcebackend.manager.upload.FileAccessService;
 import com.yzh.aizhikuresourcebackend.manager.upload.document.DocumentPreviewService;
 import com.yzh.aizhikuresourcebackend.manager.upload.document.DocumentUploadTemplate;
 import com.yzh.aizhikuresourcebackend.mapper.DocumentMapper;
+import com.yzh.aizhikuresourcebackend.mapper.ResourceSpaceApplyMapper;
 import com.yzh.aizhikuresourcebackend.service.*;
 import com.yzh.aizhikuresourcebackend.service.review.ReviewService;
 import com.yzh.aizhikuresourcebackend.service.workflow.ReviewWorkflowBridge;
@@ -108,6 +110,9 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
     @Resource
     private CommonCacheManager commonCacheManager;
 
+    @Resource
+    private ResourceSpaceApplyMapper resourceSpaceApplyMapper;
+
     /**
      * 上传文档
      *
@@ -161,10 +166,13 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
             lock.lock(3, TimeUnit.SECONDS); // 3 秒后自动解锁，防止死锁
 
             // 5. 判断是否有相同文件（同用户）已存在，若存在则复用 URL，删除新上传的重复 COS 对象
+            // Document/Video 去重漏 spaceId → 跨空间上传被堵死（Bug 修复）Document 和 Video 的上传去重逻辑都只匹配 `sha256/md5 + userId`，缺少 `spaceId` 条件
             Document existing = this.getOne(
                     new LambdaQueryWrapper<Document>()
                             .eq(Document::getSha256, sha256)
                             .eq(Document::getUserId, userId)
+                            .eq(spaceId != null, Document::getSpaceId, spaceId)    // 有空间 → 同空间去重
+                            .isNull(spaceId == null, Document::getSpaceId)           // 公共库 → IS NULL 去重
                             .last("LIMIT 1")
             );
             if (existing != null) {
@@ -326,8 +334,8 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
             document.setTags(JSONUtil.toJsonStr(tags));
         }
 
-        // 添加审核信息
-        reviewService.fillReviewInfo(document, userService.getById(userId));
+        // 添加审核信息（编辑场景：传 prevVisibility 避免已审核通过的资源被重新打回 REVIEWING）
+        reviewService.fillReviewInfo(document, userService.getById(userId), prevVisibility);
         transactionTemplate.execute(status -> {
             boolean ok = this.updateById(document);
             ThrowUtils.throwIf(!ok, ErrorCode.OPERATION_ERROR, "编辑文档失败");
@@ -387,8 +395,8 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
         }
         oldDocument.setEditTime(new Date());
 
-        // 添加审核信息
-        reviewService.fillReviewInfo(oldDocument, userService.getById(adminId));
+        // 添加审核信息（编辑场景：传 prevVisibility 避免已审核通过的资源被重新打回 REVIEWING）
+        reviewService.fillReviewInfo(oldDocument, userService.getById(adminId), prevVisibility);
 
         // 如果tags更新了，审核信息加上管理员修改了tags
         if (tags != null && !JSONUtil.toJsonStr(tags).equals(oldTagsStr)) {
@@ -466,7 +474,23 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
         }
         // else：空间成员，保留请求原条件，可查看空间内全部文档
 
-        Page<Document> page = this.page(new Page<>(current, size), getQueryWrapper(request));
+        // 空间成员：临时清空 spaceId，避免 getQueryWrapper 加无条件 WHERE spaceId = X 导致 OR 共享资源被滤掉
+        if (spaceId != null && hasSpaceView) {
+            request.setSpaceId(null);
+        }
+        QueryWrapper<Document> queryWrapper = getQueryWrapper(request);
+        if (spaceId != null && hasSpaceView) {
+            List<Long> sharedInIds = resourceSpaceApplyMapper.selectSharedBizIds(
+                    ResourceTypeEnum.DOCUMENT.getValue(), spaceId, WorkFlowActionTypeEnum.APPROVE.getValue());
+            if (!sharedInIds.isEmpty()) {
+                queryWrapper.and(w -> w
+                        .eq("spaceId", spaceId)
+                        .or().in("id", sharedInIds));
+            } else {
+                queryWrapper.eq("spaceId", spaceId);
+            }
+        }
+        Page<Document> page = this.page(new Page<>(current, size), queryWrapper);
         Page<DocumentVO> voPage = this.getDocumentVOPage(page, request);
         return voPage;
     }
@@ -637,20 +661,6 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
 
         ThrowUtils.throwIf(!review, ErrorCode.OPERATION_ERROR, "文档审核失败");
 
-    }
-
-    // todo 需要接入 工作流
-
-    /**
-     * 申请分享
-     *
-     * @param documentId 文档id
-     * @param userId     用户id
-     * @return 分享id
-     */
-    @Override
-    public Long applyShare(Long documentId, Long userId) {
-        return 0L;
     }
 
     /**

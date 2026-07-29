@@ -521,9 +521,9 @@ CREATE TABLE `workflow_approval`
     `instanceId`   BIGINT       NOT NULL COMMENT '工作流实例ID',
     `step`         INT          NOT NULL COMMENT '步骤序号',
     `stepName`     VARCHAR(50)  NULL COMMENT '步骤名称',
-    `approverType` VARCHAR(20) NOT NULL COMMENT '审批人类型：system_admin / space_admin',
-    `approverId`   BIGINT      NOT NULL COMMENT '审批人ID',
-    `action`       VARCHAR(20) NOT NULL COMMENT 'approve / reject',
+    `approverType` VARCHAR(20)  NOT NULL COMMENT '审批人类型：system_admin / space_admin',
+    `approverId`   BIGINT       NOT NULL COMMENT '审批人ID',
+    `action`       VARCHAR(20)  NOT NULL COMMENT 'approve / reject',
     `comment`      VARCHAR(500) NULL COMMENT '审批意见',
     `createTime`   DATETIME DEFAULT CURRENT_TIMESTAMP,
     INDEX `idx_instanceId` (`instanceId`),
@@ -531,3 +531,17 @@ CREATE TABLE `workflow_approval`
     UNIQUE KEY `uk_instance_step_approver` (`instanceId`, `step`, `approverId`)
 ) COMMENT '工作流审批记录表';
 
+-- 资源跨空间共享映射表
+CREATE TABLE resource_space_apply
+(
+    id            BIGINT AUTO_INCREMENT PRIMARY KEY,
+    bizType       VARCHAR(32) NOT NULL COMMENT '源资源类型 picture/document/video',
+    bizId         BIGINT      NOT NULL COMMENT '源资源 ID',
+    sourceSpaceId BIGINT      NOT NULL COMMENT '资源所属空间',
+    targetSpaceId BIGINT      NOT NULL COMMENT '目标共享空间',
+    applicantId   BIGINT      NOT NULL COMMENT '发起人',
+    status        VARCHAR(16) NOT NULL DEFAULT 'pending' COMMENT '共享状态: pending/approved/rejected',
+    createTime    DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updateTime    DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY `uk_apply` (`bizType`, `bizId`, `targetSpaceId`)
+) COMMENT '资源跨空间共享映射表';

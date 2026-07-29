@@ -8,6 +8,7 @@ import com.yzh.aizhikuresourcebackend.domain.event.WorkflowCompleteEvent;
 import com.yzh.aizhikuresourcebackend.manager.ResourceRouter;
 import com.yzh.aizhikuresourcebackend.service.DocumentService;
 import com.yzh.aizhikuresourcebackend.service.PictureService;
+import com.yzh.aizhikuresourcebackend.service.ResourceSpaceApplyService;
 import com.yzh.aizhikuresourcebackend.service.VideoService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -40,6 +41,9 @@ public class WorkflowEventListener {
     @Resource
     private ResourceRouter resourceRouter;
 
+    @Resource
+    private ResourceSpaceApplyService resourceSpaceApplyService;
+
 //    @Resource
 //    private NotificationService  notificationService;
 
@@ -61,6 +65,13 @@ public class WorkflowEventListener {
         // 3. 更新资源审核状态
         String bizType = instance.getBizType();
         ResourceTypeEnum typeEnum = ResourceTypeEnum.getByValue(bizType);
+
+        // 新增：跨空间共享审批，走独立分支，不进入下面的资源类型 switch
+        if ("resource_share".equals(bizType)) {
+            resourceSpaceApplyService.onShareAuditResult(instance.getBizId(), approved);
+            return;
+        }
+
         switch (typeEnum) {
             case PICTURE -> pictureService.onShareAuditResult(instance.getBizId(), approved, instance.getPrevVisibility());
             case DOCUMENT -> documentService.onShareAuditResult(instance.getBizId(), approved, instance.getPrevVisibility());
@@ -86,6 +97,13 @@ public class WorkflowEventListener {
         // 1. 获取工作流实例
         WorkflowInstance instance = event.getInstance();
         String bizType = instance.getBizType();
+
+        // 跨空间共享取消：驳回 = status → rejected
+        if ("resource_share".equals(bizType)) {
+            resourceSpaceApplyService.onShareAuditResult(instance.getBizId(), false);
+            return;
+        }
+
         ResourceTypeEnum typeEnum = ResourceTypeEnum.getByValue(bizType);
         switch (typeEnum) {
             case PICTURE -> pictureService.onShareCancelled(instance.getBizId(), instance.getPrevVisibility());

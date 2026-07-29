@@ -74,6 +74,17 @@
               <TagSelector v-model="selectedTagNames" :max="MAX_TAGS_PER_RESOURCE" :target-type="RESOURCE_TYPE.DOCUMENT" />
             </a-form-item>
             <a-form-item v-if="showVisibilityField" label="可见性" name="visibility">
+              <div class="visibility-status-card" :class="'card-' + documentForm.visibility">
+                <div class="status-icon">
+                  <GlobalOutlined v-if="documentForm.visibility === 'shared'" />
+                  <TeamOutlined v-else-if="documentForm.visibility === 'team'" />
+                  <LockOutlined v-else />
+                </div>
+                <div class="status-text">
+                  <strong>{{ visibilityStatusLabel }}</strong>
+                  <span>{{ visibilityStatusDesc }}</span>
+                </div>
+              </div>
               <a-radio-group v-model:value="documentForm.visibility" :options="visibilityOptions" />
               <p v-if="visibilityHint" class="visibility-hint">{{ visibilityHint }}</p>
             </a-form-item>
@@ -84,6 +95,13 @@
         </template>
       </div>
     </section>
+
+    <VisibilityConfirmModal
+      :visible="visibilityConfirmVisible"
+      :resource-title="documentForm.title || ''"
+      @confirm="onVisibilityConfirm"
+      @cancel="onVisibilityCancel"
+    />
   </div>
 </template>
 
@@ -95,10 +113,11 @@ import router from '@/router'
 import DocumentUpload from '@/components/document/upload/DocumentUpload.vue'
 import UploadTargetFloat from '@/components/upload/UploadTargetFloat.vue'
 import TagSelector from '@/components/tag/TagSelector.vue'
+import VisibilityConfirmModal from '@/components/workflow/VisibilityConfirmModal.vue'
+import { GlobalOutlined, TeamOutlined, LockOutlined } from '@ant-design/icons-vue'
 import { MAX_TAGS_PER_RESOURCE } from '@/constants/tag'
 import { RESOURCE_TYPE } from '@/constants/resource'
 import {
-  getDefaultDocVisibility,
   getDocVisibilityOptions,
   normalizeDocVisibility,
 } from '@/constants/document'
@@ -121,7 +140,7 @@ const documentForm = reactive<API.DocumentEditRequest>({
   description: '',
   categoryId: undefined,
   tags: [],
-  visibility: getDefaultDocVisibility(),
+  visibility: 'private',
 })
 
 const spaceId = computed(() => route.query?.spaceId as string | undefined)
@@ -151,6 +170,38 @@ const visibilityHint = computed(() => {
   }
   return ''
 })
+
+const visibilityStatusLabel = computed(() => {
+  const vis = documentForm.visibility
+  if (vis === 'shared') return '公开分享'
+  if (vis === 'team') return '团队可见'
+  return '仅自己可见'
+})
+
+const visibilityStatusDesc = computed(() => {
+  const vis = documentForm.visibility
+  if (vis === 'shared') return '保存后提交审核，通过后资源将在公共广场展示'
+  if (vis === 'team') return '仅空间内成员可以查看此资源'
+  return '仅你本人可以查看此资源'
+})
+
+const visibilityConfirmVisible = ref(false)
+const prevVisibility = ref<string>()
+const isInitializing = ref(true)
+
+watch(() => documentForm.visibility, (newVal, oldVal) => {
+  if (isInitializing.value) return
+  if (newVal === 'shared' && oldVal !== 'shared') {
+    prevVisibility.value = oldVal
+    visibilityConfirmVisible.value = true
+  }
+})
+
+const onVisibilityConfirm = () => { visibilityConfirmVisible.value = false }
+const onVisibilityCancel = () => {
+  documentForm.visibility = prevVisibility.value || 'private'
+  visibilityConfirmVisible.value = false
+}
 
 const syncVisibility = (visibility?: string) => {
   documentForm.visibility = normalizeDocVisibility(visibility, spaceType.value, inSpace.value)
@@ -272,10 +323,11 @@ const getTagAndCategoryList = async () => {
 
 const goBack = () => router.back()
 
-onMounted(() => {
-  loadOldDocument()
-  getSpaceName()
+onMounted(async () => {
+  await loadOldDocument()
+  await getSpaceName()
   getTagAndCategoryList()
+  isInitializing.value = false
 })
 
 watch(spaceId, () => {
@@ -396,10 +448,47 @@ watch(spaceId, () => {
 }
 
 .visibility-hint {
-  margin: 8px 0 0;
+  margin: 10px 0 0;
   color: var(--az-text-tertiary);
   font-size: 12px;
   line-height: 1.6;
+}
+
+.visibility-status-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  margin-bottom: 14px;
+  border-radius: 16px;
+  border: 1px solid;
+  transition: all 0.3s ease;
+}
+
+.visibility-status-card .status-icon { font-size: 28px; flex-shrink: 0; }
+
+.visibility-status-card .status-text { display: flex; flex-direction: column; gap: 2px; }
+
+.visibility-status-card .status-text strong { font-size: 16px; font-weight: 700; }
+
+.visibility-status-card .status-text span { font-size: 12px; opacity: 0.75; }
+
+.card-shared {
+  background: linear-gradient(135deg, rgba(250, 140, 22, 0.12), rgba(250, 173, 20, 0.06));
+  border-color: rgba(250, 140, 22, 0.35);
+  color: #ad4e00;
+}
+
+.card-team {
+  background: linear-gradient(135deg, rgba(72, 124, 199, 0.1), rgba(72, 124, 199, 0.04));
+  border-color: rgba(72, 124, 199, 0.3);
+  color: #1f5a7a;
+}
+
+.card-private {
+  background: linear-gradient(135deg, rgba(150, 150, 150, 0.08), rgba(150, 150, 150, 0.03));
+  border-color: rgba(150, 150, 150, 0.25);
+  color: #555;
 }
 
 @media (max-width: 960px) {

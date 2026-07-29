@@ -82,15 +82,6 @@ public interface DocumentService extends IService<Document> {
     void doDocumentReview(DocumentReviewRequest request, Long adminId);
 
     /**
-     * 申请分享
-     *
-     * @param documentId 文档id
-     * @param userId     用户id
-     * @return 分享实例id
-     */
-    Long applyShare(Long documentId, Long userId);
-
-    /**
      * 分享文档审核结果
      * @param documentId 文档ID
      * @param approved 审核结果

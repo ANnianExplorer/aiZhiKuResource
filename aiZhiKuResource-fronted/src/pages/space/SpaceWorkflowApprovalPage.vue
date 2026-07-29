@@ -117,7 +117,7 @@ const checkAccess = async () => {
 // 获取各状态统计
 const fetchStats = async () => {
   try {
-    const res = await getWorkflowStats()
+    const res = await getWorkflowStats({ spaceId: props.id })
     if (res.data.code === 0 && res.data.data) {
       Object.assign(stats, res.data.data)
     }

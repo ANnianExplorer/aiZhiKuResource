@@ -73,6 +73,12 @@ declare namespace API {
     message?: string
   }
 
+  type BaseResponseCrossSpaceShareCheckVO = {
+    code?: number
+    data?: CrossSpaceShareCheckVO
+    message?: string
+  }
+
   type BaseResponseDocument = {
     code?: number
     data?: Document
@@ -586,6 +592,11 @@ declare namespace API {
     identifier: string
   }
 
+  type checkCrossSpaceShareParams = {
+    bizType: string
+    bizId: number
+  }
+
   type checkLoginStatusParams = {
     sceneId: string
   }
@@ -716,6 +727,19 @@ declare namespace API {
   type CreatePictureOutPaintingTaskRequest = {
     pictureId?: number
     parameters?: Parameters
+  }
+
+  type CrossSpaceShareCheckVO = {
+    shared?: boolean
+    targetSpaceId?: number
+    targetSpaceName?: string
+  }
+
+  type CrossSpaceShareRequest = {
+    sourceBizType: string
+    sourceBizId: number
+    sourceSpaceId: number
+    targetSpaceId: number
   }
 
   type deleteFolderParams = {
@@ -963,6 +987,10 @@ declare namespace API {
 
   type getWorkflowInstanceByIdParams = {
     id: number
+  }
+
+  type getWorkflowStatsParams = {
+    spaceId?: number
   }
 
   type ImageSearchResult = {
@@ -1445,6 +1473,8 @@ declare namespace API {
     bestQuality?: boolean
     limitImageSize?: boolean
     addWatermark?: boolean
+    xscale?: number
+    yscale?: number
     xScale?: number
     yScale?: number
   }
@@ -1606,6 +1636,7 @@ declare namespace API {
     spaceId?: number
     picColor?: string
     visibility?: string
+    reviewStatus?: number
     publishTime?: string
     accessUrl?: string
     permissionList?: string[]

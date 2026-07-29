@@ -100,6 +100,22 @@
             <template #icon><EditOutlined /></template>
             编辑信息
           </a-button>
+          <a-button
+            v-if="canShareToTeamSpace"
+            type="primary"
+            ghost
+            @click="shareSpaceVisible = true"
+          >
+            <template #icon><SendOutlined /></template>
+            共享到团队空间
+          </a-button>
+          <a-button
+            v-if="isAlreadySharedToTeamSpace"
+            @click="onCancelTeamShare"
+          >
+            <template #icon><StopOutlined /></template>
+            取消共享到团队空间
+          </a-button>
           <a-popconfirm
             v-if="canDelete"
             title="确定要删除该文档吗？"
@@ -135,6 +151,17 @@
     </section>
 
     <ShareModal ref="shareModalRef" title="分享文档" :link="shareLink || ''" />
+    <ShareSpaceModal
+      :visible="shareSpaceVisible"
+      biz-type="document"
+      :biz-id="doc.id"
+      :source-space-id="doc.spaceId"
+      :resource-title="doc.title || ''"
+      :visibility="doc.visibility"
+      :review-status="doc.reviewStatus"
+      @close="shareSpaceVisible = false"
+      @submitted="shareSpaceVisible = false"
+    />
   </div>
 </template>
 
@@ -148,13 +175,17 @@ import {
   DownloadOutlined,
   EditOutlined,
   ShareAltOutlined,
+  SendOutlined,
+  StopOutlined,
 } from '@ant-design/icons-vue'
+import { checkCrossSpaceShare } from '@/api/workflowController'
 import { deleteDocument, getDocumentDownloadUrl, getDocumentPreviewUrl, getDocumentVoById } from '@/api/documentController'
 import { listCategoryForUser } from '@/api/categoryController'
 import DocumentPreview from '@/components/document/preview/DocumentPreview.vue'
 import InteractionBar from '@/components/resource/InteractionBar.vue'
 import CommentPanel from '@/components/resource/CommentPanel.vue'
 import ShareModal from '@/components/ShareModal.vue'
+import ShareSpaceModal from '@/components/workflow/ShareSpaceModal.vue'
 import { SPACE_PERMISSION_ENUM } from '@/constants/space'
 import { RESOURCE_TYPE, RESOURCE_VISIBILITY_MAP } from '@/constants/resource'
 import { createSpacePermissionChecker } from '@/utils/spacePermission'
@@ -175,7 +206,14 @@ const categoryTree = ref<API.CategoryUserVO[]>([])
 const resourceTags = ref<API.TagVO[]>([])
 const shareModalRef = ref()
 const shareLink = ref<string>()
-
+const shareSpaceVisible = ref(false)
+const crossSpaceShareInfo = ref<API.CrossSpaceShareCheckVO>({})
+const canShareToTeamSpace = computed(() => {
+  return !!doc.value.spaceId && doc.value.id != null && !crossSpaceShareInfo.value.shared
+})
+const isAlreadySharedToTeamSpace = computed(() => {
+  return !!doc.value.spaceId && doc.value.id != null && crossSpaceShareInfo.value.shared
+})
 const formatLabel = computed(() => (doc.value.fileFormat || 'DOC').toUpperCase())
 const badgeClass = computed(() => `doc-badge-${(doc.value.fileFormat || 'default').toLowerCase()}`)
 const detailCoverUrl = computed(() => getDocumentCoverUrl(doc.value))
@@ -247,6 +285,7 @@ const fetchDetail = async () => {
       doc.value = res.data.data
       resourceTags.value = res.data.data.tags ?? []
       await fetchPreviewUrl()
+      fetchCrossSpaceShareCheck()
     } else {
       message.error('获取文档详情失败')
       router.push('/no404')
@@ -283,6 +322,22 @@ const doDelete = async () => {
 const doShare = () => {
   shareLink.value = `${window.location.protocol}//${window.location.host}/document/${doc.value.id}`
   shareModalRef.value?.openModal()
+}
+
+const fetchCrossSpaceShareCheck = async () => {
+  if (!doc.value.id) return
+  try {
+    const res = await checkCrossSpaceShare({ bizType: 'document', bizId: doc.value.id })
+    if (res.data.code === 0 && res.data.data) {
+      crossSpaceShareInfo.value = res.data.data
+    }
+  } catch {
+    // 降级
+  }
+}
+
+const onCancelTeamShare = () => {
+  message.info('取消共享到团队空间功能开发中')
 }
 
 const doDownload = async () => {
@@ -500,8 +555,9 @@ onMounted(() => {
 .visibility-private { background: rgba(150, 150, 150, 0.12); color: #666; border: 1px solid rgba(150, 150, 150, 0.25); }
 
 .owner-actions {
-  display: flex;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
   margin-top: 16px;
 }
 

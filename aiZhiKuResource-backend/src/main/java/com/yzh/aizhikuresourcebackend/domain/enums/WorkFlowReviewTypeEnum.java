@@ -12,7 +12,8 @@ import lombok.Getter;
 @Getter
 public enum WorkFlowReviewTypeEnum {
     DIRECT_ADMIN_REVIEW("管理员直接审核", "direct_admin_review"),
-    TEAM_SHARED_REVIEW("团队分享审核", "team_shared_review");
+    TEAM_SHARED_REVIEW("团队分享审核", "team_shared_review"),
+    CROSS_SPACE_SHARE_REVIEW("跨空间分享审核", "cross_space_share_review");
 
     private final String text;
     private final String value;

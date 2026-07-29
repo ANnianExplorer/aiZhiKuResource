@@ -6,9 +6,11 @@ import com.yzh.aizhikuresourcebackend.common.ResultUtils;
 import com.yzh.aizhikuresourcebackend.config.auth.UserContext;
 import com.yzh.aizhikuresourcebackend.domain.dto.workflow.WorkflowMyListRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.workflow.WorkflowRevokeRequest;
+import com.yzh.aizhikuresourcebackend.domain.vo.workflow.CrossSpaceShareCheckVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.workflow.WorkflowInstanceVO;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
+import com.yzh.aizhikuresourcebackend.service.ResourceSpaceApplyService;
 import com.yzh.aizhikuresourcebackend.service.WorkflowInstanceService;
 import com.yzh.aizhikuresourcebackend.service.WorkflowService;
 import jakarta.annotation.Resource;
@@ -32,6 +34,9 @@ public class WorkflowController {
 
     @Resource
     private WorkflowInstanceService workflowInstanceService;
+
+    @Resource
+    private ResourceSpaceApplyService resourceSpaceApplyService;
 
 
     /**
@@ -65,5 +70,16 @@ public class WorkflowController {
         Long viewerId = UserContext.getUserId();
         WorkflowInstanceVO instanceVO = workflowInstanceService.getDetail(id, viewerId);
         return ResultUtils.success(instanceVO);
+    }
+
+    /**
+     * 检查资源是否已跨空间共享到团队空间
+     */
+    @GetMapping("/cross-space-share/check")
+    public BaseResponse<CrossSpaceShareCheckVO> checkCrossSpaceShare(
+            @RequestParam String bizType, @RequestParam Long bizId) {
+        ThrowUtils.throwIf(bizType == null || bizId == null, ErrorCode.PARAMS_ERROR, "参数不能为空");
+        CrossSpaceShareCheckVO vo = resourceSpaceApplyService.checkCrossSpaceShare(bizType, bizId);
+        return ResultUtils.success(vo);
     }
 }

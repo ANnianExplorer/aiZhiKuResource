@@ -120,6 +120,11 @@ public class PictureVO implements Serializable {
     private String visibility;         // private / shared
 
     /**
+     * 审核状态：0=REVIEWING, 1=PASS, 2=REJECT
+     */
+    private Integer reviewStatus;
+
+    /**
      * 公开时间
      */
     private Date publishTime;          // 审核通过后公开时间（对齐 Picture 字段）

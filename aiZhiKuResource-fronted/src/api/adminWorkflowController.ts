@@ -46,6 +46,21 @@ export async function cancelPendingWorkflow1(
   })
 }
 
+/** 此处后端没有提供注释 POST /admin/workflow/crossSpaceShare */
+export async function crossSpaceShare(
+  body: API.CrossSpaceShareRequest,
+  options?: { [key: string]: any }
+) {
+  return request<API.BaseResponseLong>('/admin/workflow/crossSpaceShare', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    data: body,
+    ...(options || {}),
+  })
+}
+
 /** 此处后端没有提供注释 GET /admin/workflow/definition/${param0} */
 export async function getWorkflowDefinitionById(
   // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
@@ -135,9 +150,16 @@ export async function listWorkflowInstances(
 }
 
 /** 此处后端没有提供注释 GET /admin/workflow/instance/stats */
-export async function getWorkflowStats(options?: { [key: string]: any }) {
+export async function getWorkflowStats(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.getWorkflowStatsParams,
+  options?: { [key: string]: any }
+) {
   return request<API.BaseResponseWorkflowStatsVO>('/admin/workflow/instance/stats', {
     method: 'GET',
+    params: {
+      ...params,
+    },
     ...(options || {}),
   })
 }

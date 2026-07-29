@@ -29,3 +29,14 @@ VALUES ('系统管理员直审', 'direct_admin_review',
             "required": true
           }
         ]');
+INSERT INTO workflow_definition (type, name, description, config)
+VALUES ('cross_space_share_review',
+        '跨空间共享审批',
+        '私人空间或团队空间资源共享到另一个指定空间，由目标空间管理员审批',
+        '[
+          {
+            "step": 1,
+            "name": "目标空间管理员审批",
+            "approverType": "space_admin"
+          }
+        ]');

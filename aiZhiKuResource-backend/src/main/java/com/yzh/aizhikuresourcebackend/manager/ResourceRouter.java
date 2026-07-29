@@ -17,6 +17,7 @@ import com.yzh.aizhikuresourcebackend.manager.upload.document.DocumentPreviewSer
 import com.yzh.aizhikuresourcebackend.service.DocumentService;
 import com.yzh.aizhikuresourcebackend.service.PictureService;
 import com.yzh.aizhikuresourcebackend.service.VideoService;
+import com.yzh.aizhikuresourcebackend.service.review.AuditableResource;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Lazy;
@@ -446,5 +447,19 @@ public class ResourceRouter {
         String thumbnailUrl = map.get("thumbnailUrl") != null ? map.get("thumbnailUrl").toString() : null;
         fillDocumentThumbnail(resourceInfo, thumbnailUrl, toInteger(map.get("reviewStatus")), map.get("visibility") != null ? map.get("visibility").toString() : null);
         return resourceInfo;
+    }
+
+    /**
+     * 获取 AuditableResource 接口（返回 Picture/Document/Video，均已实现该接口）
+     * 用于跨空间共享前置校验：拿到 reviewStatus 判断资源是否审核通过
+     */
+    public AuditableResource getAuditableResource(String targetType, Long targetId) {
+        ResourceTypeEnum typeEnum = ResourceTypeEnum.getByValue(targetType);
+        if (typeEnum == null) return null;
+        return switch (typeEnum) {
+            case PICTURE -> pictureService.getById(targetId);
+            case DOCUMENT -> documentService.getById(targetId);
+            case VIDEO -> videoService.getById(targetId);
+        };
     }
 }

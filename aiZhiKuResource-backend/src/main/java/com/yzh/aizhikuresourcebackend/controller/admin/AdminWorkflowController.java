@@ -8,6 +8,7 @@ import com.yzh.aizhikuresourcebackend.config.auth.UserContext;
 import com.yzh.aizhikuresourcebackend.constant.UserConstant;
 import com.yzh.aizhikuresourcebackend.domain.dto.workflow.*;
 import com.yzh.aizhikuresourcebackend.domain.entity.WorkflowDefinition;
+import com.yzh.aizhikuresourcebackend.domain.entity.WorkflowInstance;
 import com.yzh.aizhikuresourcebackend.domain.vo.workflow.WorkflowApprovalVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.workflow.WorkflowInstanceVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.workflow.WorkflowStatsVO;
@@ -67,6 +68,22 @@ public class AdminWorkflowController {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR, "请求参数不能为空");
         workflowService.cancelPendingWorkflow(request.getBizType(), request.getBizId(), request.getReason());
         return ResultUtils.success(true);
+    }
+
+    /**
+     * 发起跨空间共享（私人空间资源 → 团队空间）
+     * <p>
+     * 权限：任何登录用户均可发起（service 层内部校验申请人是否为资源 owner + 空间类型合法性）
+     * 无需 @AuthCheck 注解，JwtInterceptor 已拦截未登录用户。
+     */
+    @PostMapping("/crossSpaceShare")
+    public BaseResponse<Long> crossSpaceShare(@RequestBody @Valid CrossSpaceShareRequest request) {
+        Long applicantId = UserContext.getUserId();
+        ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR, "请求参数不能为空");
+        WorkflowInstance instance = workflowService.startCrossSpaceShareAudit(
+                request.getSourceBizType(), request.getSourceBizId(),
+                applicantId, request.getSourceSpaceId(), request.getTargetSpaceId());
+        return ResultUtils.success(instance.getId());
     }
 
 
@@ -156,9 +173,9 @@ public class AdminWorkflowController {
      * 获取工作流审批统计（按状态分组计数：待审批/已通过/已拒绝/已取消）
      */
     @GetMapping("/instance/stats")
-    public BaseResponse<WorkflowStatsVO> getWorkflowStats() {
+    public BaseResponse<WorkflowStatsVO> getWorkflowStats(@RequestParam(required = false) Long spaceId) {
         Long viewerId = UserContext.getUserId();
-        WorkflowStatsVO stats = workflowInstanceService.getStats(viewerId);
+        WorkflowStatsVO stats = workflowInstanceService.getStats(viewerId, spaceId);
         return ResultUtils.success(stats);
     }
 }

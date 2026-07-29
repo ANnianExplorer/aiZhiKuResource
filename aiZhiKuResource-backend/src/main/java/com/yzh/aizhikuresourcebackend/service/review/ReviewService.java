@@ -10,12 +10,21 @@ import com.yzh.aizhikuresourcebackend.domain.entity.User;
  **/
 public interface ReviewService {
     /**
-     * 填充审核信息
+     * 填充审核信息（上传场景，无 prevVisibility）
      *
      * @param resource  可审核资源（Picture / Document / Video）
      * @param loginUser 当前操作用户
      */
     void fillReviewInfo(AuditableResource resource, User loginUser);
+
+    /**
+     * 填充审核信息（编辑场景，传 prevVisibility 避免已审核通过的资源被重新打回 REVIEWING）
+     *
+     * @param resource       可审核资源（编辑后的快照，visibility 已变更）
+     * @param loginUser      当前操作用户
+     * @param prevVisibility 编辑前的可见性（captured before visibility change）
+     */
+    void fillReviewInfo(AuditableResource resource, User loginUser, String prevVisibility);
 
     /**
      * 判断是否需要进入待审核

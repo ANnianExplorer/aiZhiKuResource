@@ -391,6 +391,12 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         // 判断是否存在
         Picture oldPicture = this.getById(pictureEditRequest.getId());
         ThrowUtils.throwIf(oldPicture == null, ErrorCode.NOT_FOUND_ERROR, "图片不存在");
+
+        // 必须在 copyProperties 覆盖字段之前捕获旧可见性，否则 copyProperties 会先把请求里的新 visibility
+        // 覆盖到 oldPicture 上，导致后面"捕获旧值"读到的其实是新值（会让 fillReviewInfo 误判为
+        // "已经是 shared 且已审核通过"而跳过审核，即使这次编辑实际上是从 private/team 改成 shared）
+        final String prevVisibility = oldPicture.getVisibility();
+
         // 在此处将实体类和 DTO 进行转换
         // Picture picture = new Picture();
         BeanUtils.copyProperties(pictureEditRequest, oldPicture);
@@ -421,10 +427,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         // 权限校验，已经改为Sa-Token注解进行校验
         // checkPictureSpaceAuth(loginUser, oldPicture);
 
-        // 可见性校验
-        // ① 必须在修改 visibility 之前捕获旧值
-        final String prevVisibility = oldPicture.getVisibility();
-
+        // 可见性校验（prevVisibility 已在方法开头、copyProperties 之前捕获）
         String visibility = pictureEditRequest.getVisibility();
         if (StrUtil.isNotBlank(visibility)) {
             ThrowUtils.throwIf(!ResourceVisibilityEnum.getValues().contains(visibility),
@@ -432,8 +435,8 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
             reviewService.validateVisibility(visibility, oldPicture.getSpaceId());
             oldPicture.setVisibility(visibility);
         }
-        // 添加审核信息
-        reviewService.fillReviewInfo(oldPicture, loginUser);
+        // 添加审核信息（编辑场景：传 prevVisibility 避免已审核通过的资源被重新打回 REVIEWING）
+        reviewService.fillReviewInfo(oldPicture, loginUser, prevVisibility);
         // 操作数据库
         // 编辑元信息不删 COS 文件（文件变更走 uploadPicture 的 clearPictureFile）
         transactionTemplate.execute(status -> {

@@ -45,9 +45,29 @@ public class ReviewServiceImpl implements ReviewService {
      */
     @Override
     public void fillReviewInfo(AuditableResource resource, User loginUser) {
+        fillReviewInfo(resource, loginUser, null);
+    }
+
+    /**
+     * 填充审核信息（编辑场景）
+     *
+     * @param resource       可审核资源（编辑后的快照，visibility 已变更）
+     * @param loginUser      当前操作用户
+     * @param prevVisibility 编辑前的可见性
+     */
+    @Override
+    public void fillReviewInfo(AuditableResource resource, User loginUser, String prevVisibility) {
         ThrowUtils.throwIf(loginUser == null, ErrorCode.NOT_LOGIN_ERROR, "请先登录");
 
-        if (requiresReview(resource, loginUser)) {
+        // 编辑场景：用 requiresReviewOnEdit 避免已审核通过的资源被重新打回 REVIEWING
+        boolean needReview;
+        if (prevVisibility != null) {
+            needReview = requiresReviewOnEdit(resource, prevVisibility, loginUser);
+        } else {
+            needReview = requiresReview(resource, loginUser);
+        }
+
+        if (needReview) {
             resource.setReviewStatus(ReviewStatusEnum.REVIEWING.getValue());
             // 注意：不在此处创建工作流实例。
             // 工作流创建由 ReviewWorkflowBridge 在事务提交后触发（见 §3.3）
@@ -87,6 +107,27 @@ public class ReviewServiceImpl implements ReviewService {
         }
         // 私有空间或团队空间 + SHARED → 都需要审核
         return true;
+    }
+
+    /**
+     * 判断编辑时是否需要触发重新审核（比 requiresReview 更精确，考虑可见性变更）
+     *
+     * @param resource       编辑后的资源快照
+     * @param prevVisibility 编辑前的可见性
+     * @param loginUser      当前用户
+     * @return true=需要审核，false=自动通过
+     */
+    public boolean requiresReviewOnEdit(AuditableResource resource, String prevVisibility, User loginUser) {
+        // 可见性没变成 shared → 不需要审核
+        if (!ResourceVisibilityEnum.SHARED.getValue().equals(resource.getVisibility())) {
+            return false;
+        }
+        // 原来就是 shared 且已审核通过 → 编辑元信息不触发重新审核
+        if (ResourceVisibilityEnum.SHARED.getValue().equals(prevVisibility)
+                && Objects.equals(resource.getReviewStatus(), ReviewStatusEnum.PASS.getValue())) {
+            return false;
+        }
+        return requiresReview(resource, loginUser);
     }
 
     /**

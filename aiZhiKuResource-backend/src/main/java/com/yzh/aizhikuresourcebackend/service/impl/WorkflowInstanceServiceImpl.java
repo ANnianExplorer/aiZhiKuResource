@@ -72,6 +72,9 @@ public class WorkflowInstanceServiceImpl extends ServiceImpl<WorkflowInstanceMap
     @Resource
     private SpaceUserMapper spaceUserMapper;
 
+    @Resource
+    private ResourceSpaceApplyService resourceSpaceApplyService;
+
     /**
      * 缓存用户所管理的空间ID
      */
@@ -158,6 +161,10 @@ public class WorkflowInstanceServiceImpl extends ServiceImpl<WorkflowInstanceMap
         if (CollectionUtils.isEmpty(records)) {
             return convertPage(page, Collections.emptyList());
         }
+
+        // 前置：resource_share 实例需要反查源资源信息
+        // 新增：跨空间共享审批，走独立分支，不进入下面的资源类型 switch
+        Map<Long, ResourceSpaceApply> shareApplyMap = resolveShareApplies(records);
 
         // 1. 批量查申请人
         Set<Long> applicantIds = records
@@ -273,6 +280,10 @@ public class WorkflowInstanceServiceImpl extends ServiceImpl<WorkflowInstanceMap
         }
 
         // 资源信息（resourceTitle / resourceThumbnail）
+        // 先处理 resource_share 实例：将 bizType/bizId 还原为源资源类型/ID，否则 loadSingleResourceInfo 找不到
+        if ("resource_share".equals(instance.getBizType())) {
+            resolveShareApplies(Collections.singletonList(instance));
+        }
         ResourceInfo info = loadSingleResourceInfo(instance);
         if (info != null) {
             vo.setResourceTitle(info.getTitle());
@@ -477,10 +488,11 @@ public class WorkflowInstanceServiceImpl extends ServiceImpl<WorkflowInstanceMap
     /**
      * 获取统计信息（管理端，系统管理员可查看所有，空间管理员仅可查看自己管理空间的）
      * @param viewerId 登录用户id
+     * @param spaceId 空间id
      * @return 统计信息
      */
     @Override
-    public WorkflowStatsVO getStats(Long viewerId) {
+    public WorkflowStatsVO getStats(Long viewerId, Long spaceId) {
         // 1. 校验用户
         ThrowUtils.throwIf(viewerId == null, ErrorCode.NO_AUTH_ERROR, "viewerId 不能为空");
         User viewer = userService.getById(viewerId);
@@ -491,7 +503,14 @@ public class WorkflowInstanceServiceImpl extends ServiceImpl<WorkflowInstanceMap
         wrapper.select("status", "count(*) as cnt").groupBy("status");
 
         // 仅管理员可查看所有，空间管理员仅可查看自己管理空间的，非管理员无权查看
-        if (!userService.isAdmin(viewer)) {
+        if (spaceId != null) {
+            // 明确指定了空间上下文（空间审批页发起的请求）：
+            // 无论系统角色是什么，只统计这一个空间；但要校验有没有权限看这个空间
+            boolean isSpaceAdmin = resolveManagedSpaceIds(viewerId).contains(spaceId);
+            ThrowUtils.throwIf(!isSpaceAdmin && !userService.isAdmin(viewer), ErrorCode.NO_AUTH_ERROR, "无权查看该空间的审批统计");
+            wrapper.eq("spaceId", spaceId);
+        } else if (!userService.isAdmin(viewer)) {
+            // 未指定空间上下文（系统管理页），非系统管理员按其管理的空间合集统计
             List<Long> managedSpaceIds = resolveManagedSpaceIds(viewerId);
             if (managedSpaceIds.isEmpty()) {
                 return emptyStats();
@@ -531,5 +550,33 @@ public class WorkflowInstanceServiceImpl extends ServiceImpl<WorkflowInstanceMap
         stats.setRejected(0L);
         stats.setCanceled(0L);
         return stats;
+    }
+
+    /**
+     * 批量反查 resource_share 类型实例的源资源信息，并注入到 records 中
+     * 不入表，只临时设置 bizType/bizId 字段供后续 batchLoadResourceInfo 使用
+     */
+    private Map<Long, ResourceSpaceApply> resolveShareApplies(List<WorkflowInstance> records) {
+        List<WorkflowInstance> shareInstances = records.stream()
+                .filter(r -> "resource_share".equals(r.getBizType()))
+                .toList();
+        if (shareInstances.isEmpty()) return Collections.emptyMap();
+
+        Set<Long> applyIds = shareInstances.stream()
+                .map(WorkflowInstance::getBizId)
+                .collect(Collectors.toSet());
+        Map<Long, ResourceSpaceApply> applyMap = resourceSpaceApplyService.listByIds(applyIds)
+                .stream()
+                .collect(Collectors.toMap(ResourceSpaceApply::getId, a -> a));
+
+        // 临时替换 bizType/bizId 为源资源类型/ID（仅本次查询用，不落库）
+        for (WorkflowInstance r : shareInstances) {
+            ResourceSpaceApply apply = applyMap.get(r.getBizId());
+            if (apply != null) {
+                r.setBizType(apply.getBizType());  // picture / document / video
+                r.setBizId(apply.getBizId());      // 源资源 ID
+            }
+        }
+        return applyMap;
     }
 }

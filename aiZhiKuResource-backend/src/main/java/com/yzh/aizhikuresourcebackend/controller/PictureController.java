@@ -3,6 +3,7 @@ package com.yzh.aizhikuresourcebackend.controller;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yzh.aizhikuresourcebackend.annotation.AuthCheck;
 import com.yzh.aizhikuresourcebackend.api.aliyun.model.CreateOutPaintingTaskResponse;
@@ -12,15 +13,17 @@ import com.yzh.aizhikuresourcebackend.api.imageSearch.so360.model.So360ImageSear
 import com.yzh.aizhikuresourcebackend.common.BaseResponse;
 import com.yzh.aizhikuresourcebackend.common.DeleteRequest;
 import com.yzh.aizhikuresourcebackend.common.ResultUtils;
+import com.yzh.aizhikuresourcebackend.config.CosClientConfig;
 import com.yzh.aizhikuresourcebackend.constant.UserConstant;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.*;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.aliKuoTu.CreatePictureOutPaintingTaskRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
-import com.yzh.aizhikuresourcebackend.config.CosClientConfig;
 import com.yzh.aizhikuresourcebackend.domain.entity.Space;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
+import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceVisibilityEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ReviewStatusEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.WorkFlowActionTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.vo.picture.PictureVO;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
@@ -35,10 +38,11 @@ import com.yzh.aizhikuresourcebackend.service.SpaceService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.beans.BeanUtils;
 import jakarta.validation.Valid;
+import org.springframework.beans.BeanUtils;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import com.yzh.aizhikuresourcebackend.mapper.ResourceSpaceApplyMapper;
 
 import java.util.List;
 
@@ -69,6 +73,9 @@ public class PictureController {
 
     @Resource
     private SpaceUserAuthManager spaceUserAuthManager;
+
+    @Resource
+    private ResourceSpaceApplyMapper resourceSpaceApplyMapper;
 
     /**
      * 上传图片接口
@@ -297,9 +304,24 @@ public class PictureController {
 //            }
             boolean hasPermission = StpKit.SPACE.hasPermission(SpaceUserPermissionConstant.RESOURCE_VIEW);
             ThrowUtils.throwIf(!hasPermission, ErrorCode.NO_AUTH_ERROR);
+            // 临时清空 spaceId，避免 getQueryWrapper 加无条件 spaceId = X 导致 OR 共享资源被滤掉
+            pictureQueryRequest.setSpaceId(null);
         }
 
-        Page<Picture> picturePage = pictureService.page(new Page<>(current, pageSize), pictureService.getQueryWrapper(pictureQueryRequest));
+        QueryWrapper<Picture> queryWrapper = pictureService.getQueryWrapper(pictureQueryRequest);
+        if (spaceId != null) {
+            List<Long> sharedInIds = resourceSpaceApplyMapper.selectSharedBizIds(
+                    ResourceTypeEnum.PICTURE.getValue(), spaceId, WorkFlowActionTypeEnum.APPROVE.getValue());
+            if (!sharedInIds.isEmpty()) {
+                queryWrapper.and(w -> w
+                        .eq("spaceId", spaceId)
+                        .or().in("id", sharedInIds));
+            } else {
+                queryWrapper.eq("spaceId", spaceId);
+            }
+        }
+        Page<Picture> picturePage = pictureService.page(new Page<>(current, pageSize), queryWrapper);
+
         Page<PictureVO> pictureVOPage = pictureService.getPictureVOPage(picturePage);
         return ResultUtils.success(pictureVOPage);
     }

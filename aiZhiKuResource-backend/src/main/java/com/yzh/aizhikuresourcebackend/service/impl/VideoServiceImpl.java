@@ -19,10 +19,7 @@ import com.yzh.aizhikuresourcebackend.domain.entity.Category;
 import com.yzh.aizhikuresourcebackend.domain.entity.Space;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.entity.Video;
-import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
-import com.yzh.aizhikuresourcebackend.domain.enums.ResourceVisibilityEnum;
-import com.yzh.aizhikuresourcebackend.domain.enums.ReviewStatusEnum;
-import com.yzh.aizhikuresourcebackend.domain.enums.TranscodeStatusEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.*;
 import com.yzh.aizhikuresourcebackend.domain.vo.tag.TagVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.video.UploadVideoResult;
 import com.yzh.aizhikuresourcebackend.domain.vo.video.VideoVO;
@@ -36,6 +33,7 @@ import com.yzh.aizhikuresourcebackend.manager.spaceAuth.constant.SpaceUserPermis
 import com.yzh.aizhikuresourcebackend.manager.upload.FileAccessService;
 import com.yzh.aizhikuresourcebackend.manager.upload.video.VideoProcessingStrategy;
 import com.yzh.aizhikuresourcebackend.manager.upload.video.VideoUploadTemplate;
+import com.yzh.aizhikuresourcebackend.mapper.ResourceSpaceApplyMapper;
 import com.yzh.aizhikuresourcebackend.mapper.VideoMapper;
 import com.yzh.aizhikuresourcebackend.service.*;
 import com.yzh.aizhikuresourcebackend.service.review.ReviewService;
@@ -110,6 +108,9 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
     @Resource
     private CommonCacheManager commonCacheManager;
 
+    @Resource
+    private ResourceSpaceApplyMapper resourceSpaceApplyMapper;
+
     // ── 配置 ──
     @Value("${video.upload.max-size:524288000}")  // 默认 500MB
     private long maxUploadSize;
@@ -176,6 +177,8 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
             Video existing = this.getOne(new LambdaQueryWrapper<Video>()
                     .eq(Video::getFileMd5, fileMd5)
                     .eq(Video::getUserId, userId)
+                    .eq(spaceId != null, Video::getSpaceId, spaceId)    // 有空间 → 同空间去重
+                    .isNull(spaceId == null, Video::getSpaceId)           // 公共库 → IS NULL 去重
                     .last("LIMIT 1"));
             if (existing != null) {
                 // 用户已经有了 该文件，直接复用相关的文件Url，删除新上传的 重复的 video 文件
@@ -420,8 +423,8 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
             video.setTags(JSONUtil.toJsonStr(tags));
         }
 
-        // 审核信息（对齐 DocumentServiceImpl.fillReviewInfo）
-        reviewService.fillReviewInfo(video, userService.getById(userId));
+        // 审核信息（编辑场景：传 prevVisibility 避免已审核通过的资源被重新打回 REVIEWING）
+        reviewService.fillReviewInfo(video, userService.getById(userId), prevVisibility);
         transactionTemplate.execute(status -> {
             boolean ok = this.updateById(video);
             ThrowUtils.throwIf(!ok, ErrorCode.OPERATION_ERROR, "编辑视频失败");
@@ -483,8 +486,8 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
         }
         oldVideo.setEditTime(new Date());
 
-        // 使用ReviewService添加审核信息
-        reviewService.fillReviewInfo(oldVideo, userService.getById(adminId));
+        // 使用ReviewService添加审核信息（编辑场景：传 prevVisibility 避免已审核通过的资源被重新打回 REVIEWING）
+        reviewService.fillReviewInfo(oldVideo, userService.getById(adminId), prevVisibility);
 
         // 如果tags更新了，审核信息加上管理员修改了tags
         if (tags != null && !JSONUtil.toJsonStr(tags).equals(oldTagsStr)) {
@@ -557,7 +560,23 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
         }
         // else：空间成员，保留请求原条件，可查看空间内全部视频
 
-        Page<Video> page = this.page(new Page<>(current, size), getQueryWrapper(request));
+        // 空间成员：临时清空 spaceId，避免 getQueryWrapper 加无条件 WHERE spaceId = X 导致 OR 共享资源被滤掉
+        if (spaceId != null && hasSpaceView) {
+            request.setSpaceId(null);
+        }
+        QueryWrapper<Video> queryWrapper = getQueryWrapper(request);
+        if (spaceId != null && hasSpaceView) {
+            List<Long> sharedInIds = resourceSpaceApplyMapper.selectSharedBizIds(
+                    ResourceTypeEnum.VIDEO.getValue(), spaceId, WorkFlowActionTypeEnum.APPROVE.getValue());
+            if (!sharedInIds.isEmpty()) {
+                queryWrapper.and(w -> w
+                        .eq("spaceId", spaceId)
+                        .or().in("id", sharedInIds));
+            } else {
+                queryWrapper.eq("spaceId", spaceId);
+            }
+        }
+        Page<Video> page = this.page(new Page<>(current, size), queryWrapper);
         return this.getVideoVOPage(page, request);
     }
 

@@ -14,6 +14,7 @@ import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.manager.ResourceRouter;
+import com.yzh.aizhikuresourcebackend.mapper.ResourceSpaceApplyMapper;
 import com.yzh.aizhikuresourcebackend.mapper.SpaceUserMapper;
 import com.yzh.aizhikuresourcebackend.mapper.WorkflowApprovalMapper;
 import com.yzh.aizhikuresourcebackend.mapper.WorkflowInstanceMapper;
@@ -21,6 +22,7 @@ import com.yzh.aizhikuresourcebackend.service.SpaceService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
 import com.yzh.aizhikuresourcebackend.service.WorkflowDefinitionService;
 import com.yzh.aizhikuresourcebackend.service.WorkflowService;
+import com.yzh.aizhikuresourcebackend.service.review.AuditableResource;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -49,6 +51,8 @@ public class WorkflowServiceImpl implements WorkflowService {
     private WorkflowInstanceMapper instanceMapper;
     @Resource
     private WorkflowApprovalMapper approvalMapper;
+    @Resource
+    private ResourceSpaceApplyMapper resourceSpaceApplyMapper;
     @Resource
     private ApplicationEventPublisher eventPublisher;
     @Resource
@@ -383,6 +387,78 @@ public class WorkflowServiceImpl implements WorkflowService {
         }
     }
 
+    /**
+     * 发起跨空间共享审批（独立方法，不走 resolveWorkflowTypeBySpace 的自动判定）
+     */
+    @Transactional(rollbackFor = Exception.class)
+    @Override
+    public WorkflowInstance startCrossSpaceShareAudit(
+            String sourceBizType, Long sourceBizId, Long applicantId,
+            Long sourceSpaceId, Long targetSpaceId) {
+
+        // 1. 校验：源资源存在且已是 PASS 状态（审核中/被拒的资源不允许发起分享）
+        ResourceInfo source = resourceRouter.getResourceInfo(sourceBizType, sourceBizId);
+        ThrowUtils.throwIf(source == null, ErrorCode.NOT_FOUND_ERROR, "源资源不存在");
+        // 通过 AuditableResource 接口查 reviewStatus（ResourceRouter 已有 getResourceInfo，但未返回 reviewStatus）
+        AuditableResource auditable = resourceRouter.getAuditableResource(sourceBizType, sourceBizId);
+        ThrowUtils.throwIf(auditable == null, ErrorCode.NOT_FOUND_ERROR, "源资源不存在");
+        ThrowUtils.throwIf(ReviewStatusEnum.PASS.getValue() != (auditable.getReviewStatus()),
+                ErrorCode.OPERATION_ERROR, "仅审核通过的资源可发起跨空间共享");
+
+        // ── 2. 校验源空间必须是私人空间 ──
+        Space sourceSpace = spaceService.getById(sourceSpaceId);
+        ThrowUtils.throwIf(sourceSpace == null, ErrorCode.NOT_FOUND_ERROR, "源空间不存在");
+        ThrowUtils.throwIf(SpaceTypeEnum.PRIVATE.getValue() != sourceSpace.getSpaceType(),
+                ErrorCode.OPERATION_ERROR, "仅私人空间的资源可发起跨空间共享，团队空间资源请直接在该空间内上传");
+
+        // ── 3. 校验目标空间存在且为团队空间 ──
+        Space targetSpace = spaceService.getById(targetSpaceId);
+        ThrowUtils.throwIf(targetSpace == null, ErrorCode.NOT_FOUND_ERROR, "目标空间不存在");
+        ThrowUtils.throwIf(SpaceTypeEnum.TEAM.getValue() != (targetSpace.getSpaceType()),
+                ErrorCode.PARAMS_ERROR, "目标空间必须是团队空间");
+
+        // ── 4. 校验发起人是源资源 owner ──
+        ThrowUtils.throwIf(!applicantId.equals(source.getAuthorId()),
+                ErrorCode.NO_AUTH_ERROR, "仅资源所有者可发起跨空间共享");
+
+        // ── 5. 防重复申请（同资源 + 同目标空间） ──
+        ResourceSpaceApply existing = resourceSpaceApplyMapper.selectOne(
+                new LambdaQueryWrapper<ResourceSpaceApply>()
+                        .eq(ResourceSpaceApply::getBizType, sourceBizType)
+                        .eq(ResourceSpaceApply::getBizId, sourceBizId)
+                        .eq(ResourceSpaceApply::getTargetSpaceId, targetSpaceId));
+        ThrowUtils.throwIf(existing != null, ErrorCode.PARAMS_ERROR, "已申请分享到该空间，请勿重复操作");
+
+        // ── 6. 插入 resource_space_apply（status=pending） ──
+        ResourceSpaceApply apply = new ResourceSpaceApply();
+        apply.setBizType(sourceBizType);
+        apply.setBizId(sourceBizId);
+        apply.setSourceSpaceId(sourceSpaceId);
+        apply.setTargetSpaceId(targetSpaceId);
+        apply.setApplicantId(applicantId);
+        apply.setStatus(WorkFlowInstanceStatusEnum.PENDING.getValue());
+        int insertRS = resourceSpaceApplyMapper.insert(apply);
+        ThrowUtils.throwIf(insertRS != 1, ErrorCode.SYSTEM_ERROR, "插入 resource_space_apply 失败");
+
+        // ── 7. 启动工作流 ──
+        WorkflowDefinition definition = definitionService.getByType(WorkFlowReviewTypeEnum.CROSS_SPACE_SHARE_REVIEW.getValue());
+        ThrowUtils.throwIf(definition == null, ErrorCode.PARAMS_ERROR, "工作流定义不存在或已禁用");
+
+        WorkflowInstance instance = new WorkflowInstance();
+        instance.setDefinitionId(definition.getId());
+        instance.setBizType("resource_share");
+        instance.setBizId(apply.getId());
+        instance.setApplicantId(applicantId);
+        instance.setSpaceId(targetSpaceId);
+        instance.setStatus(WorkFlowInstanceStatusEnum.PENDING.getValue());
+        instance.setCurrentStep(1);
+        int insertWFI = instanceMapper.insert(instance);
+        ThrowUtils.throwIf(insertWFI != 1, ErrorCode.SYSTEM_ERROR, "插入 workflow_instance 失败");
+
+        List<WorkflowStep> steps = definitionService.parseSteps(definition);
+        publishNotifyEvent(instance, steps.get(0));
+        return instance;
+    }
 
     /**
      * 异步通知审批人

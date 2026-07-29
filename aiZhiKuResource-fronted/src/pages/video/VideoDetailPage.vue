@@ -96,6 +96,22 @@
             <template #icon><EditOutlined /></template>
             编辑信息
           </a-button>
+          <a-button
+            v-if="canShareToTeamSpace"
+            type="primary"
+            ghost
+            @click="shareSpaceVisible = true"
+          >
+            <template #icon><SendOutlined /></template>
+            共享到团队空间
+          </a-button>
+          <a-button
+            v-if="isAlreadySharedToTeamSpace"
+            @click="onCancelTeamShare"
+          >
+            <template #icon><StopOutlined /></template>
+            取消共享到团队空间
+          </a-button>
           <a-popconfirm
             v-if="canDelete"
             title="确定要删除该视频吗？"
@@ -129,6 +145,17 @@
     </section>
 
     <ShareModal ref="shareModalRef" title="分享视频" :link="shareLink || ''" />
+    <ShareSpaceModal
+      :visible="shareSpaceVisible"
+      biz-type="video"
+      :biz-id="video.id"
+      :source-space-id="video.spaceId"
+      :resource-title="video.title || ''"
+      :visibility="video.visibility"
+      :review-status="video.reviewStatus"
+      @close="shareSpaceVisible = false"
+      @submitted="shareSpaceVisible = false"
+    />
   </div>
 </template>
 
@@ -142,11 +169,15 @@ import {
   ShareAltOutlined,
   EditOutlined,
   DeleteOutlined,
+  SendOutlined,
+  StopOutlined,
 } from '@ant-design/icons-vue'
+import { checkCrossSpaceShare } from '@/api/workflowController'
 import VideoPlayer from '@/components/video/player/VideoPlayer.vue'
 import InteractionBar from '@/components/resource/InteractionBar.vue'
 import CommentPanel from '@/components/resource/CommentPanel.vue'
 import ShareModal from '@/components/ShareModal.vue'
+import ShareSpaceModal from '@/components/workflow/ShareSpaceModal.vue'
 import { RESOURCE_TYPE, RESOURCE_VISIBILITY_MAP } from '@/constants/resource'
 import { SPACE_PERMISSION_ENUM } from '@/constants/space'
 import { createSpacePermissionChecker } from '@/utils/spacePermission'
@@ -159,7 +190,14 @@ const resourceTags = ref<API.TagVO[]>([])
 const categoryTree = ref<API.CategoryUserVO[]>([])
 const shareModalRef = ref()
 const shareLink = ref<string>()
-
+const shareSpaceVisible = ref(false)
+const crossSpaceShareInfo = ref<API.CrossSpaceShareCheckVO>({})
+const canShareToTeamSpace = computed(() => {
+  return !!video.value.spaceId && video.value.id != null && !crossSpaceShareInfo.value.shared
+})
+const isAlreadySharedToTeamSpace = computed(() => {
+  return !!video.value.spaceId && video.value.id != null && crossSpaceShareInfo.value.shared
+})
 const findCategoryPath = (
   nodes: API.CategoryUserVO[],
   targetId: number,
@@ -212,9 +250,26 @@ const loadVideo = async () => {
     if (res.data.data.tags) {
       resourceTags.value = res.data.data.tags.map((t) => (typeof t === 'string' ? { name: t } : t)) as API.TagVO[]
     }
+    fetchCrossSpaceShareCheck()
   } else {
     message.error('视频不存在或无权访问')
   }
+}
+
+const fetchCrossSpaceShareCheck = async () => {
+  if (!video.value.id) return
+  try {
+    const res = await checkCrossSpaceShare({ bizType: 'video', bizId: video.value.id })
+    if (res.data.code === 0 && res.data.data) {
+      crossSpaceShareInfo.value = res.data.data
+    }
+  } catch {
+    // 降级
+  }
+}
+
+const onCancelTeamShare = () => {
+  message.info('取消共享到团队空间功能开发中')
 }
 
 const loadCategoryTree = async () => {
@@ -430,8 +485,9 @@ onMounted(() => {
 .visibility-private { background: rgba(150, 150, 150, 0.12); color: #666; border: 1px solid rgba(150, 150, 150, 0.25); }
 
 .owner-actions {
-  display: flex;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
 }
 
 .category-breadcrumb {

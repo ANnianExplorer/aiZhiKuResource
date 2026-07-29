@@ -115,6 +115,22 @@
             <template #icon><EditOutlined /></template>
             编辑资源
           </a-button>
+          <a-button
+            v-if="canShareToTeamSpace"
+            type="primary"
+            ghost
+            @click="shareSpaceVisible = true"
+          >
+            <template #icon><SendOutlined /></template>
+            共享到团队空间
+          </a-button>
+          <a-button
+            v-if="isAlreadySharedToTeamSpace"
+            @click="onCancelTeamShare"
+          >
+            <template #icon><StopOutlined /></template>
+            取消共享到团队空间
+          </a-button>
           <a-popconfirm
             v-if="canDeletePicture"
             title="确定要删除该图片吗？"
@@ -157,6 +173,18 @@
 
     <ShareModal ref="shareModalRef" title="分享资源" :link="shareLink || ''" />
 
+    <!-- 跨空间共享弹窗 -->
+    <ShareSpaceModal
+      :visible="shareSpaceVisible"
+      biz-type="picture"
+      :biz-id="picture.id"
+      :source-space-id="picture.spaceId"
+      :resource-title="picture.name || ''"
+      :visibility="picture.visibility"
+      :review-status="picture.reviewStatus"
+      @close="shareSpaceVisible = false"
+      @submitted="shareSpaceVisible = false"
+    />
   </div>
 </template>
 
@@ -164,6 +192,7 @@
 import { deletePicture, getPictureVoById } from '@/api/pictureController'
 import { listCategoryForUser } from '@/api/categoryController'
 import { getResourceTags } from '@/api/tagController'
+import { checkCrossSpaceShare } from '@/api/workflowController'
 import { computed, onMounted, ref } from 'vue'
 import { message } from 'ant-design-vue'
 import { downloadImage, formatSize, toHexColor } from '@/utils'
@@ -174,8 +203,11 @@ import {
   ShareAltOutlined,
   DownloadOutlined,
   BackwardFilled,
+  SendOutlined,
+  StopOutlined,
 } from '@ant-design/icons-vue'
 import ShareModal from '@/components/ShareModal.vue'
+import ShareSpaceModal from '@/components/workflow/ShareSpaceModal.vue'
 import { SPACE_PERMISSION_ENUM } from '@/constants/space'
 import { RESOURCE_TYPE, RESOURCE_VISIBILITY_MAP } from '@/constants/resource'
 import { createSpacePermissionChecker } from '@/utils/spacePermission'
@@ -226,6 +258,7 @@ const fetchPictureDetail = async () => {
     if (res.data.code === 0 && res.data.data) {
       picture.value = res.data.data
       fetchResourceTags()
+      fetchCrossSpaceShareCheck()
     } else {
       message.error('获取图片详情失败，' + res.data.message)
       router.push({
@@ -334,6 +367,31 @@ const doDelete = async () => {
 const shareModalRef = ref()
 // 分享链接
 const shareLink = ref<string>()
+// 跨空间共享
+const shareSpaceVisible = ref(false)
+const crossSpaceShareInfo = ref<API.CrossSpaceShareCheckVO>({})
+const canShareToTeamSpace = computed(() => {
+  return !!picture.value.spaceId && picture.value.id != null && !crossSpaceShareInfo.value.shared
+})
+/** 已共享到团队空间，展示"取消共享"按钮 */
+const isAlreadySharedToTeamSpace = computed(() => {
+  return !!picture.value.spaceId && picture.value.id != null && crossSpaceShareInfo.value.shared
+})
+const fetchCrossSpaceShareCheck = async () => {
+  if (!picture.value.id) return
+  try {
+    const res = await checkCrossSpaceShare({
+      bizType: 'picture',
+      bizId: picture.value.id,
+    })
+    if (res.data.code === 0 && res.data.data) {
+      crossSpaceShareInfo.value = res.data.data
+    }
+  } catch {
+    // 降级：检查失败不影响页面
+  }
+}
+
 // 分享
 const doShare = () => {
   // 生成分享链接，这样写的好处是，当项目上线后，可以自动适配域名和协议（http或https）
@@ -351,6 +409,10 @@ const doDownload = () => {
     return
   }
   downloadImage(downloadUrl)
+}
+
+const onCancelTeamShare = () => {
+  message.info('取消共享到团队空间功能开发中')
 }
 
 // 返回
