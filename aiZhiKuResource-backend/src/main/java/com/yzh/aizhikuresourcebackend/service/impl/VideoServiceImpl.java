@@ -30,6 +30,7 @@ import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.manager.CosManager;
+import com.yzh.aizhikuresourcebackend.manager.cache.CommonCacheManager;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.StpKit;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.constant.SpaceUserPermissionConstant;
 import com.yzh.aizhikuresourcebackend.manager.upload.FileAccessService;
@@ -105,6 +106,9 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
     @Lazy
     @Resource
     private WorkflowService workflowService;
+
+    @Resource
+    private CommonCacheManager commonCacheManager;
 
     // ── 配置 ──
     @Value("${video.upload.max-size:524288000}")  // 默认 500MB
@@ -185,11 +189,19 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
             // 6. 事务内控制完成视频保持和空间信息更新（要判断是否有空间）
             // DB 落库 + 容量更新 + 标签等关联
             persisted = doPersistUpload(req, userId, uploadResult, videoId, oldFileSize, spaceId, oldCosKey);
+
+            // ↓ 新增：失效资源信息缓存（新上传无旧缓存，invalidate 无害）
+            commonCacheManager.invalidate(
+                    CommonCacheManager.CACHE_RESOURCE_INFO,
+                    ResourceTypeEnum.VIDEO.getValue() + ":" + persisted.getId(),
+                    CommonCacheManager.CacheLevel.LOCAL
+            );
         } finally {
             if (lock.isHeldByCurrentThread()) {
                 lock.unlock();
             }
         }
+
         // 7. 事务外副作用：发事件（触发 AI 审核、工作流、Elasticsearch 索引 等）
         // todo 发送事件，需要自定义 DocumentUploadedEvent 类，需自行定义（extends ApplicationEvent 或普通 POJO 均可）
         // applicationEventPublisher.publishEvent(new DocumentUploadedEvent(persisted));
@@ -347,6 +359,12 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
             return true;
         });
 
+        // 新增：失效资源信息缓存（资源已删除，避免后续命中脏缓存）
+        commonCacheManager.invalidate(
+                CommonCacheManager.CACHE_RESOURCE_INFO,
+                ResourceTypeEnum.VIDEO.getValue() + ":" + id,
+                CommonCacheManager.CacheLevel.LOCAL
+        );
         // 资源已物理删除，联动取消其可能存在的在途审核工作流，避免审核队列出现"僵尸审核"
         // 详见 Z-plan/D-upgrade/audit 审查报告 §2.4
         workflowService.cancelPendingWorkflow(ResourceTypeEnum.VIDEO.getValue(), id, "资源已删除");
@@ -417,6 +435,12 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
                 reviewWorkflowBridge.bridgeAfterCommit(video, userId, prevVisibility);
             }
         });
+        // 新增：失效资源信息缓存
+        commonCacheManager.invalidate(
+                CommonCacheManager.CACHE_RESOURCE_INFO,
+                ResourceTypeEnum.VIDEO.getValue() + ":" + video.getId(),
+                CommonCacheManager.CacheLevel.LOCAL
+        );
     }
 
 
@@ -480,6 +504,13 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
                 reviewWorkflowBridge.bridgeAfterCommit(oldVideo, adminId, prevVisibility);
             }
         });
+
+        // 新增：失效资源信息缓存
+        commonCacheManager.invalidate(
+                CommonCacheManager.CACHE_RESOURCE_INFO,
+                ResourceTypeEnum.VIDEO.getValue() + ":" + oldVideo.getId(),
+                CommonCacheManager.CacheLevel.LOCAL
+        );
     }
 
     /**

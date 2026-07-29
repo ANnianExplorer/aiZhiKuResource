@@ -34,6 +34,7 @@ import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.manager.CosManager;
+import com.yzh.aizhikuresourcebackend.manager.cache.CommonCacheManager;
 import com.yzh.aizhikuresourcebackend.manager.upload.FileAccessService;
 import com.yzh.aizhikuresourcebackend.manager.upload.picture.FilePictureUpload;
 import com.yzh.aizhikuresourcebackend.manager.upload.picture.PictureUploadTemplate;
@@ -115,6 +116,9 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
     @Lazy
     @Resource
     private WorkflowService workflowService;
+
+    @Resource
+    private CommonCacheManager commonCacheManager;
 
     /**
      * 上传图片
@@ -226,6 +230,12 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
             }
             return true;
         });
+        // ↓ 新增：失效资源信息缓存（新上传无旧缓存，invalidate 无害）
+        commonCacheManager.invalidate(
+                CommonCacheManager.CACHE_RESOURCE_INFO,
+                ResourceTypeEnum.PICTURE.getValue() + ":" + picture.getId(),
+                CommonCacheManager.CacheLevel.LOCAL
+        );
         // 事务提交之后再触发工作流创建判断（内部会检查 reviewStatus 是否为 REVIEWING，非 REVIEWING 直接 no-op）
         reviewWorkflowBridge.bridgeAfterCommit(picture, loginUser.getId(), null);
         return getPictureVO(picture, null);
@@ -359,7 +369,12 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
             // todo 更新 分类表中的资源数量，后续可以考虑优化一下
             return true;
         });
-
+        // 新增：失效资源信息缓存（资源已删除，避免后续命中脏缓存）
+        commonCacheManager.invalidate(
+                CommonCacheManager.CACHE_RESOURCE_INFO,
+                ResourceTypeEnum.PICTURE.getValue() + ":" + pictureId,
+                CommonCacheManager.CacheLevel.LOCAL
+        );
         // 资源已物理删除，联动取消其可能存在的在途审核工作流，避免审核队列出现"僵尸审核"
         // 详见 Z-plan/D-upgrade/audit 审查报告 §2.4
         workflowService.cancelPendingWorkflow(ResourceTypeEnum.PICTURE.getValue(), pictureId, "资源已删除");
@@ -429,6 +444,12 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
 
         // ② 事务提交之后再触发工作流创建判断（内部会检查 reviewStatus 是否为 REVIEWING，非 REVIEWING 直接 no-op）
         reviewWorkflowBridge.bridgeAfterCommit(oldPicture, loginUser.getId(), prevVisibility);
+        // 新增：失效资源信息缓存
+        commonCacheManager.invalidate(
+                CommonCacheManager.CACHE_RESOURCE_INFO,
+                ResourceTypeEnum.PICTURE.getValue() + ":" + oldPicture.getId(),
+                CommonCacheManager.CacheLevel.LOCAL
+        );
     }
 
     /**
@@ -633,6 +654,15 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         // 6. 更新数据库
         boolean update = this.updateBatchById(pictureList);
         ThrowUtils.throwIf(!update, ErrorCode.OPERATION_ERROR, "批量编辑图片失败");
+
+        // 新增：批量失效资源信息缓存（有标题变更的场景）
+        for (Picture picture : pictureList) {
+            commonCacheManager.invalidate(
+                    CommonCacheManager.CACHE_RESOURCE_INFO,
+                    ResourceTypeEnum.PICTURE.getValue() + ":" + picture.getId(),
+                    CommonCacheManager.CacheLevel.LOCAL
+            );
+        }
     }
 
     /**
@@ -1075,6 +1105,12 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
                 reviewWorkflowBridge.bridgeAfterCommit(picture, userId, prevVisibility);
             }
         });
+        // 新增：失效资源信息缓存
+        commonCacheManager.invalidate(
+                CommonCacheManager.CACHE_RESOURCE_INFO,
+                ResourceTypeEnum.PICTURE.getValue() + ":" + picture.getId(),
+                CommonCacheManager.CacheLevel.LOCAL
+        );
     }
 
     /**

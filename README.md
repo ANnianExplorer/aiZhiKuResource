@@ -135,6 +135,7 @@ AI 智库资源网站，一个支持图片、文档和视频的**多类型资源
 - **评论系统**：三层树结构（parentId / rootId / depth）、Redis Delta 点赞计数 + CASE WHEN 批量同步
 - **互动系统**：点赞/收藏 toggle、收藏夹管理、互动历史、管理端统计
 - **独立管理员平台**：`/admin/*` 路由、独立登录页、控制台、用户/图片/文档/视频/空间/分类/互动/评论管理
+- **审核工作流**：多步骤审批引擎 + `AuditableResource` 统一审核抽象 + 三端审批页面（用户端申请 / 空间管理员审批 / 系统管理员终审）
 - **多类型扩展架构**：`ResourceRouter` 路由中枢 + `ResourceCardModel` 前端适配器 + `featureFlag` 功能开关
 
 **后续计划**：资源共享审核工作流、视频多分辨率转码与下载、计数统计、AI 审核
@@ -222,7 +223,8 @@ aiZhiKuResource-fronted/src
 │   ├── resource/        #   资源组件（MixedResourceList / InteractionBar / UploadTargetFloat）
 │   ├── comment/         #   评论面板
 │   ├── global/          #   全局导航/头部
-│   └── tag/             #   标签组件
+│   ├── tag/             #   标签组件
+│   ├── workflow/        #   审批组件（InstanceTable / DetailDrawer / StepTimeline / ApproveModal…）
 ├── constants/           # 常量（picture / document / video / resource / space / credential / wechat）
 ├── layouts/             # BasicLayout（用户端）+ AdminLayout（管理端）
 ├── pages/               # 页面
@@ -315,6 +317,14 @@ aiZhiKuResource-backend/src/main/java/com/yzh/aizhikuresourcebackend
 - 标签共现网络（Redis ZSet 双向加权）
 - 定时重建（`rebuildAllTagResourceSets` 每小时）
 - `ResourceRouter` 扩展后文档/视频资源自动接入
+
+### 审核工作流（🆕）
+
+- **统一审核抽象**：`AuditableResource` 接口统一 Picture/Document/Video 的审核逻辑
+- **三段式审核判定**：公共库非管理员 → 待审；团队空间私有 → 自动通过；团队空间共享 → 待审
+- **工作流引擎**：`WorkflowServiceImpl` 驱动多步骤审批（公共库直审 / 团队空间两级审批），`@TransactionalEventListener` 事件驱动资源状态回写
+- **三端审批页面**：用户端 `MyWorkflowPage`（申请/撤回）· 空间管理端 `SpaceWorkflowApprovalPage`（审批/统计）· 系统管理端 `WorkflowManagePage`（全部实例/定义管理/统计）
+- **审批体验**：审核原因必填 + 快捷模板标签 + 二次确认弹窗 + 审批后即时刷新
 
 ### 互动体系
 
@@ -410,6 +420,8 @@ npm run openapi
 /my/likes                 我的点赞
 /my/favorites             我的收藏
 /my/comments              我的评论
+/interaction/workflow     我的审批申请
+/space/:id/approval       空间审批中心
 /about                    关于页面
 
 # 管理端（/admin/*）
@@ -424,13 +436,14 @@ npm run openapi
 /admin/categoryManage     分类管理
 /admin/interactionManage  互动管理
 /admin/commentManage      评论管理
+/admin/workflow           审批管理（实例 + 记录 + 统计）
+/admin/workflow-definition 审批定义管理
 ```
 
 ## 后续规划
 
 - **视频多分辨率转码**：FFmpeg 转 360p/720p/1080p 多清晰度 + 自适应码率切换（方案见 `Z-plan/D-upgrade/video/FFmpeg策略开发细节.md` P2 部分）
 - **视频下载功能**：保留原始文件 + 鉴权下载预签名 URL
-- **资源共享审核工作流**：私有资源申请 → 团队管理员审 → 系统管理员终审（方案已完备，见 §7）
 - **计数统计**：资源浏览量/下载量 Redis delta 递增 + 定时回写（方案已写，见 `Z-plan/D-upgrade/document/文档查看下载计数方案.md`）
 - **AI 审核**：多 Agent 并行审核（文本 + 图片 + 综合评估）
 - **标签清理**：`removeResourceTags` 删除资源时清理 `resource_tag` 关联

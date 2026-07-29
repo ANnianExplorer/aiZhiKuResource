@@ -33,6 +33,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
@@ -333,20 +335,25 @@ public class WorkflowInstanceServiceImpl extends ServiceImpl<WorkflowInstanceMap
      * 每种 bizType 对应一次 IN 查询（最多 3 次），不做跨表 JOIN
      */
     private Map<Long, ResourceInfo> batchLoadResourceInfo(List<WorkflowInstance> records) {
-        Map<Long, ResourceInfo> result = new HashMap<>();
+        Map<Long, ResourceInfo> result = new ConcurrentHashMap<>();
         Map<String, Set<Long>> typeToIds = records.stream()
                 .collect(Collectors.groupingBy(WorkflowInstance::getBizType,
                         Collectors.mapping(WorkflowInstance::getBizId, Collectors.toSet())));
 
         // 其实就可以通过 ResourceRouter 来获取资源信息，但为了避免跨表 JOIN，这里按 bizType 分组查询
         // 怎么避免循环查数据库
+        // 各 bizType 查询互不依赖，并行执行：`ResourceRouter` 加了缓存后大部分请求零 DB 查询，但各 `bizType` 之间仍可并行执行以进一步减少延迟
+        List<CompletableFuture<Void>> futures = new ArrayList<>(); // 存放异步任务
         for (Map.Entry<String, Set<Long>> entry : typeToIds.entrySet()) {
-            String bizType = entry.getKey();
-            Set<Long> bizIds = entry.getValue();
-            // 使用 ResourceRouter 查询资源信息
-            Map<Long, ResourceInfo> resourceInfoBatch = resourceRouter.getResourceInfoBatch(bizType, bizIds);
-            result.putAll(resourceInfoBatch);
+            futures.add(CompletableFuture.runAsync(() -> {
+                Map<Long, ResourceInfo> batch = resourceRouter.getResourceInfoBatch(
+                        entry.getKey(), entry.getValue());
+                result.putAll(batch);
+            }));
         }
+
+        // 等待所有任务完成
+        CompletableFuture.allOf(futures.toArray(new CompletableFuture[0])).join();
         return result;
     }
 

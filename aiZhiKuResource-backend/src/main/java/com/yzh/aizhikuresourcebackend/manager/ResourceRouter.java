@@ -1,30 +1,32 @@
 package com.yzh.aizhikuresourcebackend.manager;
 
 import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.collection.ConcurrentHashSet;
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.yzh.aizhikuresourcebackend.domain.entity.Document;
 import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
-import com.yzh.aizhikuresourcebackend.domain.entity.Video;
-import com.yzh.aizhikuresourcebackend.config.CosClientConfig;
 import com.yzh.aizhikuresourcebackend.domain.entity.ResourceInfo;
+import com.yzh.aizhikuresourcebackend.domain.entity.Video;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceVisibilityEnum;
+import com.yzh.aizhikuresourcebackend.manager.cache.CommonCacheManager;
 import com.yzh.aizhikuresourcebackend.manager.upload.FileAccessService;
 import com.yzh.aizhikuresourcebackend.manager.upload.document.DocumentPreviewService;
 import com.yzh.aizhikuresourcebackend.service.DocumentService;
 import com.yzh.aizhikuresourcebackend.service.PictureService;
 import com.yzh.aizhikuresourcebackend.service.VideoService;
-import org.springframework.context.annotation.Lazy;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
@@ -61,6 +63,12 @@ public class ResourceRouter {
     @Lazy
     private VideoService videoService;
 
+    @Resource
+    private CommonCacheManager commonCacheManager;
+
+    /** 资源信息缓存 TTL（分钟） */
+    private static final long RESOURCE_INFO_CACHE_TTL_MINUTES = 10;
+
     /**
      * 获取资源基本信息（单个）
      *
@@ -88,15 +96,66 @@ public class ResourceRouter {
      * @param targetIds  资源 ID集合
      * @return targetId → ResourceInfo 映射
      */
+    /*******************************************************************************************************************
+     * 批量获取资源基本信息（带 Caffeine 本地缓存）
+     *
+     * 执行流程：
+     *  1. 逐 key 查 CommonCacheManager(LOCAL) → 收集命中的
+     *  2. 未命中的 bizId 走原 DB 批量 IN 查询（最多 1 次/类型）
+     *  3. DB 结果逐条 put 回 CommonCacheManager
+     *  4. 合并缓存命中 + DB 结果，返回完整 Map
+     */
     public Map<Long, ResourceInfo> getResourceInfoBatch(String targetType, Set<Long> targetIds) {
+
+        // 0. 校验
         if (CollUtil.isEmpty(targetIds)) return Collections.emptyMap();
         ResourceTypeEnum typeEnum = ResourceTypeEnum.getByValue(targetType);
         if (typeEnum == null) return Collections.emptyMap();
-        return switch (typeEnum) {
-            case PICTURE -> batchGetPictureInfo(targetIds);
-            case DOCUMENT -> batchGetDocumentInfo(targetIds);
-            case VIDEO -> batchGetVideoInfo(targetIds);
-        };
+
+        // 1. 逐 key 查缓存，分离「命中」和「未命中」
+        Map<Long, ResourceInfo> result = new ConcurrentHashMap<>();
+        Set<Long> missedIds = new ConcurrentHashSet<>();
+
+        for (Long bizId : targetIds) {
+            String cacheKey = targetType + ":" + bizId;
+            ResourceInfo cached = commonCacheManager.get(
+                    CommonCacheManager.CACHE_RESOURCE_INFO,
+                    cacheKey,
+                    () -> null,                        // 仅查缓存，不触发 DB 加载
+                    CommonCacheManager.CacheLevel.LOCAL,
+                    RESOURCE_INFO_CACHE_TTL_MINUTES
+            );
+            if (cached != null) {
+                result.put(bizId, cached);
+            } else {
+                missedIds.add(bizId);
+            }
+        }
+
+        // 2. 未命中的走 DB 批量查询（复用原有 switch 分发）
+        if (!missedIds.isEmpty()) {
+            Map<Long, ResourceInfo> dbResult = switch (typeEnum) {
+                case PICTURE -> batchGetPictureInfo(missedIds);
+                case DOCUMENT -> batchGetDocumentInfo(missedIds);
+                case VIDEO -> batchGetVideoInfo(missedIds);
+                default -> Collections.emptyMap();
+            };
+
+            // 3. DB 结果写回缓存
+            for (Map.Entry<Long, ResourceInfo> entry : dbResult.entrySet()) {
+                result.put(entry.getKey(), entry.getValue());
+                String cacheKey = targetType + ":" + entry.getKey();
+                commonCacheManager.put(
+                        CommonCacheManager.CACHE_RESOURCE_INFO,
+                        cacheKey,
+                        entry.getValue(),
+                        CommonCacheManager.CacheLevel.LOCAL,
+                        RESOURCE_INFO_CACHE_TTL_MINUTES
+                );
+            }
+        }
+
+        return result;
     }
 
     /**

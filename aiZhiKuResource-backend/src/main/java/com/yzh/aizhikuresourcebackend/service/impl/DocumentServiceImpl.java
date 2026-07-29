@@ -15,7 +15,10 @@ import com.yzh.aizhikuresourcebackend.constant.SortFieldsConstant;
 import com.yzh.aizhikuresourcebackend.domain.dto.document.*;
 import com.yzh.aizhikuresourcebackend.domain.dto.tag.ResourceTagSetRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.tag.ResourceTagsQueryRequest;
-import com.yzh.aizhikuresourcebackend.domain.entity.*;
+import com.yzh.aizhikuresourcebackend.domain.entity.Category;
+import com.yzh.aizhikuresourcebackend.domain.entity.Document;
+import com.yzh.aizhikuresourcebackend.domain.entity.Space;
+import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceVisibilityEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ReviewStatusEnum;
@@ -26,6 +29,7 @@ import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.manager.CosManager;
+import com.yzh.aizhikuresourcebackend.manager.cache.CommonCacheManager;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.StpKit;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.constant.SpaceUserPermissionConstant;
 import com.yzh.aizhikuresourcebackend.manager.upload.FileAccessService;
@@ -101,6 +105,9 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
     @Lazy
     private ReviewWorkflowBridge reviewWorkflowBridge;
 
+    @Resource
+    private CommonCacheManager commonCacheManager;
+
     /**
      * 上传文档
      *
@@ -172,6 +179,13 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
             }
             // 6. DB 落库 + 空间容量更新 + 标签关联（事务内，全部本地操作，快）
             persisted = doPersistUpload(request, userId, uploadDocumentResult, documentId, spaceId, oldDocumentSize, oldCosKey);
+
+            // ↓ 新增：失效资源信息缓存（新上传无旧缓存，invalidate 无害）
+            commonCacheManager.invalidate(
+                    CommonCacheManager.CACHE_RESOURCE_INFO,
+                    ResourceTypeEnum.DOCUMENT.getValue() + ":" + persisted.getId(),
+                    CommonCacheManager.CacheLevel.LOCAL
+            );
         } finally {
             if (lock.isHeldByCurrentThread()) lock.unlock(); // 释放锁，原理是 isHoldByCurrentThread() 判断当前线程是否持有锁
         }
@@ -327,6 +341,12 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
                 reviewWorkflowBridge.bridgeAfterCommit(document, userId, prevVisibility);
             }
         });
+        // 新增：失效资源信息缓存
+        commonCacheManager.invalidate(
+                CommonCacheManager.CACHE_RESOURCE_INFO,
+                ResourceTypeEnum.DOCUMENT.getValue() + ":" + document.getId(),
+                CommonCacheManager.CacheLevel.LOCAL
+        );
     }
 
     /**
@@ -388,6 +408,12 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
                 reviewWorkflowBridge.bridgeAfterCommit(oldDocument, adminId, prevVisibility);
             }
         });
+        // 新增：失效资源信息缓存
+        commonCacheManager.invalidate(
+                CommonCacheManager.CACHE_RESOURCE_INFO,
+                ResourceTypeEnum.DOCUMENT.getValue() + ":" + oldDocument.getId(),
+                CommonCacheManager.CacheLevel.LOCAL
+        );
     }
 
     /**
@@ -558,13 +584,17 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
                     cosManager.deleteObjectAsync(cosKey);
                 }
             });
-
             // todo 更新 分类-标签-互动 中的资源相关信息，后续可以考虑优化一下
             // 删除相关的 资源 ，一些计数器和数据库记录就需要变更
             // 事务提交后再联动取消工作流（见下方 transactionTemplate.execute 返回处），避免事务未提交时资源查询不到
             return true;
         });
-
+        // 新增：失效资源信息缓存（资源已删除，避免后续命中脏缓存）
+        commonCacheManager.invalidate(
+                CommonCacheManager.CACHE_RESOURCE_INFO,
+                ResourceTypeEnum.DOCUMENT.getValue() + ":" + id,
+                CommonCacheManager.CacheLevel.LOCAL
+        );
         // 资源已物理删除，联动取消其可能存在的在途审核工作流，避免审核队列出现"僵尸审核"
         // 详见 Z-plan/D-upgrade/audit 审查报告 §2.4
         workflowService.cancelPendingWorkflow(ResourceTypeEnum.DOCUMENT.getValue(), id, "资源已删除");
@@ -674,8 +704,8 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
 
     /**
      * 单文档 VO 构建：用户端不返回原文件下载 url，预览/下载走独立接口按需签发
-     *      * @param preloadedTags     预加载的标签（批量场景传值，单查传 null 降级到逐条查）
-     *      * @param preloadedCategory 预加载的分类（同上）
+     * * @param preloadedTags     预加载的标签（批量场景传值，单查传 null 降级到逐条查）
+     * * @param preloadedCategory 预加载的分类（同上）
      */
     private DocumentVO buildVO(Document doc, boolean isPublic, Long viewerId, User prefetchedUser, List<TagVO> preloadedTags, Category preloadedCategory) {
         DocumentVO vo = DocumentVO.objToVo(doc);
@@ -783,12 +813,12 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
     /**
      * PictureService / DocumentService / VideoService 各自实现此方法
      * 由 WorkflowEventListener.onWorkflowComplete 调用
-     *
+     * <p>
      * 通过时：reviewStatus=PASS, publishTime=now, visibility 保持 SHARED
      * 拒绝时：reviewStatus=REJECT, visibility 精确回退到 prevVisibility
      *
-     * @param resourceId    资源 ID
-     * @param approved      是否通过
+     * @param resourceId     资源 ID
+     * @param approved       是否通过
      * @param prevVisibility 申请前的可见性（拒绝时回退用，可为 null → 回退到空间默认值）
      */
     @Transactional(rollbackFor = Exception.class)

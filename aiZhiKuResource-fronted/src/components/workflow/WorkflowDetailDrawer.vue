@@ -29,9 +29,19 @@
             {{ instance.resourceTitle }}
           </a>
           <span v-else class="resource-title deleted">资源已删除</span>
+          <!-- 申请人行 -->
+          <div class="resource-applicant">
+            <a-avatar
+              v-if="instance.applicant?.userAvatar"
+              :src="instance.applicant.userAvatar"
+              :size="20"
+            />
+            <UserOutlined v-else class="applicant-icon" />
+            <span class="applicant-name">{{ instance.applicant?.userName || '未知用户' }}</span>
+          </div>
+          <!-- 时间 + 空间行 -->
           <div class="resource-meta">
-            <span>申请人：{{ instance.applicant?.userName || '未知用户' }}</span>
-            <span>· {{ formatTime(instance.createTime) }}</span>
+            <span>{{ formatTime(instance.createTime) }}</span>
             <span v-if="instance.spaceName">· {{ instance.spaceName }}</span>
             <span v-else>· 公共库</span>
           </div>
@@ -121,7 +131,7 @@
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
-import { FileOutlined } from '@ant-design/icons-vue'
+import { FileOutlined, UserOutlined } from '@ant-design/icons-vue'
 import { getWorkflowInstanceById } from '@/api/workflowController'
 import { getWorkflowInstanceById1 as getWorkflowInstanceByIdAdmin } from '@/api/adminWorkflowController'
 import { cancelPendingWorkflow } from '@/api/workflowController'
@@ -353,8 +363,26 @@ watch(
   cursor: default;
 }
 
+.resource-applicant {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--az-text-secondary);
+}
+
+.applicant-icon {
+  font-size: 14px;
+  color: var(--az-text-tertiary);
+}
+
+.applicant-name {
+  font-weight: 500;
+}
+
 .resource-meta {
-  margin-top: 6px;
+  margin-top: 4px;
   font-size: 12px;
   color: var(--az-text-tertiary);
   line-height: 1.6;
