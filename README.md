@@ -12,9 +12,29 @@
 
 <div align="center">
   <img src="https://img.shields.io/badge/类型-图片_+_文档_+_视频-8A2BE2" alt="resource types" />
-  <img src="https://img.shields.io/badge/行数-~72K-333?logo=codefactor&logoColor=white" alt="code lines" />
-  <img src="https://img.shields.io/badge/文件-~480-333?logo=files&logoColor=white" alt="files" />
-  <img src="https://img.shields.io/badge/文档-61_篇-0B8043?logo=readthedocs&logoColor=white" alt="docs" />
+  <img src="https://img.shields.io/badge/行数-~77K-333?logo=codefactor&logoColor=white" alt="code lines" />
+  <img src="https://img.shields.io/badge/文件-~544-333?logo=files&logoColor=white" alt="files" />
+  <img src="https://img.shields.io/badge/文档-70_篇-0B8043?logo=readthedocs&logoColor=white" alt="docs" />
+  <img src="https://img.shields.io/badge/标签-v9.1-FF6600" alt="version" />
+</div>
+
+<div align="center">
+  <img src="https://img.shields.io/badge/Redisson-分布式锁-DC382D?logo=red&logoColor=white" alt="Redisson" />
+  <img src="https://img.shields.io/badge/审核工作流-多步骤审批-F7931E" alt="workflow" />
+  <img src="https://img.shields.io/badge/Spring_Event-事务事件驱动-6DB33F?logo=spring&logoColor=white" alt="Spring Event" />
+  <img src="https://img.shields.io/badge/WebSocket-实时协作-4FC08D" alt="WebSocket" />
+  <img src="https://img.shields.io/badge/LMAX_Disruptor-无锁环形缓冲-00BFFF" alt="Disruptor" />
+  <img src="https://img.shields.io/badge/布隆过滤器-防穿透-0B8043" alt="Bloom Filter" />
+  <img src="https://img.shields.io/badge/三级缓存-Caffeine_+_Redis-0052CC" alt="cache" />
+  <img src="https://img.shields.io/badge/模板方法-上传模板-6DB33F" alt="Template Method" />
+  <img src="https://img.shields.io/badge/策略模式-转码_+_登录-8A2BE2" alt="Strategy" />
+  <img src="https://img.shields.io/badge/门面模式-三级缓存-00BFFF" alt="Facade" />
+  <img src="https://img.shields.io/badge/事件驱动-工作流_+_Disruptor-F7931E" alt="Event Driven" />
+  <img src="https://img.shields.io/badge/AOP切面-权限_+_分布式锁-0052CC" alt="AOP" />
+  <img src="https://img.shields.io/badge/适配器模式-资源卡片统一-0B8043" alt="Adapter" />
+  <img src="https://img.shields.io/badge/责任链-登录策略-FF6600" alt="Chain" />
+  <img src="https://img.shields.io/badge/Switch路由-资源中枢-DC382D" alt="Switch Router" />
+  <img src="https://img.shields.io/badge/代理模式-缓存门面-4FC08D" alt="Proxy" />
 </div>
 
 AI 智库资源网站，一个支持图片、文档和视频的**多类型资源管理、共享与治理平台**，面向个人与团队。
@@ -29,7 +49,7 @@ AI 智库资源网站，一个支持图片、文档和视频的**多类型资源
 |------|------|
 | **ResourceRouter 路由中枢** | `switch(ResourceTypeEnum)` 统一路由图片/文档/视频，`getResourceInfo` / `getResourceInfoBatch` / `searchResourceIds` 三个入口覆盖标签查询、评论关联、互动数据全部场景——新增资源类型**只加 case 分支，不改调用方** |
 | **ResourceCardModel 泛型适配器** | 前端 `ResourceCardModel<T>` 统一卡片模型，`pictureToResourceCard` / `documentToResourceCard` / `videoToResourceCard` 各自适配 + `mergeResourceCards` 时间排序混排，`MixedResourceList.vue` 一套组件渲染多种资源 |
-| **featureFlag 功能开关** | `isFeatureReady(type)` 基于 `Set` 判断，`'video'` 注释掉即全局隐藏，导航/上传/搜索联动——未完成功能零泄露 |
+| **featureFlag 功能开关** | `isFeatureReady(type)` 基于 `Set` 判断，未完成类型注释掉即全局隐藏，导航/上传/搜索联动——未完成功能零泄露 |
 
 ### 文档模块
 
@@ -38,7 +58,6 @@ AI 智库资源网站，一个支持图片、文档和视频的**多类型资源
 | **三层鉴权统一入口** | `assertDocumentViewable(document, viewerId)` 被 `GET /get/vo`、`GET /preview/url`、`GET /download/url` 三端点共用——公开资源游客可看、空间内走 Sa-Token RBAC、私有仅所有者，一处修改全局生效 |
 | **三态 URL 分发** | `FileAccessService` 按场景路由：公开 → CDN 直链（永久）、私有下载 → COS 预签名（2h）、私有预览 → COS CI 预签名（30min）、Office → `doc-preview` HTML 服务端渲染——杜绝裸 URL 泄露 |
 | **上传 = 新增 + 修改合一** | `uploadDocument` 同时处理新建和修改：`request.id` 为空则新增，非空则加载旧记录、校验空间一致性、差值更新容量、afterCommit 删旧 COS 文件——一个接口覆盖两种场景 |
-| **智能审核判定** | `fillReviewInfo(document, user)` 根据空间类型自动决定审核状态：公共库非管理员 → 待审 + 异步审核申请；团队空间 → 自动通过；私有空间 → 自动通过 + 限制 visibility 不可设为 TEAM |
 | **SVG 封面降级链** | `getDocumentCoverUrl()` → `isBrowserLoadableUrl`（缩略图可用则直接用）→ `DOCUMENT_COVER_BY_FORMAT`（按格式返回 SVG 图标）→ `DEFAULT_DOCUMENT_COVER`（兜底）——三段降级保证封面永不缺失 |
 
 ### 视频模块
@@ -48,24 +67,28 @@ AI 智库资源网站，一个支持图片、文档和视频的**多类型资源
 | **模板方法 + 策略模式** | `VideoUploadTemplate`（抽象模板）→ `FileVideoUpload`（文件上传实现）；`VideoProcessingStrategy`（策略接口）→ `FfmpegVideoProcessingStrategy`（FFmpeg 实现，`@ConditionalOnProperty` 按配置激活）——上传与转码解耦，切换云点播只需加一个策略类 |
 | **FFmpeg HLS 转码** | 上传原始视频 → COS 存储 → FFmpeg 转码为 HLS（`.m3u8` + `.ts` 分片）→ COS 托管 → CDN 分发——浏览器通过 hls.js 播放，支持自适应码率 |
 | **CDN Type-D 时间戳鉴权** | 私有视频 HLS 播放使用 CDN Type-D 鉴权（一次签名覆盖 `.m3u8` + 所有 `.ts` 分片），而非逐对象预签名——播放体验流畅，安全性不降 |
-| **转码状态机** | `TranscodeStatusEnum`（PENDING → PROCESSING → COMPLETED / FAILED）+ `VideoReviewStatusEnum`（PENDING → APPROVED / REJECTED）——前端按状态展示转码进度遮罩，管理端按审核状态过滤 |
-| **N+1 查询优化** | `getVideoVOPage` 批量预加载用户信息 + `ResourceTagService.getResourceTagsBatch` 单 IN 查询获取所有视频标签——每页查询从 60+ 次降至 5 次 |
+| **转码状态机** | `TranscodeStatusEnum`（PENDING → PROCESSING → COMPLETED / FAILED） + 失败重试（最多 3 次，指数退避）——前端按状态展示转码进度遮罩 |
+| **N+1 查询优化** | `getVideoVOPage` 批量预加载用户信息 + `ResourceTagService.getResourceTagsBatch` 单 IN 查询获取所有视频标签 |
 
-### 事务与并发
-
-| 亮点 | 说明 |
-|------|------|
-| **TransactionTemplate 严格分层** | COS 上传（IO，事务外）→ Redisson 分布式锁 + SHA-256 秒传判定 → 事务内 DB 落库 + 空间原子操作 → `TransactionSynchronization.afterCommit` 异步删旧文件——杜绝"删了文件但 DB 回滚"和"DB 写成功但文件残留"两种不一致 |
-| **SHA-256 秒传** | 上传时计算文件 SHA-256 → `RedissonClient.getLock(CAS_LOCK_PREFIX + sha256)` → 查同用户是否已有相同哈希文件 → 有则复用 URL 并删除新上传的 COS 对象——并发上传同一文件时只有第一个落库，其余秒返回 |
-| **SQL 层原子容量约束** | `UPDATE space SET totalSize = totalSize + #{delta}, totalCount = totalCount + #{count} WHERE id = #{spaceId}`——check-then-act 合并为一条原子 UPDATE，InnoDB 行级锁天然防超容量，无需分布式锁 |
-
-### 缓存与计数
+### 审核工作流体系（🆕）
 
 | 亮点 | 说明 |
 |------|------|
-| **三级缓存门面** | `CacheManager` 接口 → `CaffeineCacheManager`（L1 本地热数据）+ `RedisCacheManager`（L2 分布式）+ `CommonCacheManager`（统一 facade）——业务层只依赖 `CommonCacheManager`，底层切换对上层透明 |
+| **AuditableResource 统一审核抽象** | Picture/Document/Video 三个 Entity 实现同一接口，`ReviewService.fillReviewInfo()` 三段式判定：公共库管理员自动通过/非管理员待审、团队空间非 SHARED 自动通过、团队空间 SHARED 待审——统一三资源审核入口 |
+| **多步骤工作流引擎** | `WorkflowServiceImpl` 驱动审批流程（公共库直审 / 团队空间两级审批），`WorkflowInstance` 追踪当前步骤、审批记录、AI 建议；`pendingKey` 生成列+唯一索引防止重复实例 |
+| **事件驱动资源回写** | `@TransactionalEventListener(phase = AFTER_COMMIT)` + `@Transactional(REQUIRES_NEW)`——工作流事务提交后才更新资源审核状态，二者互不干扰 |
+| **三端审批页面** | 用户端 `MyWorkflowPage`（申请/撤回）· 空间管理端 `SpaceWorkflowApprovalPage`（审批/统计）· 系统管理端 `WorkflowManagePage`（全部实例/定义管理/统计）——覆盖完整审批链路 |
+| **审核统计与定义管理** | `GET /admin/workflow/instance/stats` 聚合统计 + `WorkflowDefinition` 模板 CRUD（步骤可配置、启用/停用、按范围筛选） |
+
+### 缓存系统
+
+| 亮点 | 说明 |
+|------|------|
+| **三级缓存门面** | `CacheManager` 接口 → `CaffeineCacheManager`（L1 本地热数据）+ `RedisCacheManager`（L2 分布式）+ `CommonCacheManager`（统一 facade）——业务层只依赖 `CommonCacheManager`，LOCAL/DISTRIBUTED/BOTH 三种策略按需切换 |
+| **布隆过滤器防穿透** | `ResourceExistenceBloomFilter` 在 `ResourceRouter.getResourceInfo()` 前做"一定不存在"拦截，避免无效 ID 打穿缓存直击 DB；`@PostConstruct` 异步初始化 + `@Scheduled` 兜底扫描补齐遗漏数据 |
+| **缓存击穿/雪崩防护** | Caffeine `get(key, mappingFunction)` 原子加载防止击穿；`expireMinutes` 追加 ±10%~20% 随机扰动，避免同一批数据集中失效雪崩；秒传锁改用不指定租期的 `lock()` 触发看门狗自动续期 |
 | **Redis Delta + CASE WHEN 回写** | 点赞/评论点赞/资源查看/标签计数统一模式：高频写操作只 INCR Redis key（带 TTL），定时任务 `drainCounters` 后一条 `CASE WHEN` SQL 批量同步——避免高频 UPDATE 击穿 DB |
-| **标签查询双路径** | `searchResourceIdsByTags`：优先 Redis `SINTER`/`SMEMBERS`（毫秒级）→ 未命中降级 SQL `GROUP BY target_id HAVING COUNT(DISTINCT tag_id) = N`（兜底）——热数据走缓存、冷数据不走缓存穿透 |
+| **Redis WAL 增量可靠性** | Delta 计数器增加独立 WAL key 保存增量快照，解决 `@Transactional` 无法覆盖 Redis 操作的原子性问题——确保 DB 同步失败后可恢复 |
 
 ### 标签系统
 
@@ -74,6 +97,16 @@ AI 智库资源网站，一个支持图片、文档和视频的**多类型资源
 | **全量替换 + Redis 增量同步** | `setResourceTags` 单事务内完成"删旧关联 → 插新关联 → Redis delta 增减 → 共现对更新"四步——保证 DB 与 Redis 计数最终一致 |
 | **标签共现网络** | 打标时对标签对 `(a, b)` 双向 `ZINCRBY tag:related:{a} 1 b`，30 天 TTL 自动过期冷数据——`ZREVRANGE` 取 Top-N 相关标签支撑"相关推荐"功能 |
 | **定时全量重建** | `rebuildAllTagResourceSets` 每小时从 `resource_tag` 表全量重建 `SET tag:resources:{tagId}:{targetType}`，修复 Redis 与 DB 不一致——Set 用于交集查询加速 |
+
+### 事务与并发
+
+| 亮点 | 说明 |
+|------|------|
+| **TransactionTemplate 严格分层** | COS 上传（IO，事务外）→ Redisson 分布式锁 + SHA-256 秒传判定 → 事务内 DB 落库 + 空间原子操作 → `TransactionSynchronization.afterCommit` 异步删旧文件——杜绝"删了文件但 DB 回滚"和"DB 写成功但文件残留"两种不一致 |
+| **SHA-256 秒传** | 上传时计算文件 SHA-256 → `RedissonClient.getLock(CAS_LOCK_PREFIX + sha256)` → 查同用户是否已有相同哈希文件 → 有则复用 URL 并删除新上传的 COS 对象——并发上传同一文件时只有第一个落库，其余秒返回 |
+| **SQL 层原子容量约束** | `UPDATE space SET totalSize = totalSize + #{delta}, totalCount = totalCount + #{count} WHERE id = #{spaceId}`——check-then-act 合并为一条原子 UPDATE，InnoDB 行级锁天然防超容量，无需分布式锁 |
+| **空间配额 TOCTOU 修复** | 三类资源的空间校验统一走 `spaceService.updateSpaceUsedSize` 原子增减，替换原 check-then-act 模式，根除读写竞态 |
+| **@DistributedScheduledLock 集群互斥** | 自定义注解 + AOP 切面，基于 Redisson `tryLock` 确保定时任务在多实例下只执行一次——已应用于布隆过滤器扫描、标签重建、微信推送重试、旧记录清理 |
 
 ### 实时协作
 
@@ -91,54 +124,134 @@ AI 智库资源网站，一个支持图片、文档和视频的**多类型资源
 | **多登录策略** | `PasswordLoginStrategy` / `EmailLoginStrategy` / `PhoneLoginStrategy` + 微信 QR 登录——策略模式，新增登录方式只需加一个类 |
 | **密码平滑升级** | 新用户 BCrypt，老用户 MD5(salt="yzh") → 登录成功后自动升级为 BCrypt 并写回 DB——零停机迁移 |
 
+### 通知推送
+
+| 亮点 | 说明 |
+|------|------|
+| **微信模板消息推送** | 基于 WxJava `WxMpTemplateMsgService`，审核通过/拒绝/待审批/撤回全链路推送，`@Async("notificationExecutor")` 异步执行、静默降级 |
+| **幂等去重** | 业务层 `alreadyPushed()` 快速路径 + DB 层 `uk_biz_event` 唯一约束兜底——双重保证不会重复推送 |
+| **指数退避重试** | 失败后按 5min → 15min → 30min 递增重试，最多 3 次；`WechatPushScheduledTask` 每 10 分钟扫描待重试记录 |
+| **Mock 模式** | `wechatMpConfig.isMockEnabled()` 开关，本地开发跳过真实微信 API 调用，日志打印推送内容 |
+
 ### 前端工程
 
 | 亮点 | 说明 |
 |------|------|
 | **OpenAPI 自动生成客户端** | `npm run openapi` → `@umijs/openapi` 读取后端 Knife4j spec → 生成 `src/api/` 下 TypeScript 类型 + 请求函数——前后端接口契约自动同步，杜绝手写 API 层 |
 | **axios 队列式 Token 刷新** | 首个 401 → 发起 `/user/refresh-token`，并发 401 排队等待→拿到新 token 后批量重放——多标签页同时过期不触发多次刷新 |
-| **双外壳路由** | `BasicLayout`（用户端资源浏览/上传/空间/互动）+ `AdminLayout`（独立管理端 `/admin/*`）——`router.beforeEach` 按 `meta.layout` 分发，`meta.access` 控制 NOT_LOGIN / USER / ADMIN 三级权限 |
+| **双外壳路由** | `BasicLayout`（用户端资源浏览/上传/空间/互动）+ `AdminLayout`（管理端 `/admin/*`）——`router.beforeEach` 按 `meta.layout` 分发，`meta.access` 控制 NOT_LOGIN / USER / ADMIN 三级权限 |
 | **CSS 变量主题体系** | `--az-*` 前缀变量（`--az-text-primary` / `--az-surface-muted` / `--az-border-subtle` 等）——全局统一换肤，毛玻璃卡片风格一致性保证 |
 
-## 项目代码量
+---
 
-| 分层 | 文件数 | 代码行数 | 说明 |
-|------|--------|---------|------|
-| 后端 Controller | 20 | — | 用户端 + 管理端接口（含 `DocumentController` 12 端点 + `VideoController` 10 端点） |
-| 后端 Service | 45 | — | 接口 + 实现（`VideoServiceImpl` / `DocumentServiceImpl` / `PictureServiceImpl` / `ResourceTagServiceImpl` 等） |
-| 后端 Mapper | 15 + 15 XML | — | MyBatis-Plus 数据访问层（含 `VideoMapper`） |
-| 后端 Entity / DTO / VO / Enums | 162 | — | DTO 88 个、VO 41 个、Entity 18 个、Enum 16 个（含视频相关） |
-| 后端 Manager | 47 | — | COS / 缓存 / 上传模板（含视频模板+FFmpeg策略）/ 空间认证 / 预览服务 / 登录策略 |
-| 后端 Config / Common / AOP | 25 | — | Spring 配置、JWT 拦截器、异常处理、权限注解 |
-| 后端 SQL / 配置 | 21 | — | 建表 SQL、application.yml、JSON 权限配置 |
-| **后端小计** | **333** | **~32,000** | Java 17 + Spring Boot 3.1.5 |
-| 前端 Pages | 34 | — | 含 4 个文档页面 + 3 个视频页面（上传/详情/列表/管理端）+ 空间/互动/图片页面 |
-| 前端 Components | 49 | — | 含 7+ 文档组件 + 6 视频组件（Card/List/SearchForm/Upload/Player）+ MixedResourceList |
-| 前端 Utils / Constants / Types / Stores | 19 | — | resourceAdapter / documentCover / featureFlag / resourceNavigation / video 常量等 |
-| 前端 API / Router / Layout / Styles / Config | 35 | — | OpenAPI 生成接口、路由、BasicLayout/AdminLayout、主题变量、构建配置 |
-| **前端小计** | **137** | **~40,000** | Vue 3 + Vite + TypeScript + Ant Design Vue |
-| **源码合计** | **~480** | **≈72,000** | 纯业务代码（不含 node_modules / target / .git） |
-| **方案文档** | **61** | **≈56,000** | Z-plan/ 技术方案与阶段记录 |
-| **项目总计** | **~541** | **≈128,000** | |
+## 项目数据
+
+| 指标 | 数值 |
+|------|------|
+| 开发周期 | 2026.04.11 — 2026.07.30（3.5 个月） |
+| Git 提交 | **106** 次 |
+| 版本迭代 | **9 个大版本、86 个标记版本**（v1.0 → v9.1，Upgrade1.0 → Upgrade5.9） |
+| 后端代码 | **392 个 Java 文件，38,058 行** |
+| 前端代码 | **152 个 Vue/TS/JS 文件，38,771 行** |
+| 源码小计 | **~544 个文件，≈77,000 行** |
+| 方案文档 | **70 篇，≈60,000 行**（Z-plan/ 全部技术方案与阶段记录） |
+| **项目总计** | **≈137,000 行** |
+
+### 后端分层
+
+| 分层 | 数量 |
+|------|------|
+| Controller | 22（用户端 13 + 管理端 5 + 空间端 4） |
+| Service 接口 | 33 |
+| Service 实现 | 27 |
+| Mapper 接口 / XML | 19 + 19 |
+| Entity | 23 |
+| DTO | 100 |
+| VO | 45 |
+| Enum | 18 |
+| Event | 4 |
+| Manager | 51（COS / 缓存 / 上传模板 / 空间认证 / 登录策略 / WebSocket / 资源路由） |
+| Config / AOP / Annotation | 23 |
+| 第三方 API 封装 | 13 |
+| Utils | 7 |
+
+### 前端分层
+
+| 分层 | 数量 |
+|------|------|
+| Pages | 39（用户端 22 + 管理端 17） |
+| Components | 56（workflow 8 / resource 7 / analyze 6 / tag 6 / picture 4 / video 3 / document 3 / login 3 / global 2 / common 1 / upload 1） |
+| Utils / Constants / Types / Stores | 20+ |
+| API（OpenAPI 生成） | 自动同步 |
+
+---
 
 ## 项目定位
 
-`aiZhiKuResource` 从"图片资源管理"起步，已扩展为**图片 + 文档 + 视频的三类型资源平台**，并为模板等资源类型预留完整架构。
+`aiZhiKuResource` 从"图片资源管理"起步，已扩展为**图片 + 文档 + 视频的三类型资源平台**，并为模板/素材/AI 资源预留完整架构。
 
-**当前已落地**：
+### 当前已落地
 
-- **图片资源**：上传、编辑、裁剪、AI 扩图、以图搜图、分享、下载、审核、CDN 分发
-- **文档资源**（v2.1）：上传（COS 秒传 + TransactionTemplate + afterCommit）、编辑、审核、删除、分页查询、COS CI 预览（PDF/DOC/DOCX）、下载预签名 URL
-- **视频资源**（v3.0）：上传（模板方法模式）、FFmpeg HLS 转码、hls.js 播放、CDN Type-D 鉴权、转码状态机、封面缩略图、审核流程
-- **个人空间与团队空间**：空间 CRUD、成员管理、容量统计、空间资源分析
-- **标签系统**：`resource_tag` 关联表 + Redis Set 交集查询 + 标签共现网络 + 定时 rebuild
-- **评论系统**：三层树结构（parentId / rootId / depth）、Redis Delta 点赞计数 + CASE WHEN 批量同步
-- **互动系统**：点赞/收藏 toggle、收藏夹管理、互动历史、管理端统计
-- **独立管理员平台**：`/admin/*` 路由、独立登录页、控制台、用户/图片/文档/视频/空间/分类/互动/评论管理
-- **审核工作流**：多步骤审批引擎 + `AuditableResource` 统一审核抽象 + 三端审批页面（用户端申请 / 空间管理员审批 / 系统管理员终审）
-- **多类型扩展架构**：`ResourceRouter` 路由中枢 + `ResourceCardModel` 前端适配器 + `featureFlag` 功能开关
+| 领域 | 功能 | 状态 |
+|------|------|------|
+| **图片资源** | 上传（文件/URL）、编辑、裁剪、AI 扩图、双源以图搜图、CDN 分发、审核 | ✅ 已完成 |
+| **文档资源** | 上传（秒传 + TransactionTemplate）、编辑、鉴权、预览（PDF/DOC/DOCX CDN/COS CI）、下载预签名、审核 | ✅ v2.1 完成 |
+| **视频资源** | 上传（模板方法 + 策略模式）、FFmpeg HLS 转码、hls.js 播放、CDN Type-D 鉴权、转码状态机（含失败重试）、审核 | ✅ v3.0 完成 |
+| **空间体系** | 个人/团队空间 CRUD、成员管理（viewer/editor/admin 三级）、容量原子增减、资源空间分析（ECharts + 词云） | ✅ 已落地 |
+| **标签系统** | `resource_tag` 关联表、Redis Set 交集查询、共现网络 ZSet、定时全量 rebuild、标签 CRUD + 热点排行 + 词云 | ✅ 已落地 |
+| **评论系统** | 三层树结构（parentId/rootId/depth ≤ 2）、Redis Delta 点赞计数 + CASE WHEN 批量同步、子回复分页、管理端审核 | ✅ 已落地 |
+| **互动系统** | 点赞/收藏 toggle、收藏夹 CRUD（含默认收藏夹）、互动历史统一页面 | ✅ 已落地 |
+| **三级缓存** | Caffeine（L1）+ Redis（L2）+ CommonCacheManager 门面、布隆过滤器防穿透、TTL 随机扰动防雪崩 | ✅ 已落地 |
+| **多体系登录** | 密码/邮箱/手机号/微信扫码四种登录方式、BCrypt 密码平滑升级、JWT 双 Token 无感刷新、策略模式扩展 | ✅ 已落地 |
+| **审核工作流** | `AuditableResource` 统一审核抽象、多步骤审批引擎（公共库直审/团队空间两级审批）、三端审批页面、事件驱动资源回写 | ✅ v5.0 完成 |
+| **微信通知推送** | 审核结果/待审批/撤回全链路推送、幂等去重、指数退避重试、Mock 模式、定时清理 | ✅ v9.0 完成 |
+| **集群基础设施** | `@DistributedScheduledLock` 注解 + AOP 分布式定时锁、布隆过滤器启动异步灌入 + 定时扫描兜底、秒传锁看门狗自动续期 | ✅ 已落地 |
+| **独立管理员平台** | `/admin/*` 独立路由、控制台、用户/图片/文档/视频/空间/分类/互动/评论/工作流/工作流定义管理 | ✅ 已落地 |
 
-**后续计划**：资源共享审核工作流、视频多分辨率转码与下载、计数统计、AI 审核
+### 后续计划
+
+- **视频多分辨率转码**：FFmpeg 转 360p/720p/1080p 多清晰度 + 自适应码率切换（方案见 `Z-plan/D-upgrade/video/FFmpeg策略开发细节.md` P2 部分）
+- **视频下载功能**：保留原始文件 + 鉴权下载预签名 URL
+- **计数统计**：资源浏览量/下载量 Redis delta 递增 + 定时回写（方案已写，见 `Z-plan/D-upgrade/document/文档查看下载计数方案.md`）
+- **AI 审核**：多 Agent 并行审核（文本 + 图片 + 综合评估）
+- **标签清理**：`removeResourceTags` 删除资源时清理 `resource_tag` 关联
+- **通知中心**：站内信收件箱 + 评论通知 + 系统通知（`comment_message` / `report` 表已设计）
+- **消息中心**：统一通知系统收件箱 + 6 种通知类型 + 未读数缓存
+- **后台统计看板**：接入真实数据
+- **API 限流**：Sentinel 四层限流防护
+
+---
+
+## 迭代历程
+
+### 版本演化
+
+```text
+v1.0                      图片资源管理（上传/编辑/CDN 分发）
+v2.x                      文档模块（上传/预览/鉴权）、独立管理员平台
+v3.x                      视频模块（FFmpeg HLS 转码/CDN Type-D/播放器）
+v4.x                      多体系登录（密码/邮箱/手机/微信）、双 Token 无感刷新
+v5.x                      工作流审核（AuditableResource/多步骤审批引擎/三端页面）
+v6.x - v7.x               缓存门面改造、评论互动完善、API 优化
+v8.x                      缓存一致性（布隆过滤器/分布式锁/雪崩防护）
+v9.x                      微信推送通知、集群定时锁增强
+```
+
+### 里程碑
+
+| 版本 | 时间 | 核心内容 |
+|------|------|----------|
+| **v1.0** | 2026-04 | 图片 CRUD + 上传/CDN 分发，项目初始化 |
+| **v2.1** | 2026-05 | 第三阶段与管理员平台：独立 AdminLayout、控制台、用户/空间管理、UI 改造（毛玻璃卡片风格） |
+| **v3.0** | 2026-05 | 文档模块完整落地：上传（秒传 + TransactionTemplate）、COS CI 预览、CDN/COS 预签名双态 URL 分发、三层鉴权统一入口 |
+| **v4.0** | 2026-06 | 多体系登录架构：JWT 双 Token（access + refresh，队列式无感刷新）、策略模式（密码/邮箱/手机登录）、BCrypt 平滑升级 |
+| **v5.0** | 2026-06 | 微信扫码登录（轮询模式 + 事件回调）、邮箱/手机号登录完善、账号绑定体系（user_oauth 表） |
+| **v6.0** | 2026-06 | 评论系统完整落地（三层树结构、rootId 查询优化、子回复分页、管理端审核）、互动功能（点赞/收藏/收藏夹 CRUD）|
+| **v7.0** | 2026-06~07 | 标签系统（CRUD + Redis Set 交集 + 共现网络 + 定时 rebuild + 热点排行 + 词云）、分类系统（树形 CRUD + 资源数同步）|
+| **v8.0** | 2026-07 | 视频模块完整落地（模板方法 + FFmpeg HLS 转码 + 策略模式 + CDN Type-D + 转码状态机 + 审核）、文档/视频全面 CRUD、三级缓存门面（Caffeine + Redis + CommonCacheManager）、ResourceRouter 路由中枢 |
+| **v9.0** | 2026-07 | 审核工作流引擎完整落地（AuditableResource + WorkflowServiceImpl + 三端审批页面 + 事件驱动）、缓存一致性增强（布隆过滤器、TTL 随机化、看门狗自动续期）、@DistributedScheduledLock 集群互斥、空间配额 TOCTOU 修复、微信推送通知全链路 |
+
+---
 
 ## 项目截图
 
@@ -166,6 +279,8 @@ AI 智库资源网站，一个支持图片、文档和视频的**多类型资源
 
 ![后台管理页面](./Z-picture/后台管理页面.png)
 
+---
+
 ## 技术栈
 
 ### 前端
@@ -176,7 +291,7 @@ AI 智库资源网站，一个支持图片、文档和视频的**多类型资源
 | 路由/状态 | Vue Router、Pinia |
 | UI | Ant Design Vue 4 |
 | 图表 | ECharts / vue-echarts |
-| 图片处理 | cropper-next-vue / vue-cropper、vue3-colorpicker |
+| 图片处理 | cropper-next-vue、vue3-colorpicker |
 | 视频播放 | hls.js（HLS 自适应码率播放） |
 | 网络 | Axios（队列式 Token 刷新） |
 | 文档预览 | markdown-it |
@@ -189,23 +304,26 @@ AI 智库资源网站，一个支持图片、文档和视频的**多类型资源
 | 语言/框架 | Java 17、Spring Boot 3.1.5 |
 | ORM | MyBatis-Plus + 自定义 XML Mapper |
 | 数据库 | MySQL 8 |
-| 缓存 | Redis + Caffeine（多级缓存门面） |
-| 鉴权 | Sa-Token（空间 RBAC）+ JWT（用户身份，双 Token 刷新） |
+| 缓存 | Redis 7 + Caffeine（三级缓存门面：L1 本地 + L2 分布式 + 统一 facade） |
+| 鉴权 | Sa-Token（空间 RBAC）+ JWT（用户身份，双 Token 无感刷新） |
 | 文件存储 | 腾讯云 COS（含 CI 文档预览 + 图片压缩转 WebP） |
 | 视频转码 | FFmpeg（HLS 转码，策略模式可切换云点播） |
-| 消息推送 | 阿里云 SMS、SMTP 邮件 |
+| 消息推送 | 微信模板消息（WxJava）、阿里云 SMS、SMTP 邮件 |
 | 实时通信 | WebSocket + LMAX Disruptor（图片协同编辑） |
-| 工具库 | Hutool、Jsoup、Apache Commons Codec |
+| 分布式锁 | Redisson（秒传去重、定时任务集群互斥、布隆过滤器扫描） |
+| 工具库 | Hutool（缓存序列化）、Jsoup、Apache Commons Codec |
 | API 文档 | Knife4j / OpenAPI 3 |
+
+---
 
 ## 项目架构
 
 ```text
 aiZhiKu
-├── aiZhiKuResource-fronted/       # 前端 Vue 3 项目
-├── aiZhiKuResource-backend/       # 后端 Spring Boot 项目
-├── Z-plan/                        # 技术方案与阶段计划（58 篇）
-├── Z-picture/                     # README 展示截图
+├── aiZhiKuResource-fronted/       # 前端 Vue 3 项目（38,771 行）
+├── aiZhiKuResource-backend/       # 后端 Spring Boot 项目（38,058 行）
+├── Z-plan/                        # 技术方案与阶段计划（70 篇，60,000 行）
+├── Z-picture/                     # README 展示截图（6 张）
 └── README.md
 ```
 
@@ -213,33 +331,36 @@ aiZhiKu
 
 ```text
 aiZhiKuResource-fronted/src
-├── access/              # 路由权限控制（ACCESS_ENUM：NOT_LOGIN / USER / ADMIN）
+├── access/              # 路由权限（ACCESS_ENUM：NOT_LOGIN / USER / ADMIN）
 ├── api/                 # @umijs/openapi 生成的 TypeScript 接口客户端
 ├── assets/              # 静态资源
-├── components/          # 通用组件
-│   ├── document/        #   文档组件（Card / List / SearchForm / Upload / Preview / MarkdownPreview）
-│   ├── picture/         #   图片组件
-│   ├── video/           #   视频组件（Card / List / SearchForm / Upload / Player）
-│   ├── resource/        #   资源组件（MixedResourceList / InteractionBar / UploadTargetFloat）
-│   ├── comment/         #   评论面板
-│   ├── global/          #   全局导航/头部
-│   ├── tag/             #   标签组件
-│   ├── workflow/        #   审批组件（InstanceTable / DetailDrawer / StepTimeline / ApproveModal…）
-├── constants/           # 常量（picture / document / video / resource / space / credential / wechat）
+├── components/          # 56 个组件（8 大分类）
+│   ├── workflow/        #   8 个审批组件（InstanceTable / DetailDrawer / StepTimeline / ApproveModal…）
+│   ├── resource/        #   7 个资源组件（MixedResourceList / CommentPanel / InteractionBar…）
+│   ├── analyze/         #   6 个空间分析组件（ECharts 图表 + 词云）
+│   ├── tag/             #   6 个标签组件（管理端 / 选择 / 展示）
+│   ├── picture/         #   4 个图片组件（编辑 / 裁剪 / 展示）
+│   ├── video/           #   3 个视频组件（Card / List / Player）
+│   ├── document/        #   3 个文档组件（Card / List / Preview）
+│   ├── login/           #   3 个登录组件
+│   ├── global/          #   2 个全局组件（导航 / 浮窗）
+│   ├── common/          #   通用工具组件
+│   └── upload/          #   上传目标浮窗
+├── constants/           # 10+ 模块常量（picture / document / video / resource / space / workflow…）
 ├── layouts/             # BasicLayout（用户端）+ AdminLayout（管理端）
-├── pages/               # 页面
-│   ├── admin/           #   管理端（Dashboard / 图片管理 / 文档管理 / 视频管理 / 空间管理 / 互动管理 / 评论管理）
-│   ├── document/        #   文档页面（上传 / 详情 / 列表）
-│   ├── video/           #   视频页面（上传 / 详情 / 列表）
-│   ├── interaction/     #   互动页面（我的点赞 / 收藏 / 评论）
-│   ├── picture/         #   图片页面
-│   ├── space/           #   空间页面
-│   └── user/            #   登录注册 + 绑定
-├── router/              # 路由配置
-├── stores/              # Pinia 状态
-├── styles/              # 全局主题（CSS 变量 --az-* 前缀）
+├── pages/               # 39 个页面
+│   ├── admin/           #   17 个管理端页面
+│   ├── picture/         #   2 个图片页面
+│   ├── document/        #   3 个文档页面
+│   ├── video/           #   3 个视频页面
+│   ├── space/           #   4 个空间页面
+│   ├── interaction/     #   4 个互动页面
+│   └── user/            #   6 个用户页面
+├── router/              # 路由配置（所有路由扁平、eager 导入）
+├── stores/              # Pinia 状态（useLoginUserStore）
+├── styles/              # 全局主题（--az-* CSS 变量体系）
 ├── types/               # 前端类型（ResourceCardModel 泛型）
-└── utils/               # 工具函数（resourceAdapter / documentCover / featureFlag / resourceNavigation）
+└── utils/               # 工具函数（resourceAdapter / documentCover / featureFlag / spacePermission…）
 ```
 
 前端采用双外壳路由：
@@ -251,109 +372,49 @@ aiZhiKuResource-fronted/src
 
 ```text
 aiZhiKuResource-backend/src/main/java/com/yzh/aizhikuresourcebackend
-├── annotation/          # @AuthCheck 权限注解 + AOP 切面
+├── annotation/          # @AuthCheck、@DistributedScheduledLock、@SaSpaceCheckPermission
+├── aop/                 # AuthInterceptor + DistributedScheduledLockAspect（AOP 切面层）
 ├── api/                 # 第三方 API（阿里云 AI 扩图 / 百度以图搜图 / 360 以图搜图）
 ├── common/              # 通用响应（BaseResponse / ResultUtils / DeleteRequest）
-├── config/              # Spring Boot 配置 + auth（UserContext / JwtInterceptor）
-├── constant/            # 常量（UserConstant / FileConstant / ResourceTypeEnum）
-├── controller/          # 接口控制器（含 admin/ 子包 + VideoController）
-├── domain/              # dto/（88 个请求体） entity/（18 个实体） vo/（41 个视图） enums/（16 个枚举）
-├── exception/           # 全局异常处理（BusinessException / ErrorCode）
-├── manager/             # 基础设施层
-│   ├── CosManager           # COS 上传/下载/预签名/分片
-│   ├── cache/               # CacheManager → CaffeineCacheManager + RedisCacheManager + CommonCacheManager
-│   ├── upload/              # PictureUploadTemplate → FilePictureUpload / UrlPictureUpload
-│   │   ├── document/        # DocumentUploadTemplate → FileDocumentUpload + DocumentPreviewService
-│   │   └── video/           # VideoUploadTemplate → FileVideoUpload + VideoProcessingStrategy → FfmpegVideoProcessingStrategy
-│   ├── spaceAuth/           # Sa-Token 空间 RBAC（StpKit / SpaceUserAuthManager / @SaSpaceCheckPermission）
-│   ├── login/               # 登录策略（Password / Email / Phone）
-│   ├── websocket/           # WebSocket + Disruptor 图片协同编辑
-│   └── ResourceRouter       # 多类型资源路由中枢（图片 / 文档 / 视频）
-├── mapper/              # MyBatis-Plus Mapper 接口（+ XML 在 resources/mapper/）
-└── service/             # 业务服务层（接口 + impl/）
+├── config/              # Spring Boot 配置 + auth（JwtInterceptor / UserContext）
+│   ├── auth/            #   JWT 解析、用户上下文（UserContext、UserContextDTO）
+│   ├── request/         #   HttpRequestWrapperFilter（请求体缓存 + 重复读取）
+│   └── wx/              #   WxChatConfig、WxMpConfig（微信公众号配置）
+├── constant/            # 常量（UserConstant / FileConstant / SortFieldsConstant）
+├── controller/          # 22 个接口控制器
+│   ├── admin/           #   管理员端（Workflow / Comment / Tag / User / File）
+│   └── space/           #   空间端（Space / SpaceUser / SpaceAnalyze）
+├── domain/
+│   ├── dto/             #   100 个请求体
+│   ├── entity/          #   23 个数据库实体
+│   ├── vo/              #   45 个视图对象
+│   ├── enums/           #   18 个枚举
+│   └── event/           #   4 个工作流事件（Complete / Cancelled / StepAdvanced / Notify）
+├── exception/           # 全局异常处理（BusinessException / ErrorCode / GlobalExceptionHandler）
+├── manager/             # 基础设施层（51 个文件）
+│   ├── CosManager              # COS 上传/下载/预签名/分片
+│   ├── FileManager             # COS 上传 + 缩略图/压缩处理 + URL 上传下载
+│   ├── cache/                  # CommonCacheManager（Caffeine L1 + Redis L2 门面）
+│   ├── upload/picture/         # PictureUploadTemplate → FilePictureUpload / UrlPictureUpload
+│   ├── upload/document/        # DocumentUploadTemplate → FileDocumentUpload + DocumentPreviewService
+│   ├── upload/video/           # VideoUploadTemplate → FileVideoUpload + FfmpegVideoProcessingStrategy
+│   ├── spaceAuth/              # Sa-Token 空间 RBAC（StpKit / SpaceUserAuthManager）
+│   ├── login/                  # 登录策略（Password / Email / Phone）
+│   ├── websocket/              # WebSocket + LMAX Disruptor 图片协同编辑
+│   ├── FileAccessService       # URL 路由：公有 → CDN，私有 → COS 预签名
+│   ├── ResourceRouter          # 多类型资源路由中枢（switch 分发）
+│   ├── ResourceExistenceBloomFilter   # Redisson RBloomFilter 防缓存穿透
+│   └── ResourceBloomFilterRegistration # 启动初始化 + 定时兜底扫描
+├── mapper/              # 19 个 MyBatis-Plus 接口（+ 19 个 XML 在 resources/mapper/）
+├── service/             # 业务服务层
+│   ├── review/          #   AuditableResource 接口 + ReviewService 统一审核抽象
+│   ├── workflow/        #   WorkflowServiceImpl（引擎）+ WorkflowEventListener（事件监听）+ ReviewWorkflowBridge
+│   ├── *.java           #   33 个业务接口
+│   └── impl/            #   27 个业务实现
+└── utils/               # JwtUtils、ColorSimilarUtils 等工具
 ```
 
-## 核心功能
-
-### 图片资源
-
-- 本地上传 + URL 上传
-- COS CI 压缩转 WebP + 缩略图生成
-- 图片编辑（名称/简介/标签/分类） + 裁剪 + AI 扩图
-- 以图搜图（百度 / 360 双源）
-- 审核流程（待审核 → 通过/拒绝）
-- CDN 分发 + 预签名私有访问
-
-### 文档资源（v2.1 ✅）
-
-- 上传：`@RequestPart` MultipartFile → DocumentUploadTemplate → COS → SHA-256 秒传 → TransactionTemplate 事务落库
-- 预览：PDF/DOC/DOCX → COS CI `doc-preview` HTML 嵌入；TXT/MD → CDN 或短效预签名前端渲染
-- 下载：`generateDownloadUrl` 含 `assertDocumentViewable` 鉴权 → 2h 预签名 URL
-- 鉴权：`assertDocumentViewable` 统一三态（公开/空间成员/所有者）
-- 封面降级：后端缩略图 CI 参数可能失效 → 前端 `documentCover.ts` SVG 图标 + `@error` handler
-- 管理端：审核 `DocumentReviewRequest`、删除、列表查询
-
-### 视频资源（v3.0 ✅）
-
-- 上传：`@RequestPart` MultipartFile + JSON → `VideoUploadTemplate` → COS 存储原始文件
-- 转码：FFmpeg 策略（`@ConditionalOnProperty` 按配置激活）→ HLS（`.m3u8` + `.ts` 分片）→ COS 托管
-- 播放：hls.js 前端播放器，支持 HLS 自适应码率；私有视频 CDN Type-D 时间戳鉴权
-- 状态机：`TranscodeStatusEnum`（PENDING → PROCESSING → COMPLETED / FAILED）+ 审核状态
-- N+1 优化：批量预加载用户信息 + `getResourceTagsBatch` 单 IN 查询标签
-- 管理端：审核、删除、转码状态展示、按格式/状态筛选
-
-### 空间体系
-
-- 个人空间 + 团队空间（私有 / 团队）
-- 空间容量统计（totalSize / totalCount / maxSize / maxCount）
-- 空间成员管理（viewer / editor / admin 三级角色）
-- `@SaSpaceCheckPermission` + `SpaceUserPermissionConstant` 声明式鉴权
-- 空间资源分析（分类/标签/上传行为/排行）
-
-### 标签系统
-
-- `resource_tag` 关联表（targetType + targetId + tagId）
-- Redis Set 交集查询（`tag:resources:{tagId}:{targetType}`）+ SQL `GROUP BY HAVING COUNT(DISTINCT)` 降级
-- 标签共现网络（Redis ZSet 双向加权）
-- 定时重建（`rebuildAllTagResourceSets` 每小时）
-- `ResourceRouter` 扩展后文档/视频资源自动接入
-
-### 审核工作流（🆕）
-
-- **统一审核抽象**：`AuditableResource` 接口统一 Picture/Document/Video 的审核逻辑
-- **三段式审核判定**：公共库非管理员 → 待审；团队空间私有 → 自动通过；团队空间共享 → 待审
-- **工作流引擎**：`WorkflowServiceImpl` 驱动多步骤审批（公共库直审 / 团队空间两级审批），`@TransactionalEventListener` 事件驱动资源状态回写
-- **三端审批页面**：用户端 `MyWorkflowPage`（申请/撤回）· 空间管理端 `SpaceWorkflowApprovalPage`（审批/统计）· 系统管理端 `WorkflowManagePage`（全部实例/定义管理/统计）
-- **审批体验**：审核原因必填 + 快捷模板标签 + 二次确认弹窗 + 审批后即时刷新
-
-### 互动体系
-
-| 功能 | 实现 |
-|------|------|
-| 点赞 | Redis delta INCR/DECR + `CASE WHEN` 批量同步（评论点赞 72h TTL，资源点赞 2h TTL） |
-| 收藏 | 收藏夹 CRUD + 默认收藏夹 + toggle 操作 |
-| 评论 | 三层树结构（depth ≤ 2）+ 逻辑删除 + rootId 子树查询 + 子回复分页 |
-| 评论点赞 | 独立 `comment_like` 物理删除 + Redis delta |
-| 互动历史 | 我的点赞/收藏/评论统一页面 + 筛选 |
-| 管理端 | 互动记录/资源统计/评论审核 + 同步工具 |
-
-### 独立管理员平台
-
-- `/admin/login` 独立登录页
-- `/admin/dashboard` 控制台
-- 用户管理、图片管理、**文档管理**、**视频管理**、空间管理、空间分析
-- 分类管理（树形 CRUD + 状态开关 + 资源数同步）
-- 互动管理（互动记录 / 资源统计）、评论管理（审核 / 同步）
-- 待开发入口：AI 审核、系统监控
-
-### 用户认证体系
-
-- 密码登录（BCrypt + 旧 MD5 兼容升级）
-- 邮箱登录（SMTP 验证码）
-- 手机号登录（阿里云 SMS 验证码）
-- 微信公众号 QR 登录（轮询模式 + 事件回调）
-- 手机/邮箱/微信绑定与解绑
-- JWT 双 Token（access 2min localStorage + refresh 7d HttpOnly cookie，队列式无感刷新）
+---
 
 ## 快速开始
 
@@ -364,16 +425,20 @@ aiZhiKuResource-backend/src/main/java/com/yzh/aizhikuresourcebackend
 - Maven 3.8+
 - MySQL 8+
 - Redis
+- FFmpeg（仅视频转码需要，可选）
 
 ### 后端启动
 
 ```bash
 cd aiZhiKuResource-backend
 
-# 需要准备 MySQL 数据库 + Redis + COS 等配置
+# 开发模式
 mvn spring-boot:run
 # → http://localhost:9527/api
 # → Knife4j API 文档：http://localhost:9527/api/doc.html
+
+# 本地配置模式（含 COS、SMS、视频配置）
+mvn clean spring-boot:run -Dspring-boot.run.profiles=local
 ```
 
 ### 前端启动
@@ -400,6 +465,8 @@ cd aiZhiKuResource-fronted
 npm run openapi
 # 从后端 OpenAPI spec 生成 src/api/ 下的 TypeScript 客户端
 ```
+
+---
 
 ## 常用页面
 
@@ -440,17 +507,49 @@ npm run openapi
 /admin/workflow-definition 审批定义管理
 ```
 
-## 后续规划
+---
 
-- **视频多分辨率转码**：FFmpeg 转 360p/720p/1080p 多清晰度 + 自适应码率切换（方案见 `Z-plan/D-upgrade/video/FFmpeg策略开发细节.md` P2 部分）
-- **视频下载功能**：保留原始文件 + 鉴权下载预签名 URL
-- **计数统计**：资源浏览量/下载量 Redis delta 递增 + 定时回写（方案已写，见 `Z-plan/D-upgrade/document/文档查看下载计数方案.md`）
-- **AI 审核**：多 Agent 并行审核（文本 + 图片 + 综合评估）
-- **标签清理**：`removeResourceTags` 删除资源时清理 `resource_tag` 关联
-- 评论通知（`comment_message` 表已设计）
-- 举报处理（`report` 表已设计）
-- 后台统计看板接入真实数据
+## 文档方案
+
+70 篇技术方案文档位于 `Z-plan/` 目录，涵盖：
+
+| 分类 | 内容 | 篇数 |
+|------|------|------|
+| 完成记录 | 8 个阶段的完成总结 | 8 |
+| 技术方案 | 架构设计、技术选型、升级方案 | 15 |
+| 模块升级 | 审核/缓存/图片/文档/视频/标签/分类/评论/通知/登录 | 25 |
+| 下阶段计划 | 各阶段实施计划 | 6 |
+| 运维指南 | 基础设施、消息中心、短信申请 | 3 |
+| 测试面试 | 测试用例、面试考点 | 2 |
+| 工作笔记 | JWT/缓存架构/面试等深度笔记 | 7 |
+| 思路存档 | 初期设计思路、改造计划 | 3 |
+| 文档索引 | INDEX.md（主题快速检索入口） | 1 |
+
+详细索引见 [`Z-plan/INDEX.md`](Z-plan/INDEX.md)。
 
 ---
 
-*项目持续迭代中，文档方案位于 `Z-plan/` 目录。*
+## 设计模式与架构实践
+
+| 模式 | 位置 |
+|------|------|
+| Template Method | `manager/upload/{type}/*UploadTemplate.java` |
+| Strategy | `manager/upload/video/VideoProcessingStrategy.java`、`manager/login/LoginStrategy.java` |
+| Switch Router | `manager/ResourceRouter.java` |
+| Facade | `manager/cache/CommonCacheManager.java`（三级缓存门面） |
+| Chain of Responsibility | `manager/login/LoginService` 策略链 |
+| AOP | `@AuthCheck`、`@DistributedScheduledLock`、`@SaSpaceCheckPermission` |
+| Event-Driven | WebSocket + LMAX Disruptor（实时协作）|
+| Event-Driven (Tx) | `@TransactionalEventListener`（工作流事件 → 资源回写）|
+| Proxy | `manager/cache/CommonCacheManager.java`（L1 Caffeine → L2 Redis）|
+| Adapter | 前端 `ResourceCardModel<T>` 统一卡片模型 |
+
+---
+
+## ⚠️ 安全提醒
+
+`application-local.yml` 包含硬编码的腾讯云 COS 凭据和 API 密钥，**切勿提交到公开仓库**。生产环境凭据需通过环境变量注入（`application.yml` 中的 `${ENV_VAR}` 占位符）。
+
+---
+
+*项目持续迭代中，共 106 次提交、86 个标记版本、70 篇技术方案。详细文档请查阅 `Z-plan/` 目录。*
