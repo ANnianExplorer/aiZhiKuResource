@@ -67,17 +67,38 @@ public class ResourceRouter {
     @Resource
     private CommonCacheManager commonCacheManager;
 
+    @Resource
+    private ResourceExistenceBloomFilter bloomFilter;
+
     /** 资源信息缓存 TTL（分钟） */
     private static final long RESOURCE_INFO_CACHE_TTL_MINUTES = 10;
 
     /**
      * 获取资源基本信息（单个）
-     *
-     * @param targetType 资源类型：picture/document/video
-     * @param targetId   资源ID
-     * @return 资源基本信息（title, thumbnail, authorId），不存在返回 null
+     * 先通过布隆过滤器拦截：绝对不存在的 ID 直接短路，不再打缓存/DB
      */
     public ResourceInfo getResourceInfo(String targetType, Long targetId) {
+        // 前置布隆过滤器拦截：绝对不存在的 ID 直接短路，不再打缓存/DB
+        if (bloomFilter.definitelyNotExists(targetType, targetId)) {
+            return null;
+        }
+        String cacheKey = targetType + ":" + targetId;
+        return commonCacheManager.get(
+                CommonCacheManager.CACHE_RESOURCE_INFO,
+                cacheKey,
+                () -> loadFromDb(targetType, targetId),
+                CommonCacheManager.CacheLevel.BOTH,
+                RESOURCE_INFO_CACHE_TTL_MINUTES
+        );
+    }
+    /**
+     * 获取资源基本信息（单个）
+     *
+     * @param targetType 源类型
+     * @param targetId   源ID
+     * @return 源信息
+     */
+    public ResourceInfo loadFromDb(String targetType, Long targetId) {
         ResourceTypeEnum typeEnum = ResourceTypeEnum.getByValue(targetType);
         if (typeEnum == null) {
             log.warn("未知的资源类型: {}", targetType);
@@ -123,7 +144,7 @@ public class ResourceRouter {
                     CommonCacheManager.CACHE_RESOURCE_INFO,
                     cacheKey,
                     () -> null,                        // 仅查缓存，不触发 DB 加载
-                    CommonCacheManager.CacheLevel.LOCAL,
+                    CommonCacheManager.CacheLevel.BOTH,
                     RESOURCE_INFO_CACHE_TTL_MINUTES
             );
             if (cached != null) {

@@ -7,6 +7,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
@@ -104,20 +105,28 @@ public class CaffeineCacheManager {
     public <T> T get(String cacheName, String key, Supplier<T> loader, long expireMinutes) {
         // 获取或创建该缓存空间的 Caffeine 实例
         Cache<String, Object> cache = getOrCreateCache(cacheName, expireMinutes);
+        // 改用 Caffeine 原生的 `get(key, mappingFunction)` API，它内部对同一个 key 的并发加载天然做了单飞（基于 `ConcurrentHashMap.computeIfAbsent` 语义，
+        // 同一 key 只有一个线程真正执行 loader，其余线程阻塞等待该结果直接返回，从根源上避免击穿
+        Object value = cache.get(key, k -> loader.get());
+        return (T) value;
 
-        // 尝试从缓存获取
-        Object value = cache.getIfPresent(key);
-        if (value != null) {
-            return (T) value;
-        }
-
-        // 缓存未命中，调用 loader 从数据源加载
-        T loaded = loader.get();
-        if (loaded != null) {
-            cache.put(key, loaded);
-            log.debug("缓存写入: cacheName={}, key={}", cacheName, key);
-        }
-        return loaded;
+        /**
+         * `CaffeineCacheManager.get` 是手写的"查 → 未命中 → loader → 写"，不是 `LoadingCache`/`Caffeine.get(key, mappingFunction)`
+         * 那种自带单飞（single-flight）能力的写法：热门标签、标签云这类读多、构建成本高的数据，一旦缓存过期，瞬时大量并发请求会同时执行 `loader.get()`，全部打到 DB（击穿）。
+         */
+//        // 尝试从缓存获取
+//        Object value = cache.getIfPresent(key);
+//        if (value != null) {
+//            return (T) value;
+//        }
+//
+//        // 缓存未命中，调用 loader 从数据源加载
+//        T loaded = loader.get();
+//        if (loaded != null) {
+//            cache.put(key, loaded);
+//            log.debug("缓存写入: cacheName={}, key={}", cacheName, key);
+//        }
+//        return loaded;
     }
 
     /**
@@ -186,6 +195,15 @@ public class CaffeineCacheManager {
      * @return Caffeine Cache 实例
      */
     private Cache<String, Object> getOrCreateCache(String cacheName, long expireMinutes) {
+
+        // 在配置的过期时间基础上增加 ±15% 的随机扰动，打散批量写入数据的到期时间点，
+        // 防止大量 key 同时失效导致瞬时全部回源 DB（缓存雪崩）
+        long jitterMillis = ThreadLocalRandom.current().nextLong(
+                -expireMinutes * 60_000L * 15 / 100,
+                expireMinutes * 60_000L * 15 / 100 + 1
+        );
+        long actualExpireMillis = expireMinutes * 60_000L + jitterMillis;
+
         return cacheMap.computeIfAbsent(cacheName, name -> {
             log.info("创建本地缓存空间: name={}, expireMinutes={}", name, expireMinutes);
             return Caffeine.newBuilder()
@@ -195,7 +213,7 @@ public class CaffeineCacheManager {
                     .maximumSize(1000L)
                     // 写入后过期：从写入开始计时，超过指定时间后自动失效
                     // 注意：不是访问后刷新，适合变化频率低的数据
-                    .expireAfterWrite(expireMinutes, TimeUnit.MINUTES)
+                    .expireAfterWrite(actualExpireMillis, TimeUnit.MILLISECONDS)
                     .build();
         });
     }

@@ -28,6 +28,7 @@ import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.manager.CosManager;
+import com.yzh.aizhikuresourcebackend.manager.ResourceExistenceBloomFilter;
 import com.yzh.aizhikuresourcebackend.manager.cache.CommonCacheManager;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.StpKit;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.constant.SpaceUserPermissionConstant;
@@ -112,6 +113,9 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
     @Resource
     private ResourceSpaceApplyMapper resourceSpaceApplyMapper;
 
+    @Resource
+    private ResourceExistenceBloomFilter resourceExistenceBloomFilter;
+
     // ── 配置 ──
     @Value("${video.upload.max-size:524288000}")  // 默认 500MB
     private long maxUploadSize;
@@ -172,8 +176,13 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
         RLock lock = redissonClient.getLock(CAS_LOCK_PREFIX + fileMd5);
         Video persisted;
         try {
-            lock.lock(3, TimeUnit.SECONDS); // 锁 3 秒
-
+            // lock.lock(3, TimeUnit.SECONDS); // 锁 3 秒
+            /**
+            不传 leaseTime → 触发 Redisson 看门狗机制：每 10s（默认 lockWatchdogTimeout/3）自动续期一次，
+            只要持锁线程还活着（没有崩溃/长时间阻塞），锁就不会因为业务耗时较长而提前释放；
+            即便进程真的崩溃，看门狗线程也会随之停止，锁最终仍会在 lockWatchdogTimeout（默认 30s）后自动释放，不会死锁
+            **/
+            lock.lock();
             // 5. 判断是否有 重复文件
             Video existing = this.getOne(new LambdaQueryWrapper<Video>()
                     .eq(Video::getFileMd5, fileMd5)
@@ -198,8 +207,10 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
             commonCacheManager.invalidate(
                     CommonCacheManager.CACHE_RESOURCE_INFO,
                     ResourceTypeEnum.VIDEO.getValue() + ":" + persisted.getId(),
-                    CommonCacheManager.CacheLevel.LOCAL
+                    CommonCacheManager.CacheLevel.BOTH
             );
+            // ↑ 新增: 布隆过滤器登记，避免查询"确实不存在"的资源 ID 时反复穿透缓存打到 DB。
+            resourceExistenceBloomFilter.register(ResourceTypeEnum.VIDEO.getValue(), persisted.getId());
         } finally {
             if (lock.isHeldByCurrentThread()) {
                 lock.unlock();
@@ -374,7 +385,7 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
         commonCacheManager.invalidate(
                 CommonCacheManager.CACHE_RESOURCE_INFO,
                 ResourceTypeEnum.VIDEO.getValue() + ":" + id,
-                CommonCacheManager.CacheLevel.LOCAL
+                CommonCacheManager.CacheLevel.BOTH
         );
         // 资源已物理删除，联动取消其可能存在的在途审核工作流，避免审核队列出现"僵尸审核"
         // 详见 Z-plan/D-upgrade/audit 审查报告 §2.4
@@ -450,7 +461,7 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
         commonCacheManager.invalidate(
                 CommonCacheManager.CACHE_RESOURCE_INFO,
                 ResourceTypeEnum.VIDEO.getValue() + ":" + video.getId(),
-                CommonCacheManager.CacheLevel.LOCAL
+                CommonCacheManager.CacheLevel.BOTH
         );
     }
 

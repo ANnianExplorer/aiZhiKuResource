@@ -34,6 +34,7 @@ import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.manager.CosManager;
+import com.yzh.aizhikuresourcebackend.manager.ResourceExistenceBloomFilter;
 import com.yzh.aizhikuresourcebackend.manager.cache.CommonCacheManager;
 import com.yzh.aizhikuresourcebackend.manager.upload.FileAccessService;
 import com.yzh.aizhikuresourcebackend.manager.upload.picture.FilePictureUpload;
@@ -120,6 +121,8 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
     @Resource
     private CommonCacheManager commonCacheManager;
 
+    @Resource
+    private ResourceExistenceBloomFilter resourceExistenceBloomFilter;
     /**
      * 上传图片
      *
@@ -242,8 +245,10 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         commonCacheManager.invalidate(
                 CommonCacheManager.CACHE_RESOURCE_INFO,
                 ResourceTypeEnum.PICTURE.getValue() + ":" + picture.getId(),
-                CommonCacheManager.CacheLevel.LOCAL
+                CommonCacheManager.CacheLevel.BOTH
         );
+        // ↑ 新增: 布隆过滤器登记，避免查询"确实不存在"的资源 ID 时反复穿透缓存打到 DB。
+        resourceExistenceBloomFilter.register(ResourceTypeEnum.PICTURE.getValue(), picture.getId());
         // 事务提交之后再触发工作流创建判断（内部会检查 reviewStatus 是否为 REVIEWING，非 REVIEWING 直接 no-op）
         reviewWorkflowBridge.bridgeAfterCommit(picture, loginUser.getId(), null);
         return getPictureVO(picture, null);
@@ -381,7 +386,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         commonCacheManager.invalidate(
                 CommonCacheManager.CACHE_RESOURCE_INFO,
                 ResourceTypeEnum.PICTURE.getValue() + ":" + pictureId,
-                CommonCacheManager.CacheLevel.LOCAL
+                CommonCacheManager.CacheLevel.BOTH
         );
         // 资源已物理删除，联动取消其可能存在的在途审核工作流，避免审核队列出现"僵尸审核"
         // 详见 Z-plan/D-upgrade/audit 审查报告 §2.4
@@ -459,7 +464,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         commonCacheManager.invalidate(
                 CommonCacheManager.CACHE_RESOURCE_INFO,
                 ResourceTypeEnum.PICTURE.getValue() + ":" + oldPicture.getId(),
-                CommonCacheManager.CacheLevel.LOCAL
+                CommonCacheManager.CacheLevel.BOTH
         );
     }
 

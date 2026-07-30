@@ -181,7 +181,7 @@ public class CommentLikeServiceImpl extends ServiceImpl<CommentLikeMapper, Comme
             doSyncToDb(validDeltaMap);
             // Step 3：写 DB 成功后才确认删除 WAL 快照——这一步之前如果进程崩溃，
             // 下次调度会重新发现快照并重放，deltas 不会丢失（最多重复应用，见下方幂等说明）
-            commonCacheManager.ackDrainedCounters(CommonCacheManager.CACHE_TAG_COUNT_DELTA);
+            commonCacheManager.ackDrainedCounters(CommonCacheManager.CACHE_COMMENT_LIKE_DELTA);
         } catch (Exception e) {
             log.error("syncTagResourceCount: 写 DB 失败，WAL 快照保留待下次重放", e);
             throw e;

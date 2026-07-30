@@ -40,4 +40,15 @@ public enum ResourceTypeEnum {
         }
         return null;
     }
+    /**
+     * 获取资源类型集合
+     */
+    public static String[] getValues() {
+        ResourceTypeEnum[] types = ResourceTypeEnum.values();
+        String[] values = new String[types.length];
+        for (int i = 0; i < types.length; i++) {
+            values[i] = types[i].getValue();
+        }
+        return values;
+    }
 }

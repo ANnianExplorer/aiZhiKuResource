@@ -30,6 +30,7 @@ import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.manager.CosManager;
+import com.yzh.aizhikuresourcebackend.manager.ResourceExistenceBloomFilter;
 import com.yzh.aizhikuresourcebackend.manager.cache.CommonCacheManager;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.StpKit;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.constant.SpaceUserPermissionConstant;
@@ -113,6 +114,9 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
     @Resource
     private ResourceSpaceApplyMapper resourceSpaceApplyMapper;
 
+    @Resource
+    private ResourceExistenceBloomFilter resourceExistenceBloomFilter;
+
     /**
      * 上传文档
      *
@@ -163,8 +167,13 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
         RLock lock = redissonClient.getLock(CAS_LOCK_PREFIX + sha256);
         Document persisted; // 持久化文档
         try {
-            lock.lock(3, TimeUnit.SECONDS); // 3 秒后自动解锁，防止死锁
-
+            // lock.lock(3, TimeUnit.SECONDS); // 3 秒后自动解锁，防止死锁
+            /**
+             不传 leaseTime → 触发 Redisson 看门狗机制：每 10s（默认 lockWatchdogTimeout/3）自动续期一次，
+             只要持锁线程还活着（没有崩溃/长时间阻塞），锁就不会因为业务耗时较长而提前释放；
+             即便进程真的崩溃，看门狗线程也会随之停止，锁最终仍会在 lockWatchdogTimeout（默认 30s）后自动释放，不会死锁
+             **/
+            lock.lock();
             // 5. 判断是否有相同文件（同用户）已存在，若存在则复用 URL，删除新上传的重复 COS 对象
             // Document/Video 去重漏 spaceId → 跨空间上传被堵死（Bug 修复）Document 和 Video 的上传去重逻辑都只匹配 `sha256/md5 + userId`，缺少 `spaceId` 条件
             Document existing = this.getOne(
@@ -192,8 +201,10 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
             commonCacheManager.invalidate(
                     CommonCacheManager.CACHE_RESOURCE_INFO,
                     ResourceTypeEnum.DOCUMENT.getValue() + ":" + persisted.getId(),
-                    CommonCacheManager.CacheLevel.LOCAL
+                    CommonCacheManager.CacheLevel.BOTH
             );
+            // ↑ 新增: 布隆过滤器登记，避免查询"确实不存在"的资源 ID 时反复穿透缓存打到 DB。
+            resourceExistenceBloomFilter.register(ResourceTypeEnum.DOCUMENT.getValue(), persisted.getId());
         } finally {
             if (lock.isHeldByCurrentThread()) lock.unlock(); // 释放锁，原理是 isHoldByCurrentThread() 判断当前线程是否持有锁
         }
@@ -360,7 +371,7 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
         commonCacheManager.invalidate(
                 CommonCacheManager.CACHE_RESOURCE_INFO,
                 ResourceTypeEnum.DOCUMENT.getValue() + ":" + document.getId(),
-                CommonCacheManager.CacheLevel.LOCAL
+                CommonCacheManager.CacheLevel.BOTH
         );
     }
 
@@ -427,7 +438,7 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
         commonCacheManager.invalidate(
                 CommonCacheManager.CACHE_RESOURCE_INFO,
                 ResourceTypeEnum.DOCUMENT.getValue() + ":" + oldDocument.getId(),
-                CommonCacheManager.CacheLevel.LOCAL
+                CommonCacheManager.CacheLevel.BOTH
         );
     }
 
