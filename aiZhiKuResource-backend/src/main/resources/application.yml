@@ -116,6 +116,9 @@ wechat:
     token: ${WECHAT_TOKEN:}
     # 公众号原始ID（在公众号后台 → 设置 → 公众号设置 → 账号信息）
     raw-id: ${WECHAT_RAWID:}
+    # 模板消息ID（在公众号后台 → 模板消息 → 管理 → 添加模板）
+    template-notify-id: ${WECHAT_TEMPLATE_NOTIFY_ID}
+    push-url-base: ${WECHAT_PUSH_URL_BASE}
     # 是否开发环境开启模拟模式（测试号扫码登录时设为 false）
     mock-enabled: false
 

@@ -88,7 +88,8 @@ public class ResourceRouter {
                 cacheKey,
                 () -> loadFromDb(targetType, targetId),
                 CommonCacheManager.CacheLevel.BOTH,
-                RESOURCE_INFO_CACHE_TTL_MINUTES
+                RESOURCE_INFO_CACHE_TTL_MINUTES,
+                ResourceInfo.class
         );
     }
     /**
@@ -145,7 +146,8 @@ public class ResourceRouter {
                     cacheKey,
                     () -> null,                        // 仅查缓存，不触发 DB 加载
                     CommonCacheManager.CacheLevel.BOTH,
-                    RESOURCE_INFO_CACHE_TTL_MINUTES
+                    RESOURCE_INFO_CACHE_TTL_MINUTES,
+                    ResourceInfo.class
             );
             if (cached != null) {
                 result.put(bizId, cached);

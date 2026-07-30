@@ -260,7 +260,8 @@ public class TagServiceImpl extends ServiceImpl<TagMapper, Tag> implements TagSe
                     return this.list(wrapper).stream().map(TagVO::tagToVO).toList();
                 },
                 CacheLevel.BOTH,
-                24 * 60 // 缓存 24 小时（单位：分钟）
+                24 * 60, // 缓存 24 小时（单位：分钟）
+                TagVO.class
         );
     }
 
@@ -305,7 +306,8 @@ public class TagServiceImpl extends ServiceImpl<TagMapper, Tag> implements TagSe
                     return this.list(wrapper);
                 },
                 CacheLevel.BOTH,
-                30
+                30,
+                Tag.class
         );
     }
 
@@ -338,7 +340,8 @@ public class TagServiceImpl extends ServiceImpl<TagMapper, Tag> implements TagSe
                             .toList();
                 },
                 CacheLevel.BOTH,
-                30 // 缓存 30 分钟
+                30, // 缓存 30 分钟
+                TagVO.class
         );
     }
 
@@ -421,7 +424,8 @@ public class TagServiceImpl extends ServiceImpl<TagMapper, Tag> implements TagSe
                     }).toList();
                 },
                 CacheLevel.BOTH,
-                30 // 缓存 30 分钟
+                30, // 缓存 30 分钟
+                TagCloudVO.class
         );
     }
 

@@ -1,5 +1,6 @@
 package com.yzh.aizhikuresourcebackend.manager.cache;
 
+import cn.hutool.json.JSONArray;
 import cn.hutool.json.JSONUtil;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -166,10 +167,35 @@ public class CommonCacheManager {
      * @return 缓存值，可能为 null（loader 返回 null 时）
      */
     public <T> T get(String cacheName, String key, Supplier<T> loader, CacheLevel level, long expireMinutes) {
+        return get(cacheName, key, loader, level, expireMinutes, Object.class);
+    }
+
+    /**
+     * 获取缓存值（带自动加载 + 显式类型）
+     * <p>
+     * ⚠️ 强烈建议 DISTRIBUTED / BOTH 策略始终使用本重载并传入准确的 {@code elementType}。
+     * 原因：Redis 存的是 JSON 字符串，反序列化时会发生 <b>泛型擦除</b>——不传类型信息的话，
+     * Hutool 只能把对象反序列化成 {@link cn.hutool.json.JSONObject}（数组则是 JSONArray），
+     * 而不是业务实体类。由于 Java 泛型擦除，编译期 {@code T value = commonCacheManager.get(...)}
+     * 不会报错，但方法内部/调用处做隐式 checkcast 时会抛
+     * {@link ClassCastException}（"JSONObject cannot be cast to XxxEntity"）。
+     * LOCAL 策略不受影响（Caffeine 直接存对象引用，无序列化环节）。
+     *
+     * @param cacheName     缓存空间名称
+     * @param key           缓存 key
+     * @param loader        缓存未命中时的数据加载函数
+     * @param level         缓存策略
+     * @param expireMinutes 过期时间（分钟）
+     * @param elementType   目标类型；如果 T 是 {@code List<X>}，这里传 X.class（元素类型），
+     *                      方法内部会根据 Redis 中 JSON 是对象还是数组自动判断按单对象还是列表反序列化
+     * @param <T>           缓存值类型
+     * @return 缓存值，可能为 null
+     */
+    public <T> T get(String cacheName, String key, Supplier<T> loader, CacheLevel level, long expireMinutes, Class<?> elementType) {
         return switch (level) {
             case LOCAL -> caffeineCacheManager.get(cacheName, key, loader, expireMinutes);
-            case DISTRIBUTED -> getDistributed(cacheName, key, loader, expireMinutes);
-            case BOTH -> getBoth(cacheName, key, loader, expireMinutes);
+            case DISTRIBUTED -> getDistributed(cacheName, key, loader, expireMinutes, elementType);
+            case BOTH -> getBoth(cacheName, key, loader, expireMinutes, elementType);
         };
     }
 
@@ -260,13 +286,12 @@ public class CommonCacheManager {
      * @param <T>           缓存值类型
      * @return 缓存值
      */
-    @SuppressWarnings("unchecked")
-    private <T> T getDistributed(String cacheName, String key, Supplier<T> loader, long expireMinutes) {
+    private <T> T getDistributed(String cacheName, String key, Supplier<T> loader, long expireMinutes, Class<?> elementType) {
         // 1. 从 Redis 读取
         String cached = redisCacheManager.get(cacheName, key);
         if (cached != null) {
             try {
-                return deserializeRedisValue(cached);
+                return deserializeRedisValue(cached, elementType);
             } catch (Exception e) {
                 log.warn("Redis 缓存反序列化失败，清除脏数据 cacheName={} key={}", cacheName, key, e);
                 redisCacheManager.invalidate(cacheName, key);
@@ -328,8 +353,7 @@ public class CommonCacheManager {
      * @param <T>           缓存值类型
      * @return 缓存值
      */
-    @SuppressWarnings("unchecked")
-    private <T> T getBoth(String cacheName, String key, Supplier<T> loader, long expireMinutes) {
+    private <T> T getBoth(String cacheName, String key, Supplier<T> loader, long expireMinutes, Class<?> elementType) {
         // 1. 查 L1（Caffeine）
         //    注意：这里传 () -> null 作为 loader，因为 L1 未命中时我们要继续查 L2
         //    而不是直接调用业务 loader
@@ -343,7 +367,7 @@ public class CommonCacheManager {
         if (redisValue != null) {
             try {
                 // L2 命中，反序列化后写回 L1，下次访问直接走 L1
-                T value = deserializeRedisValue(redisValue);
+                T value = deserializeRedisValue(redisValue, elementType);
                 caffeineCacheManager.put(cacheName, key, value, expireMinutes);
                 return value;
             } catch (Exception e) {
@@ -366,18 +390,30 @@ public class CommonCacheManager {
 
     /**
      * Redis JSON 反序列化：兼容对象 {@code {...}} 与数组 {@code [...]}（如 List&lt;TagVO&gt; 缓存）
+     * <p>
+     * ⚠️ 必须传入准确的 {@code elementType}，否则会因泛型擦除退化为
+     * {@link cn.hutool.json.JSONObject}/{@link cn.hutool.json.JSONArray}，
+     * 调用方后续做 checkcast 时抛 {@link ClassCastException}（历史 bug，见 {@link #get}
+     * 方法注释）。{@code elementType} 传 {@code Object.class} 时保留旧的降级行为（不建议）。
+     *
+     * @param elementType 目标类型；数组场景下是元素类型（即 List&lt;X&gt; 传 X.class）
      */
     @SuppressWarnings("unchecked")
-    private <T> T deserializeRedisValue(String redisValue) {
+    private <T> T deserializeRedisValue(String redisValue, Class<?> elementType) {
         if (redisValue == null) {
             return null;
         }
         String trimmed = redisValue.trim();
+        Class<?> type = elementType != null ? elementType : Object.class;
         if (trimmed.startsWith("[")) {
-            return (T) JSONUtil.parseArray(trimmed);
+            JSONArray array = JSONUtil.parseArray(trimmed);
+            if (type == Object.class) {
+                return (T) array;
+            }
+            return (T) array.toList(type);
         }
         if (trimmed.startsWith("{")) {
-            return JSONUtil.toBean(trimmed, (Class<T>) Object.class);
+            return (T) JSONUtil.toBean(trimmed, type);
         }
         return (T) JSONUtil.parse(trimmed);
     }

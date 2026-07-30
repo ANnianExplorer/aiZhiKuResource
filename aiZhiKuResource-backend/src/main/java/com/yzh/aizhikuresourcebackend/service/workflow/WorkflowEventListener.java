@@ -1,15 +1,17 @@
 package com.yzh.aizhikuresourcebackend.service.workflow;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.yzh.aizhikuresourcebackend.domain.dto.notification.AuditResultPushDTO;
+import com.yzh.aizhikuresourcebackend.domain.dto.notification.CancelPushDTO;
 import com.yzh.aizhikuresourcebackend.domain.entity.ResourceInfo;
+import com.yzh.aizhikuresourcebackend.domain.entity.WorkflowApproval;
 import com.yzh.aizhikuresourcebackend.domain.entity.WorkflowInstance;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.WorkFlowActionTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.event.WorkflowCancelledEvent;
 import com.yzh.aizhikuresourcebackend.domain.event.WorkflowCompleteEvent;
 import com.yzh.aizhikuresourcebackend.manager.ResourceRouter;
-import com.yzh.aizhikuresourcebackend.service.DocumentService;
-import com.yzh.aizhikuresourcebackend.service.PictureService;
-import com.yzh.aizhikuresourcebackend.service.ResourceSpaceApplyService;
-import com.yzh.aizhikuresourcebackend.service.VideoService;
+import com.yzh.aizhikuresourcebackend.service.*;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -44,8 +46,12 @@ public class WorkflowEventListener {
     @Resource
     private ResourceSpaceApplyService resourceSpaceApplyService;
 
-//    @Resource
-//    private NotificationService  notificationService;
+    // 🆕 新增依赖注入
+    @Resource
+    private WechatPushLogService wechatPushService;
+
+    @Resource
+    private WorkflowApprovalService workflowApprovalService;
 
     /**
      * 工作流完成 （终审通过 / 任一步拒绝）
@@ -86,6 +92,19 @@ public class WorkflowEventListener {
         }
         log.info("审核工作流完成: bizType={}, bizId={}, approved={}",
                 instance.getBizType(), instance.getBizId(), approved);
+
+        // 🆕 微信推送（异步、不阻塞、不抛异常）
+        ResourceInfo info = resourceRouter.getResourceInfo(instance.getBizType(), instance.getBizId());
+        if (info != null) {
+            wechatPushService.pushAuditResult(new AuditResultPushDTO()
+                    .setReceiverUserId(instance.getApplicantId())
+                    .setResourceTitle(info.getTitle())
+                    .setResourceType(instance.getBizType())
+                    .setResourceId(instance.getBizId())
+                    .setApproved(approved)
+                    .setRejectReason(approved ? null : getRejectComment(instance.getId()))
+                    .setWorkflowInstanceId(instance.getId()));
+        }
     }
 
     /**
@@ -119,6 +138,28 @@ public class WorkflowEventListener {
         }
         log.info("审核工作流撤销/取消: bizType={}, bizId={}",
                 instance.getBizType(), instance.getBizId());
+        // 🆕 微信推送
+        ResourceInfo info = resourceRouter.getResourceInfo(instance.getBizType(), instance.getBizId());
+        if (info != null) {
+            wechatPushService.pushCancelNotification(new CancelPushDTO()
+                    .setReceiverUserId(instance.getApplicantId())
+                    .setResourceTitle(info.getTitle())
+                    .setResourceType(instance.getBizType())
+                    .setResourceId(info.getId())
+                    .setWorkflowInstanceId(instance.getId()));
+        }
+    }
+
+    // 🆕 辅助方法：取拒绝原因
+    private String getRejectComment(Long instanceId) {
+        return workflowApprovalService.list(new LambdaQueryWrapper<WorkflowApproval>()
+                        .eq(WorkflowApproval::getInstanceId, instanceId)
+                        .eq(WorkflowApproval::getAction, WorkFlowActionTypeEnum.REJECT.getValue())
+                        .orderByDesc(WorkflowApproval::getCreateTime)
+                        .last("LIMIT 1"))
+                .stream().findFirst()
+                .map(WorkflowApproval::getComment)
+                .orElse(null);
     }
 
 //    // ── 工作流步骤推进（中间步骤通过，通知下一步审批人）──

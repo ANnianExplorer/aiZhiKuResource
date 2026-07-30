@@ -41,4 +41,20 @@ public class WxChatConfig {
      */
     private String rawId;
 
+    // ═══════════════ 模板消息（审核通知推送） ═══════════════
+
+    /**
+     * 审核通知模板消息ID
+     * 测试号：在测试号后台"模板消息接口"→"新增测试模板"中选用，系统自动分配
+     * 正式号：在公众号后台→功能→模板消息中申请，审核通过后获得
+     */
+    private String templateNotifyId;
+
+    /**
+     * 模板消息点击后跳转的前端域名前缀（如 https://your-domain.com）
+     * 测试号阶段可用内网穿透域名（ngrok），正式上线替换为正式域名
+     * 注意：末尾不要带斜杠，代码中会自行拼接资源路径
+     */
+    private String pushUrlBase;
+
 }

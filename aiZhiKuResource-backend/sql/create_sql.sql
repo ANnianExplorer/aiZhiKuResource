@@ -545,3 +545,28 @@ CREATE TABLE resource_space_apply
     updateTime    DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     UNIQUE KEY `uk_apply` (`bizType`, `bizId`, `targetSpaceId`)
 ) COMMENT '资源跨空间共享映射表';
+
+
+CREATE TABLE `wechat_push_log`
+(
+    `id`             BIGINT AUTO_INCREMENT PRIMARY KEY COMMENT '主键',
+    `bizType`        VARCHAR(32)                                                    NOT NULL COMMENT '业务类型：workflow_approved / workflow_rejected / workflow_cancelled / workflow_pending_approval',
+    `bizId`          VARCHAR(64)                                                    NOT NULL COMMENT '关联业务ID（工作流实例ID的字符串形式）',
+    `receiverUserId` BIGINT                                                         NOT NULL COMMENT '推送目标用户ID',
+    `openId`         VARCHAR(128)                                                   NULL COMMENT '推送目标openId（失败时可能为NULL，待查）',
+    `templateId`     VARCHAR(64)                                                    NULL COMMENT '使用的模板ID（审计用，记录推送时使用的模板）',
+    `pushContent`    JSON                                                           NULL COMMENT '推送内容快照（模板字段的完整 JSON，用于排查和历史回溯）',
+    `status`         TINYINT  DEFAULT 0                                             NOT NULL COMMENT '0=待推送 1=成功 2=失败(可重试) 3=用户未关注(不可重试)',
+    `errorCode`      VARCHAR(32)                                                    NULL COMMENT '微信返回的 errcode（成功时为空）',
+    `errorMsg`       VARCHAR(512)                                                   NULL COMMENT '失败原因（微信 errmsg 或 Java 异常信息）',
+    `retryCount`     INT      DEFAULT 0                                             NOT NULL COMMENT '已重试次数',
+    `maxRetryCount`  INT      DEFAULT 3                                             NOT NULL COMMENT '最大重试次数',
+    `pushTime`       DATETIME                                                       NULL COMMENT '实际推送成功时间',
+    `nextRetryTime`  DATETIME                                                       NULL COMMENT '下次重试时间（指数退避：5min → 15min → 30min）',
+    `createTime`     DATETIME DEFAULT CURRENT_TIMESTAMP                             NOT NULL,
+    `updateTime`     DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP NOT NULL,
+    INDEX `idx_status_nextRetry` (`status`, `nextRetryTime`),
+    INDEX `idx_receiverUserId` (`receiverUserId`),
+    UNIQUE KEY `uk_biz_event` (`bizType`, `bizId`, `receiverUserId`),
+    INDEX `idx_createTime` (`createTime`)
+) COMMENT '微信模板消息推送记录' COLLATE = utf8mb4_unicode_ci;
