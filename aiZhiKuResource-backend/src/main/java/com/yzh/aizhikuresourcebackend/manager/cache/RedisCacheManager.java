@@ -12,6 +12,7 @@ import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 
@@ -378,5 +379,61 @@ public class RedisCacheManager {
         Class<List<Object>> listType = (Class<List<Object>>) (Class<?>) List.class;
         script.setResultType(listType);
         return script;
+    }
+
+    // RedisCacheManager.java —— 新增方法  参考 10-并发与缓存一致性技术升级方案.md
+    // ============================================================================
+//    // Step 1：原子排水——Redis 中的 delta 已经被删除
+//    Map<String, Integer> deltas = commonCacheManager.drainCounters(CommonCacheManager.CACHE_TAG_COUNT_DELTA);
+//    // ...
+//    // Step 3：批量写 DB —— 如果这一步失败（网络抖动、DB 主从切换、进程被 kill），
+//    // Redis 里的 delta 已经没了，这批增量将永久丢失，且没有任何补偿手段
+//    this.update(new LambdaUpdateWrapper<Tag>().setSql(sql).in(Tag::getId, tagIds));
+
+    // ============================================================================
+    /**
+     * 带 WAL（写前日志）保护的 delta 排水
+     * <p>
+     * 相比 {@link #drainCounters}，多了一层"待应用快照"保护：
+     * 排水后先把结果写入一个带 TTL 的快照 key，调用方写 DB 成功后再显式调用
+     * {@link #ackDrainedCounters} 删除快照。如果写 DB 失败或进程崩溃，
+     * 下次调用会先发现残留快照并重放，不会丢失这批 delta。
+     *
+     * @param cacheName 缓存空间名称
+     * @return 本次排水得到的 delta（key=业务ID，value=增量）；如果发现有未确认的历史快照，会与本次结果合并
+     */
+    public Map<String, Integer> drainCountersWithWal(String cacheName) {
+        String walKey = "aiZhiKu:wal:" + cacheName;
+
+        // 1. 先检查是否有上一轮未确认的快照（说明上次写 DB 失败或进程崩溃）
+        Map<Object, Object> pending = stringRedisTemplate.opsForHash().entries(walKey);
+        Map<String, Integer> merged = new HashMap<>();
+        if (!pending.isEmpty()) {
+            log.warn("drainCountersWithWal[{}]: 发现 {} 条未确认的历史快照，将合并重放", cacheName, pending.size());
+            pending.forEach((k, v) -> merged.put((String) k, Integer.parseInt((String) v)));
+        }
+
+        // 2. 正常排水本次新增的 delta
+        Map<String, Integer> fresh = drainCounters(cacheName);
+        fresh.forEach((k, v) -> merged.merge(k, v, Integer::sum));
+
+        if (merged.isEmpty()) {
+            return merged;
+        }
+
+        // 3. 写入快照（WAL），TTL 1 小时兜底防止 ack 逻辑本身有 bug 导致快照永久残留
+        Map<String, String> walEntries = new HashMap<>();
+        merged.forEach((k, v) -> walEntries.put(k, String.valueOf(v)));
+        stringRedisTemplate.opsForHash().putAll(walKey, walEntries);
+        stringRedisTemplate.expire(walKey, Duration.ofHours(1));
+
+        return merged;
+    }
+
+    /**
+     * 确认本批快照已成功写入 DB，删除 WAL
+     */
+    public void ackDrainedCounters(String cacheName) {
+        stringRedisTemplate.delete("aiZhiKu:wal:" + cacheName);
     }
 }

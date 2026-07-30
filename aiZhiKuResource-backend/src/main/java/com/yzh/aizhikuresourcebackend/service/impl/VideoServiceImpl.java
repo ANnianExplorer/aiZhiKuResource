@@ -278,12 +278,19 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
                 boolean b = this.saveOrUpdate(video);
                 ThrowUtils.throwIf(!b, ErrorCode.OPERATION_ERROR, "保存视频失败");
                 if (spaceId != null) {
-                    boolean update = spaceService.lambdaUpdate()
-                            .eq(Space::getId, spaceId)
-                            .setSql("totalSize = totalSize + " + video.getFileSize() + " - " + oldFileSize)
-                            .setSql("totalCount = totalCount + " + (videoId != null ? 1 : 0))
-                            .update();
-                    ThrowUtils.throwIf(!update, ErrorCode.OPERATION_ERROR, "更新空间信息失败");
+//                    boolean update = spaceService.lambdaUpdate()
+//                            .eq(Space::getId, spaceId)
+//                            .setSql("totalSize = totalSize + " + video.getFileSize() + " - " + oldFileSize)
+//                            .setSql("totalCount = totalCount + " + (videoId != null ? 1 : 0))
+//                            .update();
+                    long deltaBytes = video.getFileSize() - oldFileSize;
+                    int deltaCount = videoId == null ? 1 : 0;
+
+                    // 关键改动：容量校验 + 累加更新合并为一条原子 SQL，
+                    // WHERE totalSize + delta <= maxSize 保证并发上传时不会突破容量上限
+                    boolean spaceUpdated = spaceService.updateSpaceUsedSize(spaceId, deltaBytes, deltaCount);
+                    // 事务内抛异常自动回滚文档落库，事务外由上层 catch 触发 COS 对象清理
+                    ThrowUtils.throwIf(!spaceUpdated, ErrorCode.OPERATION_ERROR, "空间容量不足，上传失败");
                 }
                 // 🔀 差异点：事务提交后异步触发转码（对齐 afterCommit 模式）
                 TransactionSynchronizationManager.registerSynchronization(

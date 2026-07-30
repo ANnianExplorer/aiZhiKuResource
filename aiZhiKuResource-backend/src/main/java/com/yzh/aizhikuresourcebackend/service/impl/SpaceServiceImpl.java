@@ -382,6 +382,8 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
 
     /**
      * 更新空间已使用大小
+     * 容量约束必须和累加更新在同一条 SQL 里完成，不能拆成"先查后写"两步。
+     * 三类资源 统一改造为调用 `updateSpaceUsedSize`，并处理返回 `false`（容量不足）的情况。
      *
      * @param spaceId  空间id
      * @param deltaBytes 增加的字节数
@@ -393,6 +395,7 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
         if (spaceId == null) return true;
         return this.lambdaUpdate()
                 .eq(Space::getId, spaceId)
+                // 避免竞态时序（同一空间容量剩余 10MB，两个并发请求各上传 8MB 文件），预检和落库之间没有任何互斥手段，会造成 TOCTOU（Time-Of-Check to Time-Of-Use）竞态。
                 .apply("totalSize + {0} <= maxSize", deltaBytes)   // 容量约束
                 .setSql("totalSize = totalSize + " + deltaBytes)
                 .setSql("totalCount = totalCount + " + deltaCount)

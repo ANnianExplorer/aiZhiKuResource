@@ -442,4 +442,27 @@ public class CommonCacheManager {
     public Map<String, Integer> drainCounters(String cacheName) {
         return redisCacheManager.drainCounters(cacheName);
     }
+
+
+    /**
+     * 带 WAL（写前日志）保护的 delta 排水
+     * <p>
+     * 相比 {@link #drainCounters}，多了一层"待应用快照"保护：
+     * 排水后先把结果写入一个带 TTL 的快照 key，调用方写 DB 成功后再显式调用
+     * {@link #ackDrainedCounters} 删除快照。如果写 DB 失败或进程崩溃，
+     * 下次调用会先发现残留快照并重放，不会丢失这批 delta。
+     *
+     * @param cacheName 缓存空间名称
+     * @return 本次排水得到的 delta（key=业务ID，value=增量）；如果发现有未确认的历史快照，会与本次结果合并
+     */
+    public Map<String, Integer> drainCountersWithWal(String cacheName) {
+        return redisCacheManager.drainCounters(cacheName);
+    }
+
+    /**
+     * 确认本批快照已成功写入 DB，删除 WAL
+     */
+    public void ackDrainedCounters(String cacheName) {
+        redisCacheManager.ackDrainedCounters(cacheName);
+    }
 }

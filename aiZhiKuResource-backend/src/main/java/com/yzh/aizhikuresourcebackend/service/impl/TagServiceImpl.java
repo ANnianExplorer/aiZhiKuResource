@@ -612,7 +612,9 @@ public class TagServiceImpl extends ServiceImpl<TagMapper, Tag> implements TagSe
     @DistributedScheduledLock(key = "tag:syncResourceCount", leaseSeconds = 300)
     public void syncTagResourceCount() {
         // Step 1：原子排水——SCAN 收集所有 delta key，Lua 脚本读取后立即删除
-        Map<String, Integer> deltas = commonCacheManager.drainCounters(
+        // 修复：排水 + WAL 保护（合并了上一轮未确认的残留快照，不会丢失）
+//        Map<String, Integer> deltas = commonCacheManager.drainCounters(CommonCacheManager.CACHE_TAG_COUNT_DELTA);
+        Map<String, Integer> deltas = commonCacheManager.drainCountersWithWal(
                 CommonCacheManager.CACHE_TAG_COUNT_DELTA);
 
         if (deltas.isEmpty()) {
@@ -621,29 +623,41 @@ public class TagServiceImpl extends ServiceImpl<TagMapper, Tag> implements TagSe
         }
 
         // Step 2：构建 CASE WHEN SQL（批量更新，避免 N 条 UPDATE）
+        try {
+            // Step 2：批量写 DB（保留原有事务边界）
+            doSyncToDb(deltas);
+            // Step 3：写 DB 成功后才确认删除 WAL 快照——这一步之前如果进程崩溃，
+            // 下次调度会重新发现快照并重放，deltas 不会丢失（最多重复应用，见下方幂等说明）
+            commonCacheManager.ackDrainedCounters(CommonCacheManager.CACHE_TAG_COUNT_DELTA);
+            // Step 4：失效热门/标签云缓存（读缓存依赖 resourceCount，同步后数据已变）
+            invalidateTagCaches();
+        } catch (Exception e) {
+            log.error("syncTagResourceCount: 写 DB 失败，WAL 快照保留待下次重放", e);
+            throw e;
+        }
+    }
+
+    /**
+     * 同步标签关联资源数（Redis delta → DB）
+     */
+    @Transactional(rollbackFor = Exception.class)
+    protected void doSyncToDb(Map<String, Integer> deltas) {
         StringBuilder caseWhen = new StringBuilder();
         List<Long> tagIds = new ArrayList<>();
-
         for (Map.Entry<String, Integer> entry : deltas.entrySet()) {
             int delta = entry.getValue();
             if (delta == 0) continue;
             long tagId = Long.parseLong(entry.getKey());
             tagIds.add(tagId);
             caseWhen.append("WHEN ").append(tagId)
-                    .append(" THEN GREATEST(0, resourceCount + ").append(delta).append(") "); // 避免负数，加上 GREATEST 避免负数
+                    .append(" THEN GREATEST(0, resourceCount + ").append(delta).append(") ");
         }
-
-        // Step 3：批量写 DB
         if (!tagIds.isEmpty()) {
-            String sql = "resourceCount = CASE id " + caseWhen + "END";
             this.update(new LambdaUpdateWrapper<Tag>()
-                    .setSql(sql)
+                    .setSql("resourceCount = CASE id " + caseWhen + "END")
                     .in(Tag::getId, tagIds));
             log.info("syncTagResourceCount: 同步 {} 个标签的 resourceCount", tagIds.size());
         }
-
-        // Step 4：失效热门/标签云缓存（读缓存依赖 resourceCount，同步后数据已变）
-        invalidateTagCaches();
     }
 
     /**

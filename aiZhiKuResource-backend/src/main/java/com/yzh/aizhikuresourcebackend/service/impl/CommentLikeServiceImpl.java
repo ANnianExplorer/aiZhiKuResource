@@ -2,12 +2,14 @@ package com.yzh.aizhikuresourcebackend.service.impl;
 
 import cn.hutool.core.collection.CollUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.yzh.aizhikuresourcebackend.annotation.DistributedScheduledLock;
 import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.CommentLikeRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.Comment;
 import com.yzh.aizhikuresourcebackend.domain.entity.CommentLike;
+import com.yzh.aizhikuresourcebackend.domain.entity.Tag;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.manager.cache.CommonCacheManager;
@@ -160,7 +162,9 @@ public class CommentLikeServiceImpl extends ServiceImpl<CommentLikeMapper, Comme
     public void syncCommentLikeCountToDB() {
         /// 1. 排水：扫描空间内所有 delta key，读值后立即删除
         //    返回 Map<commentId字符串, delta值>
-        Map<String, Integer> deltaMap = commonCacheManager.drainCounters(
+//        Map<String, Integer> deltaMap = commonCacheManager.drainCounters(
+//                CommonCacheManager.CACHE_COMMENT_LIKE_DELTA);
+        Map<String, Integer> deltaMap = commonCacheManager.drainCountersWithWal(
                 CommonCacheManager.CACHE_COMMENT_LIKE_DELTA);
         if (deltaMap.isEmpty()) return;
 
@@ -171,6 +175,23 @@ public class CommentLikeServiceImpl extends ServiceImpl<CommentLikeMapper, Comme
         });
         if (validDeltaMap.isEmpty()) return;
 
+        // 3. 批量更新 DB：likeCount = likeCount + delta（CASE WHEN 语句不变）
+        try {
+            // Step 2：批量写 DB（保留原有事务边界）
+            doSyncToDb(validDeltaMap);
+            // Step 3：写 DB 成功后才确认删除 WAL 快照——这一步之前如果进程崩溃，
+            // 下次调度会重新发现快照并重放，deltas 不会丢失（最多重复应用，见下方幂等说明）
+            commonCacheManager.ackDrainedCounters(CommonCacheManager.CACHE_TAG_COUNT_DELTA);
+        } catch (Exception e) {
+            log.error("syncTagResourceCount: 写 DB 失败，WAL 快照保留待下次重放", e);
+            throw e;
+        }
+    }
+    /**
+     * 同步标签关联资源数（Redis delta → DB）
+     */
+    @Transactional(rollbackFor = Exception.class)
+    protected void doSyncToDb(Map<Long, Integer> validDeltaMap) {
         // 3. 批量更新 DB：likeCount = likeCount + delta（CASE WHEN 语句不变）
         UpdateWrapper<Comment> wrapper = new UpdateWrapper<>();
         StringBuilder caseSql = new StringBuilder("CASE id ");
