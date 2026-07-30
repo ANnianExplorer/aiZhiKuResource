@@ -10,6 +10,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.yzh.aizhikuresourcebackend.annotation.DistributedScheduledLock;
 import com.yzh.aizhikuresourcebackend.constant.FileConstant;
 import com.yzh.aizhikuresourcebackend.constant.SortFieldsConstant;
 import com.yzh.aizhikuresourcebackend.domain.dto.tag.ResourceTagSetRequest;
@@ -887,6 +888,7 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
      * 每一个小时扫描 processing 的视频，检查转码状态，超过 30 分钟，若失败则标记为失败
      */
     @Scheduled(fixedRate = 3600000)
+    @DistributedScheduledLock(key = "video:retryStuckTransCodes", leaseSeconds = 1800) // 转码任务耗时较长，租期给足
     public void retryStuckTransCodes() {
         LocalDateTime stuckBefore = LocalDateTime.now().minusMinutes(30);
         List<Video> stuck = this.list(new LambdaQueryWrapper<Video>()
@@ -914,6 +916,7 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
      * 每天清理 24h 前创建但仍为 pending 的记录（用户放弃上传）
      */
     @Scheduled(fixedRate = 86400000)
+    @DistributedScheduledLock(key = "video:cleanOrphanPendingVideos", leaseSeconds = 600)
     public void cleanOrphanPendingVideos() {
         LocalDateTime dayBefore = LocalDateTime.now().minusHours(24);
         List<Video> orphans = this.list(new LambdaQueryWrapper<Video>()

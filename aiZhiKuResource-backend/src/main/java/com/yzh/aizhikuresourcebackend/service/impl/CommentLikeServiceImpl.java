@@ -4,6 +4,7 @@ import cn.hutool.core.collection.CollUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.UpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.yzh.aizhikuresourcebackend.annotation.DistributedScheduledLock;
 import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.CommentLikeRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.Comment;
 import com.yzh.aizhikuresourcebackend.domain.entity.CommentLike;
@@ -153,6 +154,7 @@ public class CommentLikeServiceImpl extends ServiceImpl<CommentLikeMapper, Comme
     // 原来：手动 KEYS → MGET → DEL，三步直接操作 stringRedisTemplate
     // 现在：一次 drainCounters() 调用完成扫描+读值+删除，逻辑收束到门面
     @Scheduled(fixedRate = 86400000) // 每 24 小时执行一次
+    @DistributedScheduledLock(key = "comment:syncCommentLikeCount", leaseSeconds = 600)
     @Transactional
     @Override
     public void syncCommentLikeCountToDB() {

@@ -8,6 +8,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.yzh.aizhikuresourcebackend.annotation.DistributedScheduledLock;
 import com.yzh.aizhikuresourcebackend.constant.SortFieldsConstant;
 import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.*;
 import com.yzh.aizhikuresourcebackend.domain.entity.Comment;
@@ -649,6 +650,7 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
      */
     @Override
     @Scheduled(fixedRate = 86400000) // 1天
+    @DistributedScheduledLock(key = "comment:syncReplyCount", leaseSeconds = 600)
     @Transactional
     public void syncReplyCount() {
         // 1. 只查分组统计（一条sql聚合，不加载全表 list() ）

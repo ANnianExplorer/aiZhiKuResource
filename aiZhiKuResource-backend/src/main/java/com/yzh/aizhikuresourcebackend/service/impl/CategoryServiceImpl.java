@@ -9,6 +9,7 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.yzh.aizhikuresourcebackend.annotation.DistributedScheduledLock;
 import com.yzh.aizhikuresourcebackend.domain.dto.category.*;
 import com.yzh.aizhikuresourcebackend.domain.entity.Category;
 import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
@@ -568,6 +569,7 @@ public class CategoryServiceImpl extends ServiceImpl<CategoryMapper, Category> i
      * 每小时执行一次，批量更新减少 DB 交互
      */
     @Scheduled(fixedRate = 3600000)
+    @DistributedScheduledLock(key = "category:syncResourceCount", leaseSeconds = 600)
     @Override
     @Transactional
     public void syncResourceCount() {

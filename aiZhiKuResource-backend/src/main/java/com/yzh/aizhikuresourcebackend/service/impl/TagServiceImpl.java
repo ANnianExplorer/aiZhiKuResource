@@ -9,6 +9,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.toolkit.StringUtils;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.yzh.aizhikuresourcebackend.annotation.DistributedScheduledLock;
 import com.yzh.aizhikuresourcebackend.constant.SortFieldsConstant;
 import com.yzh.aizhikuresourcebackend.domain.dto.tag.*;
 import com.yzh.aizhikuresourcebackend.domain.entity.ResourceTag;
@@ -576,7 +577,8 @@ public class TagServiceImpl extends ServiceImpl<TagMapper, Tag> implements TagSe
      * 每小时执行，供快速集合运算
      */
     @Override
-    @Scheduled(fixedRateString = "${tag.sync.count-interval-ms:3600000}")
+    @Scheduled(fixedRate = 3600000) // 每小时执行一次
+    @DistributedScheduledLock(key = "tag:rebuildAllSets", leaseSeconds = 600) // 分布式锁，避免多实例同时执行
     public void rebuildAllTagResourceSets() {
         List<Tag> tags = this.list(new LambdaQueryWrapper<Tag>()
                 .eq(Tag::getStatus, 1));
@@ -606,8 +608,8 @@ public class TagServiceImpl extends ServiceImpl<TagMapper, Tag> implements TagSe
      * - Lua 脚本原子读取并清空（消除 MGET 和 DEL 之间的竞态窗口）
      */
     @Override
-    @Scheduled(fixedRateString = "${tag.sync.count-interval-ms:86400000}")
-    @Transactional(rollbackFor = Exception.class)
+    @Scheduled(fixedRate = 86400000) // 见 §2.5 修复配置键冲突
+    @DistributedScheduledLock(key = "tag:syncResourceCount", leaseSeconds = 300)
     public void syncTagResourceCount() {
         // Step 1：原子排水——SCAN 收集所有 delta key，Lua 脚本读取后立即删除
         Map<String, Integer> deltas = commonCacheManager.drainCounters(
