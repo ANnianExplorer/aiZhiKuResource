@@ -85,17 +85,22 @@ public class WechatPushLogServiceImpl extends ServiceImpl<WechatPushLogMapper, W
     @Override
     @Async("notificationExecutor")
     public void pushAuditResult(AuditResultPushDTO dto) {
+
+        // 1. 构建 业务类型 和 业务ID
         String bizType = dto.isApproved() ? "workflow_approved" : "workflow_rejected";
         String bizId = String.valueOf(dto.getWorkflowInstanceId());
 
+        // 2. 幂等保护，避免重复推送
         if (alreadyPushed(bizType, bizId, dto.getReceiverUserId())) return;
 
+        // 3. 构建模板消息数据
         Map<String, String> data = new LinkedHashMap<>();
         data.put("first", dto.isApproved() ? "审核通过通知\n" : "审核未通过通知\n");
         data.put("keyword1", labelOf(dto.getResourceType()) + "《" + dto.getResourceTitle() + "》");
         data.put("keyword2", "审核" + (dto.isApproved() ? "已通过" : "未通过"));
-        data.put("keyword3", LocalDateTime.now().format(TIME_FMT));
+        data.put("keyword3", LocalDateTime.now().format(TIME_FMT)); // 按照时间格式
 
+        // 4. 如果拒绝原因不为空，则添加拒绝原因
         String reason = dto.getRejectReason();
         if (!dto.isApproved() && reason != null && !reason.isBlank()) {
             data.put("remark", "点击查看详情\n拒绝原因：" + reason);

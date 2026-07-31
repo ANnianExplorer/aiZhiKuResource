@@ -96,14 +96,16 @@ public class WorkflowEventListener {
         // 🆕 微信推送（异步、不阻塞、不抛异常）
         ResourceInfo info = resourceRouter.getResourceInfo(instance.getBizType(), instance.getBizId());
         if (info != null) {
-            wechatPushService.pushAuditResult(new AuditResultPushDTO()
-                    .setReceiverUserId(instance.getApplicantId())
-                    .setResourceTitle(info.getTitle())
-                    .setResourceType(instance.getBizType())
-                    .setResourceId(instance.getBizId())
-                    .setApproved(approved)
-                    .setRejectReason(approved ? null : getRejectComment(instance.getId()))
-                    .setWorkflowInstanceId(instance.getId()));
+            AuditResultPushDTO auditResultPushDTO = new AuditResultPushDTO();
+            auditResultPushDTO.setReceiverUserId(instance.getApplicantId());
+            auditResultPushDTO.setResourceTitle(info.getTitle());
+            auditResultPushDTO.setResourceType(instance.getBizType());
+            auditResultPushDTO.setResourceId(instance.getBizId());
+            auditResultPushDTO.setApproved(approved);
+            auditResultPushDTO.setRejectReason(approved ? null : getRejectComment(instance.getId()));
+            auditResultPushDTO.setWorkflowInstanceId(instance.getId());
+            wechatPushService.pushAuditResult(auditResultPushDTO);
+            log.info("微信推送审核结果: {}", auditResultPushDTO);
         }
     }
 

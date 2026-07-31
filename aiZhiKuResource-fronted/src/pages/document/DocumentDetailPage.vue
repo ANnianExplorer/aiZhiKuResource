@@ -8,10 +8,6 @@
     <section class="detail-shell">
       <div class="preview-panel az-glass">
         <div class="top-actions">
-          <a-button shape="round" @click="goBack">
-            <template #icon><BackwardFilled /></template>
-            返回
-          </a-button>
           <div class="action-group">
             <a-button shape="round" @click="doShare">
               <template #icon><ShareAltOutlined /></template>
@@ -170,7 +166,6 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { message } from 'ant-design-vue'
 import {
-  BackwardFilled,
   DeleteOutlined,
   DownloadOutlined,
   EditOutlined,
@@ -209,7 +204,7 @@ const shareLink = ref<string>()
 const shareSpaceVisible = ref(false)
 const crossSpaceShareInfo = ref<API.CrossSpaceShareCheckVO>({})
 const canShareToTeamSpace = computed(() => {
-  return !!doc.value.spaceId && doc.value.id != null && !crossSpaceShareInfo.value.shared
+  return !!doc.value.spaceId && doc.value.id != null && !crossSpaceShareInfo.value.shared && canEditBySpace.value
 })
 const isAlreadySharedToTeamSpace = computed(() => {
   return !!doc.value.spaceId && doc.value.id != null && crossSpaceShareInfo.value.shared
@@ -372,10 +367,6 @@ const resolveBackTarget = () => {
   return '/document'
 }
 
-const goBack = () => {
-  router.push(resolveBackTarget())
-}
-
 onMounted(() => {
   fetchDetail()
   listCategoryForUser().then((res) => {
@@ -428,7 +419,7 @@ onMounted(() => {
 .top-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
   margin-bottom: 18px;
 }

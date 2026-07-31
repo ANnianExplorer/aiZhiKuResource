@@ -218,10 +218,12 @@ public class PictureController {
             ThrowUtils.throwIf(picture.getReviewStatus() != ReviewStatusEnum.PASS.getValue(), ErrorCode.NO_AUTH_ERROR, "图片未审核通过");
         } else {
             // 已经改为 Sa-Token 的方式校验权限
-            boolean hasPermission = StpKit.SPACE.hasPermission(SpaceUserPermissionConstant.RESOURCE_VIEW);
-            ThrowUtils.throwIf(!hasPermission, ErrorCode.NO_AUTH_ERROR);
-            space = spaceService.getById(spaceId);
-            ThrowUtils.throwIf(space == null, ErrorCode.NOT_FOUND_ERROR, "空间不存在");
+            if (picture.getReviewStatus() != ReviewStatusEnum.PASS.getValue() || !picture.getVisibility().equals(ResourceVisibilityEnum.SHARED.getValue())) {
+                boolean hasPermission = StpKit.SPACE.hasPermission(SpaceUserPermissionConstant.RESOURCE_VIEW);
+                ThrowUtils.throwIf(!hasPermission, ErrorCode.NO_AUTH_ERROR);
+                space = spaceService.getById(spaceId);
+                ThrowUtils.throwIf(space == null, ErrorCode.NOT_FOUND_ERROR, "空间不存在");
+            }
         }
 //        } else {
 //            pictureService.checkPictureSpaceAuth(userService.getCurrentUser(request), picture);

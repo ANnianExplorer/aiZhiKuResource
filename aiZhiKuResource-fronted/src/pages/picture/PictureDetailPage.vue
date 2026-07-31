@@ -8,10 +8,6 @@
     <section class="detail-shell">
       <div class="preview-panel az-glass">
         <div class="top-actions">
-          <a-button shape="round" @click="goHome">
-            <template #icon><BackwardFilled /></template>
-            返回
-          </a-button>
           <div class="action-group">
             <a-button shape="round" @click="doShare">
               <template #icon><ShareAltOutlined /></template>
@@ -202,7 +198,6 @@ import {
   DeleteOutlined,
   ShareAltOutlined,
   DownloadOutlined,
-  BackwardFilled,
   SendOutlined,
   StopOutlined,
 } from '@ant-design/icons-vue'
@@ -371,7 +366,7 @@ const shareLink = ref<string>()
 const shareSpaceVisible = ref(false)
 const crossSpaceShareInfo = ref<API.CrossSpaceShareCheckVO>({})
 const canShareToTeamSpace = computed(() => {
-  return !!picture.value.spaceId && picture.value.id != null && !crossSpaceShareInfo.value.shared
+  return !!picture.value.spaceId && picture.value.id != null && !crossSpaceShareInfo.value.shared && canEditPicture.value
 })
 /** 已共享到团队空间，展示"取消共享"按钮 */
 const isAlreadySharedToTeamSpace = computed(() => {
@@ -415,14 +410,6 @@ const onCancelTeamShare = () => {
   message.info('取消共享到团队空间功能开发中')
 }
 
-// 返回
-const goHome = () => {
-  if (picture.value.spaceId) {
-    router.push(`/space/${picture.value.spaceId}`)
-    return
-  }
-  router.push('/')
-}
 </script>
 
 <style scoped>
@@ -468,7 +455,7 @@ const goHome = () => {
 .top-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
   margin-bottom: 18px;
 }

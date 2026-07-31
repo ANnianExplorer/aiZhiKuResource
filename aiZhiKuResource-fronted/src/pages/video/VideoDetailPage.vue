@@ -8,10 +8,6 @@
     <section class="detail-shell">
       <div class="player-panel az-glass">
         <div class="top-actions">
-          <a-button shape="round" @click="goBack">
-            <template #icon><BackwardFilled /></template>
-            返回
-          </a-button>
           <div class="action-group">
             <a-button shape="round" @click="doShare">
               <template #icon><ShareAltOutlined /></template>
@@ -165,7 +161,6 @@ import { message } from 'ant-design-vue'
 import { useRoute } from 'vue-router'
 import router from '@/router'
 import {
-  BackwardFilled,
   ShareAltOutlined,
   EditOutlined,
   DeleteOutlined,
@@ -193,7 +188,7 @@ const shareLink = ref<string>()
 const shareSpaceVisible = ref(false)
 const crossSpaceShareInfo = ref<API.CrossSpaceShareCheckVO>({})
 const canShareToTeamSpace = computed(() => {
-  return !!video.value.spaceId && video.value.id != null && !crossSpaceShareInfo.value.shared
+  return !!video.value.spaceId && video.value.id != null && !crossSpaceShareInfo.value.shared && canEdit.value
 })
 const isAlreadySharedToTeamSpace = computed(() => {
   return !!video.value.spaceId && video.value.id != null && crossSpaceShareInfo.value.shared
@@ -281,7 +276,6 @@ const loadCategoryTree = async () => {
   } catch { /* 容错 */ }
 }
 
-const goBack = () => router.back()
 const doShare = () => {
   shareLink.value = window.location.href
   shareModalRef.value?.openModal()
@@ -343,7 +337,7 @@ onMounted(() => {
 
 .top-actions {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   align-items: center;
 }
 
