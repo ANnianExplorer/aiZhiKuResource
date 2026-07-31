@@ -167,36 +167,77 @@ public class CommonCacheManager {
      * @return 缓存值，可能为 null（loader 返回 null 时）
      */
     public <T> T get(String cacheName, String key, Supplier<T> loader, CacheLevel level, long expireMinutes) {
-        return get(cacheName, key, loader, level, expireMinutes, Object.class);
+        return get(cacheName, key, loader, level, expireMinutes, uncheckedObjectType());
     }
 
     /**
-     * 获取缓存值（带自动加载 + 显式类型）
+     * 获取缓存值（单对象，带自动加载 + 显式类型，类型安全）
      * <p>
-     * ⚠️ 强烈建议 DISTRIBUTED / BOTH 策略始终使用本重载并传入准确的 {@code elementType}。
+     * ⚠️ 强烈建议 DISTRIBUTED / BOTH 策略始终使用本重载并传入准确的 {@code type}。
      * 原因：Redis 存的是 JSON 字符串，反序列化时会发生 <b>泛型擦除</b>——不传类型信息的话，
-     * Hutool 只能把对象反序列化成 {@link cn.hutool.json.JSONObject}（数组则是 JSONArray），
-     * 而不是业务实体类。由于 Java 泛型擦除，编译期 {@code T value = commonCacheManager.get(...)}
-     * 不会报错，但方法内部/调用处做隐式 checkcast 时会抛
-     * {@link ClassCastException}（"JSONObject cannot be cast to XxxEntity"）。
+     * Hutool 只能把对象反序列化成 {@link cn.hutool.json.JSONObject}，而不是业务实体类。
+     * <p>
+     * <b>类型安全设计</b>：本方法用 {@code Class<T> type}（而不是 {@code Class<?>}）
+     * 把方法的类型变量 {@code T} 与调用方传入的 {@code Class} 显式绑定——编译器会强制二者一致，
+     * 调用方不可能出现"声明返回 Document，却传 Picture.class"这种编译期悄悄放过、运行期才炸的错误。
+     * 反序列化内部用 {@code type.cast(...)} 做显式受检转换，异常在反序列化入口（离根因最近的地方）
+     * 就会被发现并抛出，而不是漂到调用处的隐式 checkcast 才暴露。
+     * <p>
      * LOCAL 策略不受影响（Caffeine 直接存对象引用，无序列化环节）。
+     * <p>
+     * 如果缓存的是 {@code List<X>}，请使用 {@link #getList} 而不是本方法——
+     * 列表场景下 {@code T}（List&lt;X&gt;）和元素类型（X）本来就不是同一个类型，
+     * 不能也不应该塞进同一个 {@code Class<T>} 参数里。
      *
      * @param cacheName     缓存空间名称
      * @param key           缓存 key
      * @param loader        缓存未命中时的数据加载函数
      * @param level         缓存策略
      * @param expireMinutes 过期时间（分钟）
-     * @param elementType   目标类型；如果 T 是 {@code List<X>}，这里传 X.class（元素类型），
-     *                      方法内部会根据 Redis 中 JSON 是对象还是数组自动判断按单对象还是列表反序列化
+     * @param type          缓存值的目标类型，与 {@code T} 强制一致
      * @param <T>           缓存值类型
      * @return 缓存值，可能为 null
      */
-    public <T> T get(String cacheName, String key, Supplier<T> loader, CacheLevel level, long expireMinutes, Class<?> elementType) {
+    public <T> T get(String cacheName, String key, Supplier<T> loader, CacheLevel level, long expireMinutes, Class<T> type) {
         return switch (level) {
             case LOCAL -> caffeineCacheManager.get(cacheName, key, loader, expireMinutes);
-            case DISTRIBUTED -> getDistributed(cacheName, key, loader, expireMinutes, elementType);
-            case BOTH -> getBoth(cacheName, key, loader, expireMinutes, elementType);
+            case DISTRIBUTED -> getDistributed(cacheName, key, loader, expireMinutes, type);
+            case BOTH -> getBoth(cacheName, key, loader, expireMinutes, type);
         };
+    }
+
+    /**
+     * 获取缓存值（列表，带自动加载 + 显式元素类型，类型安全）
+     * <p>
+     * 专门用于 {@code List<T>} 场景（如标签列表、标签云）。{@code elementType} 是列表的
+     * <b>元素类型</b>，与返回值 {@code List<T>} 的 {@code T} 强制一致——同样通过泛型绑定
+     * 在编译期堵住"元素类型传错"的错误。
+     *
+     * @param cacheName     缓存空间名称
+     * @param key           缓存 key
+     * @param loader        缓存未命中时的数据加载函数（返回 List&lt;T&gt;）
+     * @param level         缓存策略
+     * @param expireMinutes 过期时间（分钟）
+     * @param elementType   列表元素类型，与 {@code T} 强制一致
+     * @param <T>           列表元素类型
+     * @return 缓存的列表，可能为 null
+     */
+    public <T> List<T> getList(String cacheName, String key, Supplier<List<T>> loader, CacheLevel level, long expireMinutes, Class<T> elementType) {
+        return switch (level) {
+            case LOCAL -> caffeineCacheManager.get(cacheName, key, loader, expireMinutes);
+            case DISTRIBUTED -> getDistributedList(cacheName, key, loader, expireMinutes, elementType);
+            case BOTH -> getBothList(cacheName, key, loader, expireMinutes, elementType);
+        };
+    }
+
+    /**
+     * 无类型信息时的降级占位（仅供旧的 5 参数 {@code get()} 走 LOCAL 策略时使用）。
+     * DISTRIBUTED / BOTH 策略下如果真的走到这里反序列化，会退化为 JSONObject，
+     * 因此 5 参数旧签名已不建议在新代码中使用。
+     */
+    @SuppressWarnings("unchecked")
+    private static <T> Class<T> uncheckedObjectType() {
+        return (Class<T>) Object.class;
     }
 
     /**
@@ -286,12 +327,12 @@ public class CommonCacheManager {
      * @param <T>           缓存值类型
      * @return 缓存值
      */
-    private <T> T getDistributed(String cacheName, String key, Supplier<T> loader, long expireMinutes, Class<?> elementType) {
+    private <T> T getDistributed(String cacheName, String key, Supplier<T> loader, long expireMinutes, Class<T> type) {
         // 1. 从 Redis 读取
         String cached = redisCacheManager.get(cacheName, key);
         if (cached != null) {
             try {
-                return deserializeRedisValue(cached, elementType);
+                return deserializeRedisObject(cached, type);
             } catch (Exception e) {
                 log.warn("Redis 缓存反序列化失败，清除脏数据 cacheName={} key={}", cacheName, key, e);
                 redisCacheManager.invalidate(cacheName, key);
@@ -301,6 +342,26 @@ public class CommonCacheManager {
         T loaded = loader.get();
         if (loaded != null) {
             // 对象 → JSON 字符串，写入 Redis
+            redisCacheManager.put(cacheName, key, JSONUtil.toJsonStr(loaded), expireMinutes);
+        }
+        return loaded;
+    }
+
+    /**
+     * Redis 分布式缓存读取（列表版），语义同 {@link #getDistributed}
+     */
+    private <T> List<T> getDistributedList(String cacheName, String key, Supplier<List<T>> loader, long expireMinutes, Class<T> elementType) {
+        String cached = redisCacheManager.get(cacheName, key);
+        if (cached != null) {
+            try {
+                return deserializeRedisList(cached, elementType);
+            } catch (Exception e) {
+                log.warn("Redis 缓存反序列化失败，清除脏数据 cacheName={} key={}", cacheName, key, e);
+                redisCacheManager.invalidate(cacheName, key);
+            }
+        }
+        List<T> loaded = loader.get();
+        if (loaded != null) {
             redisCacheManager.put(cacheName, key, JSONUtil.toJsonStr(loaded), expireMinutes);
         }
         return loaded;
@@ -353,7 +414,7 @@ public class CommonCacheManager {
      * @param <T>           缓存值类型
      * @return 缓存值
      */
-    private <T> T getBoth(String cacheName, String key, Supplier<T> loader, long expireMinutes, Class<?> elementType) {
+    private <T> T getBoth(String cacheName, String key, Supplier<T> loader, long expireMinutes, Class<T> type) {
         // 1. 查 L1（Caffeine）
         //    注意：这里传 () -> null 作为 loader，因为 L1 未命中时我们要继续查 L2
         //    而不是直接调用业务 loader
@@ -367,7 +428,7 @@ public class CommonCacheManager {
         if (redisValue != null) {
             try {
                 // L2 命中，反序列化后写回 L1，下次访问直接走 L1
-                T value = deserializeRedisValue(redisValue, elementType);
+                T value = deserializeRedisObject(redisValue, type);
                 caffeineCacheManager.put(cacheName, key, value, expireMinutes);
                 return value;
             } catch (Exception e) {
@@ -387,35 +448,69 @@ public class CommonCacheManager {
         return loaded;
     }
 
+    /**
+     * 两级缓存读取（列表版），语义同 {@link #getBoth}
+     */
+    private <T> List<T> getBothList(String cacheName, String key, Supplier<List<T>> loader, long expireMinutes, Class<T> elementType) {
+        List<T> localValue = caffeineCacheManager.get(cacheName, key, () -> null, expireMinutes);
+        if (localValue != null) {
+            return localValue;
+        }
+
+        String redisValue = redisCacheManager.get(cacheName, key);
+        if (redisValue != null) {
+            try {
+                List<T> value = deserializeRedisList(redisValue, elementType);
+                caffeineCacheManager.put(cacheName, key, value, expireMinutes);
+                return value;
+            } catch (Exception e) {
+                log.warn("Redis 缓存反序列化失败，清除脏数据 cacheName={} key={}", cacheName, key, e);
+                redisCacheManager.invalidate(cacheName, key);
+                caffeineCacheManager.invalidate(cacheName, key);
+            }
+        }
+
+        List<T> loaded = loader.get();
+        if (loaded != null) {
+            caffeineCacheManager.put(cacheName, key, loaded, expireMinutes);
+            redisCacheManager.put(cacheName, key, JSONUtil.toJsonStr(loaded), expireMinutes);
+        }
+        return loaded;
+    }
+
 
     /**
-     * Redis JSON 反序列化：兼容对象 {@code {...}} 与数组 {@code [...]}（如 List&lt;TagVO&gt; 缓存）
+     * Redis JSON 反序列化：单对象场景，类型安全
      * <p>
-     * ⚠️ 必须传入准确的 {@code elementType}，否则会因泛型擦除退化为
-     * {@link cn.hutool.json.JSONObject}/{@link cn.hutool.json.JSONArray}，
-     * 调用方后续做 checkcast 时抛 {@link ClassCastException}（历史 bug，见 {@link #get}
-     * 方法注释）。{@code elementType} 传 {@code Object.class} 时保留旧的降级行为（不建议）。
-     *
-     * @param elementType 目标类型；数组场景下是元素类型（即 List&lt;X&gt; 传 X.class）
+     * {@code Class<T> type} 与方法自身的类型变量 {@code T} 强制绑定——编译器保证调用方
+     * 不可能传入与 {@code T} 不一致的 {@code Class}。{@code type.cast(...)} 做显式受检转换，
+     * 一旦 JSON 结构与 {@code type} 真的对不上，异常会在<b>本方法内部</b>就被发现并抛出
+     * （异常定位距离根因最近），而不是漂到调用处的隐式 checkcast 才暴露。
+     * <p>
+     * {@code Object.class} 是唯一允许的例外——仅供旧的 5 参数 {@code get()} 走 LOCAL 之外的
+     * 策略时兜底，此时会退化为返回 {@link cn.hutool.json.JSONObject}（不推荐，新代码不要依赖）。
      */
-    @SuppressWarnings("unchecked")
-    private <T> T deserializeRedisValue(String redisValue, Class<?> elementType) {
+    private <T> T deserializeRedisObject(String redisValue, Class<T> type) {
         if (redisValue == null) {
             return null;
         }
-        String trimmed = redisValue.trim();
-        Class<?> type = elementType != null ? elementType : Object.class;
-        if (trimmed.startsWith("[")) {
-            JSONArray array = JSONUtil.parseArray(trimmed);
-            if (type == Object.class) {
-                return (T) array;
-            }
-            return (T) array.toList(type);
+        Object bean = JSONUtil.toBean(redisValue.trim(), type);
+        return type.cast(bean);
+    }
+
+    /**
+     * Redis JSON 反序列化：列表场景，类型安全
+     * <p>
+     * {@code Class<T> elementType} 与返回值 {@code List<T>} 的元素类型强制绑定，
+     * {@link JSONArray#toList(Class)} 本身就是按 {@code Class<T>} 泛型返回 {@code List<T>}，
+     * 不需要额外的强转。
+     */
+    private <T> List<T> deserializeRedisList(String redisValue, Class<T> elementType) {
+        if (redisValue == null) {
+            return null;
         }
-        if (trimmed.startsWith("{")) {
-            return (T) JSONUtil.toBean(trimmed, type);
-        }
-        return (T) JSONUtil.parse(trimmed);
+        JSONArray array = JSONUtil.parseArray(redisValue.trim());
+        return array.toList(elementType);
     }
 
     // ==================== 计数器 API 仅 DISTRIBUTED 有效 ====================
@@ -492,7 +587,7 @@ public class CommonCacheManager {
      * @return 本次排水得到的 delta（key=业务ID，value=增量）；如果发现有未确认的历史快照，会与本次结果合并
      */
     public Map<String, Integer> drainCountersWithWal(String cacheName) {
-        return redisCacheManager.drainCounters(cacheName);
+        return redisCacheManager.drainCountersWithWal(cacheName);
     }
 
     /**

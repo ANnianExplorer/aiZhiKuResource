@@ -243,7 +243,7 @@ public class TagServiceImpl extends ServiceImpl<TagMapper, Tag> implements TagSe
     @Override
     public List<TagVO> listActiveTagsForUser(String targetType) {
         String cacheKey = "user:active:" + (targetType == null ? "all" : targetType);
-        return commonCacheManager.get(
+        return commonCacheManager.getList(
                 CommonCacheManager.CACHE_TAG_LIST,
                 cacheKey,
                 () -> {
@@ -288,7 +288,7 @@ public class TagServiceImpl extends ServiceImpl<TagMapper, Tag> implements TagSe
          * ORDER BY resourceCount DESC
          * LIMIT 50
          */
-        return commonCacheManager.get(
+        return commonCacheManager.getList(
                 CommonCacheManager.CACHE_TAG_HOT,
                 cacheKey,
                 () -> {
@@ -326,7 +326,7 @@ public class TagServiceImpl extends ServiceImpl<TagMapper, Tag> implements TagSe
         String cacheKey = "all:" + limit;
 
         // 接入底座门面缓存
-        return commonCacheManager.get(
+        return commonCacheManager.getList(
                 CommonCacheManager.CACHE_TAG_HOT,
                 cacheKey,
                 () -> {
@@ -391,7 +391,7 @@ public class TagServiceImpl extends ServiceImpl<TagMapper, Tag> implements TagSe
         int limit = request.getLimit() != null ? Math.min(request.getLimit(), 100) : 50;
         String targetType = request.getTargetType();
         String cacheKey = "admin" + (targetType != null ? targetType : "all") + ":" + limit;
-        return commonCacheManager.get(
+        return commonCacheManager.getList(
                 CommonCacheManager.CACHE_TAG_CLOUD,
                 cacheKey,
                 () -> {
