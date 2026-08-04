@@ -80,6 +80,25 @@ AI 智库资源网站，一个支持图片、文档和视频的**多类型资源
 | **三端审批页面** | 用户端 `MyWorkflowPage`（申请/撤回）· 空间管理端 `SpaceWorkflowApprovalPage`（审批/统计）· 系统管理端 `WorkflowManagePage`（全部实例/定义管理/统计）——覆盖完整审批链路 |
 | **审核统计与定义管理** | `GET /admin/workflow/instance/stats` 聚合统计 + `WorkflowDefinition` 模板 CRUD（步骤可配置、启用/停用、按范围筛选） |
 
+### 内容安全（敏感词过滤）
+
+| 亮点 | 说明 |
+|------|------|
+| **DFA Trie 高性能过滤** | `SensitiveWordFilter` 基于 Trie 树 O(n) 单遍扫描，`volatile` 根引用 + copy-on-write 全量重建——热更新与并发读互不阻塞；支持**谐音归一化**（"色青"→"色情"）与**干扰字符跳过**（空格/符号/单字插入） |
+| **Redis 广播热更新** | 管理端增删改 → 失效分布式缓存 → `reload()` 全量重建 Trie → `aiZhiKu:sensitive-word:reload` 频道广播，集群所有实例同步生效；监听器只重建不广播，避免广播死循环 |
+| **双策略引擎** | strategy=1 直接拒绝（命中即报错）/ strategy=2 替换放行（替换为 `**` 入库）——评论**发表与编辑**双入口拦截，私有方法复用 |
+| **1803 词种子词库** | `sql/init_sensitive_word_data.sql`：色情/赌博/毒品/暴恐武器/诈骗灰产/邪教/违禁交易/辱骂/广告引流/网络黑话 11 类，拒绝 804 / 替换 999——政治与领导人名类用替换策略防误伤知识库内容 |
+| **管理端词库管理** | `/admin/sensitiveWordManage`：分页/搜索/新增/编辑/启停/删除，openapi 生成客户端直连，热更新即时生效 |
+
+### 空间宇宙图谱（成员管理可视化）
+
+| 亮点 | 说明 |
+|------|------|
+| **星球化空间视图** | `/admin/spaceMemberManage` 把全部空间映射为宇宙星球：形状=空间类型（私有圆/团队五角星）、大小=资源数（对数映射）、颜色=空间等级（项目莫兰迪三色）——黄金角螺旋布局自动防重叠 |
+| **自由探索交互** | 滚轮缩放（鼠标锚点）、拖拽平移视图、**单星球拖动 + localStorage 位置记忆**（刷新布局不丢）；Canvas 粒子背景随鼠标连线/排斥 |
+| **零后端改动全量数据** | `POST /spaceUser/list` 空 body 调用——`@SaSpaceCheckPermission` 在请求上下文为空时返回 ADMIN 权限，一次请求拿到全库成员，前端按 spaceId 分组 |
+| **成员下钻** | 点击星球弹窗展示成员（角色标签/加入时间）+ 创建者；点击成员名跳转用户管理页并**预填搜索条件**（route.query 驱动） |
+
 ### 缓存系统
 
 | 亮点 | 说明 |
@@ -161,17 +180,17 @@ AI 智库资源网站，一个支持图片、文档和视频的**多类型资源
 
 | 分层 | 数量 |
 |------|------|
-| Controller | 22（用户端 13 + 管理端 5 + 空间端 4） |
-| Service 接口 | 33 |
-| Service 实现 | 27 |
-| Mapper 接口 / XML | 19 + 19 |
-| Entity | 23 |
-| DTO | 100 |
+| Controller | 23（用户端 13 + 管理端 6 + 空间端 4） |
+| Service 接口 | 34 |
+| Service 实现 | 28 |
+| Mapper 接口 / XML | 20 + 20 |
+| Entity | 24 |
+| DTO | 105 |
 | VO | 45 |
 | Enum | 18 |
 | Event | 4 |
 | Manager | 51（COS / 缓存 / 上传模板 / 空间认证 / 登录策略 / WebSocket / 资源路由） |
-| Config / AOP / Annotation | 23 |
+| Config / AOP / Annotation | 24 |
 | 第三方 API 封装 | 13 |
 | Utils | 7 |
 
@@ -179,7 +198,7 @@ AI 智库资源网站，一个支持图片、文档和视频的**多类型资源
 
 | 分层 | 数量 |
 |------|------|
-| Pages | 39（用户端 22 + 管理端 17） |
+| Pages | 42（用户端 22 + 管理端 20） |
 | Components | 56（workflow 8 / resource 7 / analyze 6 / tag 6 / picture 4 / video 3 / document 3 / login 3 / global 2 / common 1 / upload 1） |
 | Utils / Constants / Types / Stores | 20+ |
 | API（OpenAPI 生成） | 自动同步 |
@@ -206,7 +225,9 @@ AI 智库资源网站，一个支持图片、文档和视频的**多类型资源
 | **审核工作流** | `AuditableResource` 统一审核抽象、多步骤审批引擎（公共库直审/团队空间两级审批）、三端审批页面、事件驱动资源回写 | ✅ v5.0 完成 |
 | **微信通知推送** | 审核结果/待审批/撤回全链路推送、幂等去重、指数退避重试、Mock 模式、定时清理 | ✅ v9.0 完成 |
 | **集群基础设施** | `@DistributedScheduledLock` 注解 + AOP 分布式定时锁、布隆过滤器启动异步灌入 + 定时扫描兜底、秒传锁看门狗自动续期 | ✅ 已落地 |
-| **独立管理员平台** | `/admin/*` 独立路由、控制台、用户/图片/文档/视频/空间/分类/互动/评论/工作流/工作流定义管理 | ✅ 已落地 |
+| **独立管理员平台** | `/admin/*` 独立路由、控制台、用户/图片/文档/视频/空间/分类/互动/评论/工作流/工作流定义/敏感词/空间分析/成员图谱管理 | ✅ 已落地 |
+| **敏感词内容安全** | DFA Trie + 谐音归一化 + 干扰字符跳过、Redis 广播热更新、双策略（拒绝/替换）、评论发表+编辑拦截、1803 词种子词库、管理端词库管理 | ✅ 2026-08-04 |
+| **空间宇宙图谱** | 管理端成员管理可视化：星球化空间视图（形状/大小/颜色映射）、缩放/拖拽/单星球拖动记忆、粒子交互背景、成员与权限弹窗下钻 | ✅ 2026-08-04 |
 
 ### 后续计划
 
@@ -309,6 +330,7 @@ v9.x                      微信推送通知、集群定时锁增强
 | 文件存储 | 腾讯云 COS（含 CI 文档预览 + 图片压缩转 WebP） |
 | 视频转码 | FFmpeg（HLS 转码，策略模式可切换云点播） |
 | 消息推送 | 微信模板消息（WxJava）、阿里云 SMS、SMTP 邮件 |
+| 内容安全 | DFA 敏感词过滤（Trie + 谐音归一化 + 干扰字符跳过 + Redis 广播热更新） |
 | 实时通信 | WebSocket + LMAX Disruptor（图片协同编辑） |
 | 分布式锁 | Redisson（秒传去重、定时任务集群互斥、布隆过滤器扫描） |
 | 工具库 | Hutool（缓存序列化）、Jsoup、Apache Commons Codec |
@@ -348,8 +370,8 @@ aiZhiKuResource-fronted/src
 │   └── upload/          #   上传目标浮窗
 ├── constants/           # 10+ 模块常量（picture / document / video / resource / space / workflow…）
 ├── layouts/             # BasicLayout（用户端）+ AdminLayout（管理端）
-├── pages/               # 39 个页面
-│   ├── admin/           #   17 个管理端页面
+├── pages/               # 42 个页面
+│   ├── admin/           #   20 个管理端页面
 │   ├── picture/         #   2 个图片页面
 │   ├── document/        #   3 个文档页面
 │   ├── video/           #   3 个视频页面
@@ -499,10 +521,12 @@ npm run openapi
 /admin/documentManage     文档管理
 /admin/videoManage        视频管理
 /admin/spaceManage        空间管理
-/admin/spaceAnalyze       空间分析
+/admin/spaceAnalyze       空间分析（管理端专属，范围下拉 + 空间选择弹窗）
+/admin/spaceMemberManage  空间成员图谱（宇宙星球可视化）
 /admin/categoryManage     分类管理
 /admin/interactionManage  互动管理
 /admin/commentManage      评论管理
+/admin/sensitiveWordManage 敏感词管理
 /admin/workflow           审批管理（实例 + 记录 + 统计）
 /admin/workflow-definition 审批定义管理
 ```
