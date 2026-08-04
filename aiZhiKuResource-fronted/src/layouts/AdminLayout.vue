@@ -85,6 +85,7 @@ import {
   FileImageOutlined,
   FileTextOutlined,
   RobotOutlined,
+  SafetyCertificateOutlined,
   SettingOutlined,
   TagsOutlined,
   TeamOutlined,
@@ -125,14 +126,14 @@ const menuGroups = [
     children: [
       { path: '/admin/spaceManage', label: '空间管理', icon: AppstoreOutlined },
       { path: '/admin/spaceAnalyze', label: '空间分析', icon: BarChartOutlined },
+      { path: '/admin/spaceMemberManage', label: '成员管理', icon: TeamOutlined },
     ],
   },
   {
     key: 'user',
-    label: '用户与团队',
+    label: '系统用户',
     children: [
       { path: '/admin/userManage', label: '用户管理', icon: UserOutlined },
-      { path: '/admin/spaceUserManage', label: '成员管理', icon: TeamOutlined, disabled: true },
     ],
   },
   {
@@ -141,6 +142,7 @@ const menuGroups = [
     children: [
       { path: '/admin/interactionManage', label: '互动数据', icon: CommentOutlined },
       { path: '/admin/commentManage', label: '评论管理', icon: MessageOutlined },
+      { path: '/admin/sensitiveWordManage', label: '敏感词管理', icon: SafetyCertificateOutlined },
     ],
   },
   {

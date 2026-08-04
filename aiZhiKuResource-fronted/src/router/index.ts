@@ -33,6 +33,9 @@ import WorkflowManagePage from '@/pages/admin/WorkflowManagePage.vue'
 import WorkflowDefinitionManagePage from '@/pages/admin/WorkflowDefinitionManagePage.vue'
 import InteractionManagePage from '@/pages/admin/InteractionManagePage.vue'
 import CommentManagePage from '@/pages/admin/CommentManagePage.vue'
+import SensitiveWordManagePage from '@/pages/admin/SensitiveWordManagePage.vue'
+import SpaceMemberUniversePage from '@/pages/admin/SpaceMemberUniversePage.vue'
+import SpaceAnalyzeManagePage from '@/pages/admin/SpaceAnalyzeManagePage.vue'
 import AddDocumentPage from '@/pages/document/AddDocumentPage.vue'
 import DocumentDetailPage from '@/pages/document/DocumentDetailPage.vue'
 import DocumentListPage from '@/pages/document/DocumentListPage.vue'
@@ -173,6 +176,24 @@ const router = createRouter({
       },
     },
     {
+      path: '/admin/sensitiveWordManage',
+      name: '敏感词管理',
+      component: SensitiveWordManagePage,
+      meta: {
+        access: ACCESS_ENUM.ADMIN,
+        title: '敏感词管理',
+      },
+    },
+    {
+      path: '/admin/spaceMemberManage',
+      name: '空间成员管理图谱',
+      component: SpaceMemberUniversePage,
+      meta: {
+        access: ACCESS_ENUM.ADMIN,
+        title: '空间成员管理',
+      },
+    },
+    {
       path: '/admin/userManage',
       name: '用户管理',
       component: UserManagePage,
@@ -238,7 +259,7 @@ const router = createRouter({
     {
       path: '/admin/spaceAnalyze',
       name: '后台空间分析',
-      component: SpaceAnalyzePage,
+      component: SpaceAnalyzeManagePage,
       meta: {
         access: ACCESS_ENUM.ADMIN,
         title: '空间分析',

@@ -24,4 +24,7 @@ public interface SortFieldsConstant {
     // 工作流定义
     List<String> WORKFLOW__ALLOWED_SORT_FIELDS = List.of(CREAT_TIME, UPDATE_TIME);
 
+    // 敏感词
+    List<String> SENSITIVE_WORD__ALLOWED_SORT_FIELDS = List.of(CREAT_TIME, UPDATE_TIME);
+
 }

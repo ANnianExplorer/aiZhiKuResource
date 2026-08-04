@@ -106,6 +106,7 @@
 <script setup lang="ts">
 import { deleteUser, listUserVoByPage, updateUser } from '@/api/adminUserController'
 import { computed, onMounted, reactive, ref, type UnwrapRef } from 'vue'
+import { useRoute } from 'vue-router'
 import { message } from 'ant-design-vue'
 import dayjs from 'dayjs'
 import { cloneDeep } from 'lodash-es'
@@ -263,7 +264,13 @@ const doDelete = async (id: string) => {
 }
 
 // 页面加载时请求一次
+const route = useRoute()
+
 onMounted(() => {
+  // 支持从外部跳转携带搜索条件（如空间图谱点击成员 → 预填用户名/账号搜索）
+  const q = route.query
+  if (q.userName) searchParams.userName = String(q.userName)
+  if (q.userAccount) searchParams.userAccount = String(q.userAccount)
   fetchData()
 })
 </script>

@@ -129,6 +129,9 @@ public class CommonCacheManager {
     /** 资源基本信息缓存空间（按 bizType+bizId 缓存 title/thumbnail，LOCAL 策略） */
     public static final String CACHE_RESOURCE_INFO = "resourceInfo";
 
+    /** 评论敏感词 */
+    public static final String CACHE_COMMENT_SENSITIVE_WORD = "comment:sensitiveWord";
+
     // ==================== 缓存策略枚举 ====================
 
     /**

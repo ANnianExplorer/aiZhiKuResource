@@ -9,7 +9,7 @@
       </span>
     </h2>
     <a-button type="primary" @click="goBack()"
-              style="margin-left: 1200px"
+              style="margin-left: 1160px"
     > 返回
     </a-button>
     <div style="margin-bottom: 16px" />

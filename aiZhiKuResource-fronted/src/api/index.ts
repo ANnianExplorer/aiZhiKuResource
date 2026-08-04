@@ -23,6 +23,7 @@ import * as adminCommentController from './adminCommentController'
 import * as categoryController from './categoryController'
 import * as adminWorkflowController from './adminWorkflowController'
 import * as adminUserController from './adminUserController'
+import * as adminSensitiveWordController from './adminSensitiveWordController'
 import * as adminResourceInteractionController from './adminResourceInteractionController'
 export default {
   workflowController,
@@ -46,5 +47,6 @@ export default {
   categoryController,
   adminWorkflowController,
   adminUserController,
+  adminSensitiveWordController,
   adminResourceInteractionController,
 }

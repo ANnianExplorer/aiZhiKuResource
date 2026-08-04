@@ -1,4 +1,9 @@
 declare namespace API {
+  type AddSensitiveWordRequest = {
+    word?: string
+    strategy?: number
+  }
+
   type AdminInteractionVO = {
     id?: number
     targetType?: string
@@ -211,6 +216,12 @@ declare namespace API {
     message?: string
   }
 
+  type BaseResponseListString = {
+    code?: number
+    data?: string[]
+    message?: string
+  }
+
   type BaseResponseListTag = {
     code?: number
     data?: Tag[]
@@ -334,6 +345,12 @@ declare namespace API {
   type BaseResponsePageResourceInteractionStatsVO = {
     code?: number
     data?: PageResourceInteractionStatsVO
+    message?: string
+  }
+
+  type BaseResponsePageSensitiveWord = {
+    code?: number
+    data?: PageSensitiveWord
     message?: string
   }
 
@@ -750,6 +767,10 @@ declare namespace API {
     id?: number
   }
 
+  type DeleteSensitiveWordRequest = {
+    id?: number
+  }
+
   type Document = {
     id?: number
     userId?: number
@@ -764,9 +785,9 @@ declare namespace API {
     sha256?: string
     pageCount?: number
     wordCount?: number
-    tags?: Record<string, any>
+    tags?: any
     color?: string
-    metadata?: Record<string, any>
+    metadata?: any
     visibility?: string
     reviewStatus?: number
     reviewMessage?: string
@@ -1161,8 +1182,8 @@ declare namespace API {
     size?: number
     current?: number
     orders?: OrderItem[]
-    optimizeCountSql?: PageAdminInteractionVO
-    searchCount?: PageAdminInteractionVO
+    optimizeCountSql?: any
+    searchCount?: any
     optimizeJoinOfCountSql?: boolean
     maxLimit?: number
     countId?: string
@@ -1175,8 +1196,8 @@ declare namespace API {
     size?: number
     current?: number
     orders?: OrderItem[]
-    optimizeCountSql?: PageCategoryVO
-    searchCount?: PageCategoryVO
+    optimizeCountSql?: any
+    searchCount?: any
     optimizeJoinOfCountSql?: boolean
     maxLimit?: number
     countId?: string
@@ -1189,8 +1210,8 @@ declare namespace API {
     size?: number
     current?: number
     orders?: OrderItem[]
-    optimizeCountSql?: PageCommentAdminVO
-    searchCount?: PageCommentAdminVO
+    optimizeCountSql?: any
+    searchCount?: any
     optimizeJoinOfCountSql?: boolean
     maxLimit?: number
     countId?: string
@@ -1203,8 +1224,8 @@ declare namespace API {
     size?: number
     current?: number
     orders?: OrderItem[]
-    optimizeCountSql?: PageCommentVO
-    searchCount?: PageCommentVO
+    optimizeCountSql?: any
+    searchCount?: any
     optimizeJoinOfCountSql?: boolean
     maxLimit?: number
     countId?: string
@@ -1217,8 +1238,8 @@ declare namespace API {
     size?: number
     current?: number
     orders?: OrderItem[]
-    optimizeCountSql?: PageDocument
-    searchCount?: PageDocument
+    optimizeCountSql?: any
+    searchCount?: any
     optimizeJoinOfCountSql?: boolean
     maxLimit?: number
     countId?: string
@@ -1231,8 +1252,8 @@ declare namespace API {
     size?: number
     current?: number
     orders?: OrderItem[]
-    optimizeCountSql?: PageDocumentVO
-    searchCount?: PageDocumentVO
+    optimizeCountSql?: any
+    searchCount?: any
     optimizeJoinOfCountSql?: boolean
     maxLimit?: number
     countId?: string
@@ -1245,8 +1266,8 @@ declare namespace API {
     size?: number
     current?: number
     orders?: OrderItem[]
-    optimizeCountSql?: PageLikerVO
-    searchCount?: PageLikerVO
+    optimizeCountSql?: any
+    searchCount?: any
     optimizeJoinOfCountSql?: boolean
     maxLimit?: number
     countId?: string
@@ -1259,8 +1280,8 @@ declare namespace API {
     size?: number
     current?: number
     orders?: OrderItem[]
-    optimizeCountSql?: PageMyCommentVO
-    searchCount?: PageMyCommentVO
+    optimizeCountSql?: any
+    searchCount?: any
     optimizeJoinOfCountSql?: boolean
     maxLimit?: number
     countId?: string
@@ -1273,8 +1294,8 @@ declare namespace API {
     size?: number
     current?: number
     orders?: OrderItem[]
-    optimizeCountSql?: PageMyFavoriteVO
-    searchCount?: PageMyFavoriteVO
+    optimizeCountSql?: any
+    searchCount?: any
     optimizeJoinOfCountSql?: boolean
     maxLimit?: number
     countId?: string
@@ -1287,8 +1308,8 @@ declare namespace API {
     size?: number
     current?: number
     orders?: OrderItem[]
-    optimizeCountSql?: PageMyLikeVO
-    searchCount?: PageMyLikeVO
+    optimizeCountSql?: any
+    searchCount?: any
     optimizeJoinOfCountSql?: boolean
     maxLimit?: number
     countId?: string
@@ -1301,8 +1322,8 @@ declare namespace API {
     size?: number
     current?: number
     orders?: OrderItem[]
-    optimizeCountSql?: PagePicture
-    searchCount?: PagePicture
+    optimizeCountSql?: any
+    searchCount?: any
     optimizeJoinOfCountSql?: boolean
     maxLimit?: number
     countId?: string
@@ -1315,8 +1336,8 @@ declare namespace API {
     size?: number
     current?: number
     orders?: OrderItem[]
-    optimizeCountSql?: PagePictureVO
-    searchCount?: PagePictureVO
+    optimizeCountSql?: any
+    searchCount?: any
     optimizeJoinOfCountSql?: boolean
     maxLimit?: number
     countId?: string
@@ -1329,8 +1350,22 @@ declare namespace API {
     size?: number
     current?: number
     orders?: OrderItem[]
-    optimizeCountSql?: PageResourceInteractionStatsVO
-    searchCount?: PageResourceInteractionStatsVO
+    optimizeCountSql?: any
+    searchCount?: any
+    optimizeJoinOfCountSql?: boolean
+    maxLimit?: number
+    countId?: string
+    pages?: number
+  }
+
+  type PageSensitiveWord = {
+    records?: SensitiveWord[]
+    total?: number
+    size?: number
+    current?: number
+    orders?: OrderItem[]
+    optimizeCountSql?: any
+    searchCount?: any
     optimizeJoinOfCountSql?: boolean
     maxLimit?: number
     countId?: string
@@ -1343,8 +1378,8 @@ declare namespace API {
     size?: number
     current?: number
     orders?: OrderItem[]
-    optimizeCountSql?: PageSpace
-    searchCount?: PageSpace
+    optimizeCountSql?: any
+    searchCount?: any
     optimizeJoinOfCountSql?: boolean
     maxLimit?: number
     countId?: string
@@ -1357,8 +1392,8 @@ declare namespace API {
     size?: number
     current?: number
     orders?: OrderItem[]
-    optimizeCountSql?: PageSpaceVO
-    searchCount?: PageSpaceVO
+    optimizeCountSql?: any
+    searchCount?: any
     optimizeJoinOfCountSql?: boolean
     maxLimit?: number
     countId?: string
@@ -1371,8 +1406,8 @@ declare namespace API {
     size?: number
     current?: number
     orders?: OrderItem[]
-    optimizeCountSql?: PageTagAdminVO
-    searchCount?: PageTagAdminVO
+    optimizeCountSql?: any
+    searchCount?: any
     optimizeJoinOfCountSql?: boolean
     maxLimit?: number
     countId?: string
@@ -1385,8 +1420,8 @@ declare namespace API {
     size?: number
     current?: number
     orders?: OrderItem[]
-    optimizeCountSql?: PageUserVO
-    searchCount?: PageUserVO
+    optimizeCountSql?: any
+    searchCount?: any
     optimizeJoinOfCountSql?: boolean
     maxLimit?: number
     countId?: string
@@ -1399,8 +1434,8 @@ declare namespace API {
     size?: number
     current?: number
     orders?: OrderItem[]
-    optimizeCountSql?: PageVideo
-    searchCount?: PageVideo
+    optimizeCountSql?: any
+    searchCount?: any
     optimizeJoinOfCountSql?: boolean
     maxLimit?: number
     countId?: string
@@ -1413,8 +1448,8 @@ declare namespace API {
     size?: number
     current?: number
     orders?: OrderItem[]
-    optimizeCountSql?: PageVideoVO
-    searchCount?: PageVideoVO
+    optimizeCountSql?: any
+    searchCount?: any
     optimizeJoinOfCountSql?: boolean
     maxLimit?: number
     countId?: string
@@ -1427,8 +1462,8 @@ declare namespace API {
     size?: number
     current?: number
     orders?: OrderItem[]
-    optimizeCountSql?: PageWorkflowApprovalVO
-    searchCount?: PageWorkflowApprovalVO
+    optimizeCountSql?: any
+    searchCount?: any
     optimizeJoinOfCountSql?: boolean
     maxLimit?: number
     countId?: string
@@ -1441,8 +1476,8 @@ declare namespace API {
     size?: number
     current?: number
     orders?: OrderItem[]
-    optimizeCountSql?: PageWorkflowDefinition
-    searchCount?: PageWorkflowDefinition
+    optimizeCountSql?: any
+    searchCount?: any
     optimizeJoinOfCountSql?: boolean
     maxLimit?: number
     countId?: string
@@ -1455,8 +1490,8 @@ declare namespace API {
     size?: number
     current?: number
     orders?: OrderItem[]
-    optimizeCountSql?: PageWorkflowInstanceVO
-    searchCount?: PageWorkflowInstanceVO
+    optimizeCountSql?: any
+    searchCount?: any
     optimizeJoinOfCountSql?: boolean
     maxLimit?: number
     countId?: string
@@ -1473,8 +1508,6 @@ declare namespace API {
     bestQuality?: boolean
     limitImageSize?: boolean
     addWatermark?: boolean
-    xscale?: number
-    yscale?: number
     xScale?: number
     yScale?: number
   }
@@ -1642,6 +1675,19 @@ declare namespace API {
     permissionList?: string[]
   }
 
+  type QuerySensitiveWordRequest = {
+    current?: number
+    pageSize?: number
+    sortField?: string
+    sortOrder?: string
+    id?: number
+    strategy?: number
+    status?: number
+    searchText?: string
+    startTime?: string
+    endTime?: string
+  }
+
   type ResourceInteractionStatsVO = {
     id?: number
     interactionType?: string
@@ -1699,6 +1745,16 @@ declare namespace API {
   type sendVerifyCodeParams = {
     type: string
     target: string
+  }
+
+  type SensitiveWord = {
+    id?: number
+    word?: string
+    strategy?: number
+    status?: number
+    isDelete?: number
+    createTime?: string
+    updateTime?: string
   }
 
   type So360ImageSearchResult = {
@@ -1884,6 +1940,11 @@ declare namespace API {
     permissionList?: string[]
   }
 
+  type StatusSensitiveWordRequest = {
+    id?: number
+    status?: number
+  }
+
   type Tag = {
     id?: number
     name?: string
@@ -2009,6 +2070,12 @@ declare namespace API {
 
   type unbindParams = {
     type: string
+  }
+
+  type UpdateSensitiveWordRequest = {
+    id?: number
+    word?: string
+    strategy?: number
   }
 
   type uploadDocumentParams = {
@@ -2164,8 +2231,8 @@ declare namespace API {
     transcodeStatus?: string
     transcodeMode?: string
     transcodeTaskId?: string
-    tags?: Record<string, any>
-    metadata?: Record<string, any>
+    tags?: any
+    metadata?: any
     visibility?: string
     reviewStatus?: number
     reviewMessage?: string
@@ -2327,7 +2394,7 @@ declare namespace API {
     name?: string
     type?: string
     description?: string
-    config?: Record<string, any>
+    config?: any
     status?: number
     createTime?: string
     updateTime?: string

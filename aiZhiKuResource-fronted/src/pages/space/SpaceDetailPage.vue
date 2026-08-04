@@ -51,6 +51,7 @@
         :icon="h(BarChartOutlined)"
         :href="`/space_analyze?spaceId=${id}`"
         v-if="canManageSpaceUser"
+        target="_blank"
       >
         空间分析
       </a-button>

@@ -8,11 +8,13 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.yzh.aizhikuresourcebackend.ai.sensitive.SensitiveWordFilter;
 import com.yzh.aizhikuresourcebackend.annotation.DistributedScheduledLock;
 import com.yzh.aizhikuresourcebackend.constant.SortFieldsConstant;
 import com.yzh.aizhikuresourcebackend.domain.dto.interaction.comment.*;
 import com.yzh.aizhikuresourcebackend.domain.entity.Comment;
 import com.yzh.aizhikuresourcebackend.domain.entity.ResourceInfo;
+import com.yzh.aizhikuresourcebackend.domain.entity.SensitiveWord;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.enums.UserEnums;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.comment.CommentVO;
@@ -26,6 +28,7 @@ import com.yzh.aizhikuresourcebackend.manager.ResourceRouter;
 import com.yzh.aizhikuresourcebackend.mapper.CommentMapper;
 import com.yzh.aizhikuresourcebackend.service.CommentLikeService;
 import com.yzh.aizhikuresourcebackend.service.CommentService;
+import com.yzh.aizhikuresourcebackend.service.SensitiveWordService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
 import com.yzh.aizhikuresourcebackend.utils.JsonUtils;
 import jakarta.annotation.Resource;
@@ -65,6 +68,12 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
     @Lazy
     private CommentLikeService commentLikeService;
 
+    @Resource
+    private SensitiveWordFilter sensitiveWordFilter;
+
+    @Resource
+    private SensitiveWordService sensitiveWordService;
+
     /**
      * 发表评论
      *
@@ -100,6 +109,13 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
         comment.setTargetType(targetType);
         comment.setTargetId(targetId);
         comment.setUserId(userId);
+
+        // ── Layer 1 敏感词拦截（插入在内容校验之后、XSS 净化之前）──
+        // content 已在方法上方声明（真实行 86）；替换结果写回局部变量后，
+        // 后续 XSS 净化（行 107-113）+ comment.setContent(content)（行 114）自动生效
+        SensitiveWordFilter filter = sensitiveWordFilter;
+        content = getActiveSensitiveWord(content, filter);
+
         // 评论内容未做 XSS 防护
         // `comment.setContent(content)` 直接存储用户输入，
         // `contentFormat` 字段支持 `"html"` 格式。一旦前端按 HTML 渲染，存储型 XSS 可被利用
@@ -216,6 +232,10 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
         if (comment.getIsEdited() == 1 && comment.getEditCount() >= 1) {
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "评论已编辑过，不能再次编辑");
         }
+
+        // ── Layer 1 敏感词拦截（编辑评论，同一段逻辑）──
+        content = getActiveSensitiveWord(content, sensitiveWordFilter);
+
         comment.setContent(content != null ? content : comment.getContent());
         comment.setIsEdited(1);
         comment.setEditCount(comment.getEditCount() + 1);
@@ -223,6 +243,26 @@ public class CommentServiceImpl extends ServiceImpl<CommentMapper, Comment> impl
         boolean update = this.updateById(comment);
         ThrowUtils.throwIf(!update, ErrorCode.SYSTEM_ERROR, "更新评论失败");
         log.info("更新评论: userId={}, commentId={}", userId, commentId);
+    }
+
+    /**
+     * 获取敏感词过滤后的内容
+     *
+     * @param content              内容
+     * @param sensitiveWordFilter 敏感词过滤器
+     * @return 过滤后的内容
+     */
+    private String getActiveSensitiveWord(String content, SensitiveWordFilter sensitiveWordFilter) {
+        List<String> hits = sensitiveWordFilter.scan(content);
+        if (!hits.isEmpty()) {
+            SensitiveWord sw = sensitiveWordService.getOne(
+                    new LambdaQueryWrapper<SensitiveWord>().in(SensitiveWord::getWord, hits).last("LIMIT 1"));
+            if (sw != null && sw.getStrategy() != null && sw.getStrategy() == 1) {
+                throw new BusinessException(ErrorCode.FORBIDDEN_ERROR, "评论包含违规内容：" + String.join("、", hits));
+            }
+            content = sensitiveWordFilter.replace(content);
+        }
+        return content;
     }
 
     /**

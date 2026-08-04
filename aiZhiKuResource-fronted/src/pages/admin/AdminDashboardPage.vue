@@ -36,9 +36,9 @@
       <div class="insight-card az-glass">
         <h3>待办能力</h3>
         <ul>
-          <li>评论管理：待接入评论模型</li>
           <li>AI 审核：待接入审核 Agent</li>
           <li>系统监控：待接入运行指标</li>
+          <li>敏感词词库：1803 词已就绪（管理端可增删改）</li>
         </ul>
       </div>
     </section>
@@ -57,6 +57,7 @@ import {
   HeartOutlined,
   PlayCircleOutlined,
   RobotOutlined,
+  SafetyCertificateOutlined,
   TagsOutlined,
   TeamOutlined,
   UserOutlined,
@@ -131,9 +132,9 @@ const modules = [
   },
   {
     title: '成员管理',
-    desc: '从具体空间进入成员管理。',
+    desc: '空间宇宙图谱：查看所有空间成员与权限。',
     group: 'Team',
-    disabled: true,
+    path: '/admin/spaceMemberManage',
     icon: TeamOutlined,
   },
   {
@@ -142,6 +143,13 @@ const modules = [
     group: 'Content',
     path: '/admin/commentManage',
     icon: CommentOutlined,
+  },
+  {
+    title: '敏感词管理',
+    desc: '维护内容安全词库，支持增删改与启停用，热更新即时生效。',
+    group: 'Content',
+    path: '/admin/sensitiveWordManage',
+    icon: SafetyCertificateOutlined,
   },
   {
     title: 'AI 审核',

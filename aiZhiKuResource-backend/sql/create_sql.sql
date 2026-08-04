@@ -570,3 +570,16 @@ CREATE TABLE `wechat_push_log`
     UNIQUE KEY `uk_biz_event` (`bizType`, `bizId`, `receiverUserId`),
     INDEX `idx_createTime` (`createTime`)
 ) COMMENT '微信模板消息推送记录' COLLATE = utf8mb4_unicode_ci;
+
+--  敏感词表
+CREATE TABLE sensitive_word
+(
+    id         BIGINT AUTO_INCREMENT PRIMARY KEY,
+    word       VARCHAR(64) NOT NULL COMMENT '敏感词',
+    strategy   TINYINT     NOT NULL DEFAULT 1 COMMENT '1=直接拒绝 2=替换放行',
+    status     TINYINT     NOT NULL DEFAULT 1 COMMENT '1=启用 0=停用',
+    isDelete   TINYINT     NOT NULL DEFAULT 0 COMMENT '0=active 1=deleted（逻辑删除）',
+    createTime DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updateTime DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_word (word)
+) COMMENT '敏感词表';
