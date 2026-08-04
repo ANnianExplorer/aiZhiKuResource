@@ -27,12 +27,15 @@ import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.jdbc.UncategorizedSQLException;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import java.sql.SQLException;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -63,6 +66,15 @@ public class WorkflowServiceImpl implements WorkflowService {
     private SpaceService spaceService;
     @Resource
     private ResourceRouter resourceRouter;
+
+    /**
+     * MySQL 8.0 的 FOR UPDATE NOWAIT 行锁冲突错误码（ER_LOCK_NOWAIT）。
+     * 运行时只能按它区分冲突：SQLState 是通用 HY000（海量错误共用），
+     * 消息文本与 1205 完全相同（"Lock wait timeout exceeded; try restarting transaction"），
+     * 且 Spring 的 MySQL 错误码表只收录 1205/1213，3572 会退化为 UncategorizedSQLException，
+     * 故唯一可靠的判别维度就是错误码本身（见 approve() 的 catch 块）。
+     */
+    private static final int MYSQL_ERRNO_LOCK_NOWAIT = 3572;
 
     // Caffeine 缓存：工作流定义（极少变化，见 §9.4）
     private final Cache<String, WorkflowDefinition> definitionCache = Caffeine.newBuilder()
@@ -150,6 +162,8 @@ public class WorkflowServiceImpl implements WorkflowService {
      * -
      * 并发安全：SELECT FOR UPDATE NOWAIT（悲观锁）
      * 幂等安全：同一审批人对同一步骤重复请求 → 抛业务异常
+     * 锁冲突翻译：NOWAIT 冲突(3572)/等锁超时(1205)/死锁(1213) → "该审批正在处理中"业务异常，
+     * 避免并发点击时裸抛"系统错误"（MySQL 3572 的 SQLState=HY000，Spring 错误码表未收录，见下方 catch）
      *
      * @param instanceId 工作流实例 ID
      * @param approverId 审批人 ID
@@ -160,7 +174,22 @@ public class WorkflowServiceImpl implements WorkflowService {
     @Override
     public void approve(Long instanceId, Long approverId, boolean approved, String comment) {
         // 1. 悲观锁查询实例
-        WorkflowInstance workflowInstance = instanceMapper.selectByIdForUpdate(instanceId);
+        WorkflowInstance workflowInstance;
+        try {
+            workflowInstance = instanceMapper.selectByIdForUpdate(instanceId);
+        } catch (PessimisticLockingFailureException e) {
+            // 1205 等锁超时 / 1213 死锁（同属 PessimisticLockingFailureException）→ 统一翻译
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "该审批正在处理中,请勿重复操作");
+        } catch (UncategorizedSQLException e) {
+            // MySQL FOR UPDATE NOWAIT 冲突 → ER_LOCK_NOWAIT(3572)，SQLState=HY000，
+            // 不在 Spring 的 MySQL 错误码表(仅 1205/1213)内，退化为 UncategorizedSQLException，须按错误码识别。
+            // 否则会裸抛"系统错误"；只有前一个事务已提交后的重复请求才会命中下面的"已审批"提示。
+            SQLException sqlEx = e.getSQLException();
+            if (sqlEx == null || sqlEx.getErrorCode() != MYSQL_ERRNO_LOCK_NOWAIT) {
+                throw e; // 其他未分类 SQL 异常不在此翻译，继续走 GlobalExceptionHandler
+            }
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "该审批正在处理中,请勿重复操作");
+        }
         ThrowUtils.throwIf(workflowInstance == null ||
                         !WorkFlowInstanceStatusEnum.PENDING.getValue().equals(workflowInstance.getStatus()),
                 ErrorCode.OPERATION_ERROR, "工作流实例不存在");

@@ -5,6 +5,7 @@ import cn.dev33.satoken.exception.NotPermissionException;
 import com.yzh.aizhikuresourcebackend.common.BaseResponse;
 import com.yzh.aizhikuresourcebackend.common.ResultUtils;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -24,6 +25,13 @@ public class GlobalExceptionHandler {
     public BaseResponse<?> businessExceptionHandler(BusinessException e) {
         log.error("BusinessException", e);
         return ResultUtils.error(e.getCode(), e.getMessage());
+    }
+
+    // 数据库锁冲突兜底：1205 等锁超时 / 1213 死锁（NOWAIT 的 3572 已在 WorkflowServiceImpl.approve 本地翻译）
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    public BaseResponse<?> pessimisticLockingFailureExceptionHandler(PessimisticLockingFailureException e) {
+        log.warn("PessimisticLockingFailureException（数据库锁冲突，多为并发操作）", e);
+        return ResultUtils.error(ErrorCode.OPERATION_ERROR, "数据正在被其他请求处理,请稍后重试");
     }
 
     @ExceptionHandler(RuntimeException.class)
