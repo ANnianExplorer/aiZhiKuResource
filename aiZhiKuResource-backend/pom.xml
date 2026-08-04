@@ -5,7 +5,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.1.5</version>
+        <version>3.5.8</version>
         <relativePath/> <!-- lookup parent from repository -->
     </parent>
     <groupId>com.yzh</groupId>
@@ -29,6 +29,55 @@
     <properties>
         <java.version>17</java.version>
     </properties>
+
+    <!-- 新增：SAA BOM 管理 -->
+    <dependencyManagement>
+        <dependencies>
+            <!-- 核心 BOM：agent-framework / graph-core 等（1.1.2.0，⚠️ 不管理 starter-dashscope） -->
+            <dependency>
+                <groupId>com.alibaba.cloud.ai</groupId>
+                <artifactId>spring-ai-alibaba-bom</artifactId>
+                <version>1.1.2.0</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <!-- Extensions BOM：starter-dashscope / autoconfigure-dashscope 等扩展构件（1.1.2.1，与核心 BOM 配套发布、管理范围互补） -->
+            <dependency>
+                <groupId>com.alibaba.cloud.ai</groupId>
+                <artifactId>spring-ai-alibaba-extensions-bom</artifactId>
+                <version>1.1.2.1</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.springframework.ai</groupId>
+                <artifactId>spring-ai-bom</artifactId>
+                <version>1.1.2</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <!-- springdoc 版本覆盖（knife4j 4.5.0 硬编码 2.3.0，不兼容 Spring 6.2/Boot 3.4+：
+                 ControllerAdviceBean 单参构造已删 → 访问 doc.html 抛 NoSuchMethodError。
+                 覆盖到 2.8.14（Boot 3.4/3.5 适配线），并配合 application.yml 中 knife4j.enable: false 关闭增强）
+                 参考：https://github.com/xiaoymin/knife4j/releases（4.5.0 为最终版，官方未适配 3.5） -->
+            <dependency>
+                <groupId>org.springdoc</groupId>
+                <artifactId>springdoc-openapi-starter-common</artifactId>
+                <version>2.8.14</version>
+            </dependency>
+            <dependency>
+                <groupId>org.springdoc</groupId>
+                <artifactId>springdoc-openapi-starter-webmvc-api</artifactId>
+                <version>2.8.14</version>
+            </dependency>
+            <dependency>
+                <groupId>org.springdoc</groupId>
+                <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+                <version>2.8.14</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
     <dependencies>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -71,11 +120,11 @@
             <version>3.5.14</version>
         </dependency>
 
-        <!-- 腾讯云 cos 服务 -->
+        <!-- 腾讯云 cos 服务 5.6.227 -->
         <dependency>
             <groupId>com.qcloud</groupId>
             <artifactId>cos_api</artifactId>
-            <version>5.6.227</version>
+            <version>5.6.269</version>
         </dependency>
 
         <dependency>
@@ -85,6 +134,9 @@
         </dependency>
 
         <!--在Spring Boot 3.x版本中，开发者应该选择OpenAPI3规范来作为应用框架的开发首选方案-->
+        <!-- ⚠️ 4.5.0（最终版，Central 无更新）传递引入 springdoc 2.3.0，不兼容 Spring 6.2（Boot 3.5）：
+             ControllerAdviceBean 单参构造已删 → 访问 doc.html 抛 NoSuchMethodError。
+             修复：dependencyManagement 覆盖 springdoc 2.8.14 + application.yml 关 knife4j.enable -->
         <dependency>
             <groupId>com.github.xiaoymin</groupId>
             <artifactId>knife4j-openapi3-jakarta-spring-boot-starter</artifactId>
@@ -117,20 +169,16 @@
         </dependency>
 
         <!-- Redisson 分布式锁 -->
+        <!-- ⚠️ spring-data-35 配套 spring-data-redis 3.5.x（Boot 3.5）；之前排除 35 引 31 是 Boot 3.1 时代的配置，
+             升级 3.5 后接口不匹配 → DefaultedRedisConnection.pExpire 自递归 StackOverflowError（定时任务里炸） -->
         <dependency>
             <groupId>org.redisson</groupId>
             <artifactId>redisson-spring-boot-starter</artifactId>
             <version>3.52.0</version>
-            <exclusions>
-                <exclusion>
-                    <groupId>org.redisson</groupId>
-                    <artifactId>redisson-spring-data-35</artifactId>
-                </exclusion>
-            </exclusions>
         </dependency>
         <dependency>
             <groupId>org.redisson</groupId>
-            <artifactId>redisson-spring-data-31</artifactId>
+            <artifactId>redisson-spring-data-35</artifactId>
             <version>3.52.0</version>
         </dependency>
 
@@ -145,7 +193,7 @@
 
         <!-- Sa-Token 权限认证，在线文档：https://sa-token.cc -->
         <!-- 引入的是 sa-token-spring-boot-starter 集成包 (含SpringBoot3) ，
-        那么框架将会自动引入 Jackson 框架作为 JSON 序列化方案 -->
+        那么框架将会自动引入 Jackson 框架作为 JSON 序列化方案 之前是 1.45.0 -->
         <dependency>
             <groupId>cn.dev33</groupId>
             <artifactId>sa-token-spring-boot3-starter</artifactId>
@@ -255,6 +303,38 @@
             <groupId>com.github.binarywang</groupId>
             <artifactId>weixin-java-mp</artifactId>
             <version>4.8.0</version>
+        </dependency>
+        <!-- 新增：ReactAgent/ParallelAgent 编排框架（⚠️ 独立于 starter，必须单独引入） -->
+        <dependency>
+            <groupId>com.alibaba.cloud.ai</groupId>
+            <artifactId>spring-ai-alibaba-agent-framework</artifactId>
+        </dependency>
+        <!-- 新增：DashScope 审核模型 -->
+        <dependency>
+            <groupId>com.alibaba.cloud.ai</groupId>
+            <artifactId>spring-ai-alibaba-starter-dashscope</artifactId>
+        </dependency>
+        <!-- 新增：DeepSeek 通用模型（OpenAI 兼容） -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-model-openai</artifactId>
+        </dependency>
+        <!-- 新增：熔断（⚠️ 2026-08-04 修正：改用原生 Resilience4j，不依赖 Spring Cloud release train，与 Boot 3.5.8 完全兼容） -->
+        <dependency>
+            <groupId>io.github.resilience4j</groupId>
+            <artifactId>resilience4j-spring-boot3</artifactId>
+            <version>2.2.0</version>
+        </dependency>
+        <dependency>
+            <groupId>io.github.resilience4j</groupId>
+            <artifactId>resilience4j-annotations</artifactId>
+            <version>2.2.0</version>
+        </dependency>
+        <!-- 新增：腾讯云 IMS 内容安全 SDK（⚠️ 用产品专用模块减小体积，勿用全量包；API 版本 v20201229） -->
+        <dependency>
+            <groupId>com.tencentcloudapi</groupId>
+            <artifactId>tencentcloud-sdk-java-ims</artifactId>
+            <version>3.1.1450</version>
         </dependency>
 
     </dependencies>

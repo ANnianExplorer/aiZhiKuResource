@@ -7,6 +7,20 @@ server:
     session:
         cookie:
             max-age: 3600 # 1h
+aizhiku:
+  ai:
+    audit:
+      qwen-vl-model: qwen3-vl-plus             # 视觉降级模型（starter 只支持每 provider 一个默认模型，vl 必须手写 Bean）
+      audit-timeout-seconds: 20
+      auto-approve-threshold: 0.9
+      auto-reject-threshold: 0.9
+    ims:
+      enabled: true
+      secret-id: ${TENCENT_IMS_SECRET_ID:}
+      secret-key: ${TENCENT_IMS_SECRET_KEY:}
+      region: ap-guangzhou
+      circuit-breaker-count: 5
+      circuit-breaker-seconds: 30
 spring:
   profiles:
     active: local # 激活开发环境配置
@@ -19,6 +33,22 @@ spring:
       max-file-size: 10MB
       # 整个请求的最大大小  Spring Boot 默认的文件上传限制就是 1MB
       max-request-size: 10MB
+  # ai
+  ai:
+    dashscope:
+      api-key: ${AI_DASHSCOPE_API_KEY:}        # 阿里百炼 key
+      chat:
+        options: # ⚠️ 自动配置默认模型 = qwen-max（审核用，低随机性）
+          model: qwen-max
+          temperature: 0.1
+    openai: # ⚠️ 必须与 dashscope 平级！嵌套进 dashscope 下会导致
+      api-key: ${AI_DEEPSEEK_API_KEY:}         # spring.ai.openai.api-key 未绑定 → 启动报
+      base-url: https://api.deepseek.com       # "OpenAI API key must be set"（2026-08-03 实战踩坑）
+      chat:
+        options: # ⚠️ 2026-08-04 修正：DecisionAgent 决策场景需要低随机性 → temp 0.2
+          model: deepseek-v4-flash             # ⚠️ deepseek-chat 已于 2026-07-24 废弃，必须用 v4 命名
+          temperature: 0.2                     # 从 0.7 降到 0.2（审核决策场景）
+          # ⚠️ 未来聊天助手若需要 0.7，走 ChatOptions 调用点覆盖，不改全局默认
   # 配置数据库
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
@@ -87,8 +117,10 @@ mybatis-plus:
     enable-sql-runner: true # 想要使用 MyBatis Plus 的 SqlRunner，必须要开启配置
 
 # knife4j的增强配置，不需要增强可以不配
+# ⚠️ enable: false（2026-08-03）：knife4j 4.5.0 硬编码 springdoc 2.3.0，不兼容 Spring 6.2（Boot 3.5）。
+#     已通过 pom dependencyManagement 覆盖 springdoc 2.8.14，但 knife4j 增强仍与 2.8.x 有冲突 → 关闭增强（doc.html 页面仍可用）
 knife4j:
-  enable: true
+  enable: false
   openapi:
     title: 接口测试文档
     version: v1.0

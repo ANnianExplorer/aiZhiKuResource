@@ -280,7 +280,11 @@ const doShare = () => {
   shareLink.value = window.location.href
   shareModalRef.value?.openModal()
 }
-const doEdit = () => router.push({ path: '/add_video', query: { id: video.value.id } })
+const doEdit = () =>
+  router.push({
+    path: '/add_video',
+    query: { id: video.value.id, spaceId: video.value.spaceId },
+  })
 const doDelete = async () => {
   const res = await deleteVideo({ id: video.value.id! })
   if (res.data.code === 0) {
