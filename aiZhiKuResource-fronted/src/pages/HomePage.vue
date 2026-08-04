@@ -336,78 +336,100 @@ const fetchData = async () => {
     return
   }
   loading.value = true
-  const res = await getPictureVoList(buildPictureQueryParams())
-  if (res.data.code === 0 && res.data.data) {
-    dataList.value = res.data.data.records ?? []
-    total.value = normalizeTotal(res.data.data.total)
-  } else {
-    message.error('获取数据失败，' + res.data.message)
+  try {
+    const res = await getPictureVoList(buildPictureQueryParams())
+    if (res.data.code === 0 && res.data.data) {
+      dataList.value = res.data.data.records ?? []
+      total.value = normalizeTotal(res.data.data.total)
+    } else {
+      message.error('获取数据失败，' + res.data.message)
+    }
+  } catch (e) {
+    // 网络错误/接口抛错：不能静默失败（否则 loading 永远为 true，页面空白无提示）
+    message.error('获取数据失败，请稍后重试')
+  } finally {
+    loading.value = false
   }
-  loading.value = false
 }
 
 const fetchAllData = async () => {
   loading.value = true
-  const [pictureRes, documentRes, videoRes] = await Promise.all([
-    getPictureVoList(buildPictureQueryParams()),
-    getDocumentVoList(buildDocumentQueryParams()),
-    getVideoVoList({ ...buildDocumentQueryParams(), fileFormat: undefined }), // 搜索参数不含文档特有字段
-  ])
+  try {
+    const [pictureRes, documentRes, videoRes] = await Promise.all([
+      getPictureVoList(buildPictureQueryParams()),
+      getDocumentVoList(buildDocumentQueryParams()),
+      getVideoVoList({ ...buildDocumentQueryParams(), fileFormat: undefined }), // 搜索参数不含文档特有字段
+    ])
 
-  let hasError = false
-  if (pictureRes.data.code === 0 && pictureRes.data.data) {
-    dataList.value = pictureRes.data.data.records ?? []
-    pictureTotal.value = normalizeTotal(pictureRes.data.data.total)
-  } else {
-    hasError = true
-    message.error('获取图片失败，' + pictureRes.data.message)
-  }
+    let hasError = false
+    if (pictureRes.data.code === 0 && pictureRes.data.data) {
+      dataList.value = pictureRes.data.data.records ?? []
+      pictureTotal.value = normalizeTotal(pictureRes.data.data.total)
+    } else {
+      hasError = true
+      message.error('获取图片失败，' + pictureRes.data.message)
+    }
 
-  if (documentRes.data.code === 0 && documentRes.data.data) {
-    documentDataList.value = documentRes.data.data.records ?? []
-    documentTotal.value = normalizeTotal(documentRes.data.data.total)
-  } else {
-    hasError = true
-    message.error('获取文档失败，' + documentRes.data.message)
-  }
+    if (documentRes.data.code === 0 && documentRes.data.data) {
+      documentDataList.value = documentRes.data.data.records ?? []
+      documentTotal.value = normalizeTotal(documentRes.data.data.total)
+    } else {
+      hasError = true
+      message.error('获取文档失败，' + documentRes.data.message)
+    }
 
-  if (videoRes.data.code === 0 && videoRes.data.data) {
-    videoDataList.value = videoRes.data.data.records ?? []
-    videoTotal.value = normalizeTotal(videoRes.data.data.total)
-  } else {
-    hasError = true
-    message.error('获取视频失败，' + videoRes.data.message)
-  }
+    if (videoRes.data.code === 0 && videoRes.data.data) {
+      videoDataList.value = videoRes.data.data.records ?? []
+      videoTotal.value = normalizeTotal(videoRes.data.data.total)
+    } else {
+      hasError = true
+      message.error('获取视频失败，' + videoRes.data.message)
+    }
 
-  if (!hasError) {
-    const merged = mergeResourceCards(dataList.value, documentDataList.value, videoDataList.value)
-    mixedResourceList.value = merged.slice(0, searchParams.pageSize || 12)
+    if (!hasError) {
+      const merged = mergeResourceCards(dataList.value, documentDataList.value, videoDataList.value)
+      mixedResourceList.value = merged.slice(0, searchParams.pageSize || 12)
+    }
+  } catch (e) {
+    // 任一请求 reject（网络错误/40100 等）会中断 Promise.all：提示用户而非静默空白
+    message.error('获取资源失败，请稍后重试')
+  } finally {
+    loading.value = false
   }
-  loading.value = false
 }
 
 const fetchDocumentData = async () => {
   loading.value = true
-  const res = await getDocumentVoList(buildDocumentQueryParams())
-  if (res.data.code === 0 && res.data.data) {
-    documentDataList.value = res.data.data.records ?? []
-    total.value = normalizeTotal(res.data.data.total)
-  } else {
-    message.error('获取文档失败，' + res.data.message)
+  try {
+    const res = await getDocumentVoList(buildDocumentQueryParams())
+    if (res.data.code === 0 && res.data.data) {
+      documentDataList.value = res.data.data.records ?? []
+      total.value = normalizeTotal(res.data.data.total)
+    } else {
+      message.error('获取文档失败，' + res.data.message)
+    }
+  } catch (e) {
+    message.error('获取文档失败，请稍后重试')
+  } finally {
+    loading.value = false
   }
-  loading.value = false
 }
 
 const fetchVideoData = async () => {
   loading.value = true
-  const res = await getVideoVoList({ ...buildDocumentQueryParams(), fileFormat: undefined })
-  if (res.data.code === 0 && res.data.data) {
-    videoDataList.value = res.data.data.records ?? []
-    total.value = normalizeTotal(res.data.data.total)
-  } else {
-    message.error('获取视频失败，' + res.data.message)
+  try {
+    const res = await getVideoVoList({ ...buildDocumentQueryParams(), fileFormat: undefined })
+    if (res.data.code === 0 && res.data.data) {
+      videoDataList.value = res.data.data.records ?? []
+      total.value = normalizeTotal(res.data.data.total)
+    } else {
+      message.error('获取视频失败，' + res.data.message)
+    }
+  } catch (e) {
+    message.error('获取视频失败，请稍后重试')
+  } finally {
+    loading.value = false
   }
-  loading.value = false
 }
 
 const switchResourceType = (type: 'all' | 'picture' | 'document' | 'video') => {
@@ -417,8 +439,14 @@ const switchResourceType = (type: 'all' | 'picture' | 'document' | 'video') => {
 }
 
 // 页面加载：先恢复标签选中态，再搜索（保证 URL query.tag 生效）
+// ⚠️ 标签/分类接口失败不能阻断资源列表加载：曾因未登录时 tag 接口 40100
+//    直接抛错导致 fetchData() 永远不执行，游客主页空白且无任何提示
 onMounted(async () => {
-  await getTagCategoryOptions()
+  try {
+    await getTagCategoryOptions()
+  } catch (e) {
+    console.error('加载标签/分类失败', e)
+  }
   fetchData()
 })
 

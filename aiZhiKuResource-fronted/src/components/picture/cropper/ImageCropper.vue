@@ -1,7 +1,7 @@
 <template>
   <!-- 图片裁剪弹窗组件 -->
   <a-modal class="image-cropper"
-           v-model:visible="visible"
+           v-model:open="visible"
            title="编辑图片"
            :footer="false"
            @cancel="closeModal"
@@ -356,7 +356,7 @@ ImageCropper 组件修改与完善清单
 <!--
 <template>
   <a-modal class="image-cropper"
-           v-model:visible="visible"
+           v-model:open="visible"
            title="编辑图片"
            :footer="false"
            @cancel="closeModal"

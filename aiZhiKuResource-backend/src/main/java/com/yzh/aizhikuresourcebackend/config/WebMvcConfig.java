@@ -41,21 +41,23 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         "/wechat/**",
                         // 公开资源浏览：未登录用户也可访问主页内容
                         "/picture/list/page/vo",   // 公开图片列表（主页内容）
-                        "/picture/tag_category",   // 标签分类（主页 sidebar 元数据，无用户隐私数据）
+                        "/document/list/page/vo",  // 公开文档列表（主页内容）
+                        "/video/list/page/vo",     // 公开视频列表（主页内容）
+                        // "/picture/tag_category",   // 标签分类（主页 sidebar 元数据，无用户隐私数据）
                         // ⚠️ /picture/get/vo/** 不排除：图片可能归属私有空间，
                         //    详情接口需要 UserContext 才能做空间访问权限检查，
                         //    未授权访问私有空间图片将被后端业务层拒绝
                         // === category 可读放行 ===
                         "/category/list/user",
                         // === tag 可读放行 ===
-                        "/tag/user/list/pageVO",
+                        // ⚠️ 路径必须与 TagController(@RequestMapping("/tag/user")) 实际映射一致，
+                        //    之前误写成 /tag/user/list/pageVO（不存在），导致游客主页标签 40100
+                        "/tag/user/list/vo",
                         "/tag/user/suggest",
                         "/tag/user/related",
                         "/tag/user/hot"
-
                 );
         /**
-         * WebMvcConfig 将 /picture/tag_category 加入公开排除列表解决退出登录后主页被强制跳转登录页的问题，
          * 同时明确保留 /user/logout 和 /picture/get/vo/** 的 JWT 保护以防越权；
          * 前端 request.ts 补充无 AT 时直接 reject 不触发刷新的防御逻辑，作为兜底防线避免未登录用户误被重定向到登录页
          */
