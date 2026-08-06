@@ -401,6 +401,43 @@ public class SpaceServiceImpl extends ServiceImpl<SpaceMapper, Space> implements
                 .setSql("totalCount = totalCount + " + deltaCount)
                 .update();
     }
+
+    /**
+     * 获取用户的默认私有空间id
+     *
+     * @param userId 用户id
+     * @return 默认私有空间id
+     */
+    @Override
+    public Long findDefaultPrivateSpaceId(Long userId) {
+        ThrowUtils.throwIf(userId == null, ErrorCode.PARAMS_ERROR, "用户id不能为空");
+        User user = userService.getById(userId);// 校验用户是否存在
+        ThrowUtils.throwIf(user == null, ErrorCode.PARAMS_ERROR, "用户不存在");
+        return this.lambdaQuery()
+                .eq(Space::getUserId, userId)
+                .eq(Space::getSpaceType, SpaceTypeEnum.PRIVATE.getValue())
+                .oneOpt()
+                .map(Space::getId)
+                .orElse(null);
+    }
+
+    /**
+     * 创建用户的默认私有空间
+     *
+     * @param user 用户
+     * @return 默认私有空间id
+     */
+    @Override
+    public Long createDefaultPrivateSpace(User user) {
+        Long existingId = findDefaultPrivateSpaceId(user.getId());
+        if (existingId != null) return existingId;
+
+        SpaceAddRequest req = new SpaceAddRequest();
+        req.setSpaceName("#" + user.getUserName() + "# 的个人资源库空间");
+        req.setSpaceLevel(SpaceLevelEnum.COMMON.getValue());
+        req.setSpaceType(SpaceTypeEnum.PRIVATE.getValue());
+        return addSpace(req, user);   // 复用现有 addSpace（含 lock、事务、空间等级填充）
+    }
 }
 
 

@@ -11,6 +11,7 @@ import com.yzh.aizhikuresourcebackend.config.auth.UserContextDTO;
 import com.yzh.aizhikuresourcebackend.constant.UserConstant;
 import com.yzh.aizhikuresourcebackend.domain.dto.user.UserQueryRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.user.UserRegisterRequest;
+import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.enums.UserEnums;
 import com.yzh.aizhikuresourcebackend.domain.vo.user.UserLoginVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.user.UserVO;
@@ -18,14 +19,18 @@ import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.StpKit;
-import com.yzh.aizhikuresourcebackend.service.UserService;
-import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.mapper.UserMapper;
+import com.yzh.aizhikuresourcebackend.service.SpaceService;
+import com.yzh.aizhikuresourcebackend.service.UserService;
+import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.security.crypto.bcrypt.BCrypt;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import org.springframework.util.DigestUtils;
 
 import java.util.ArrayList;
@@ -40,6 +45,9 @@ import java.util.List;
 @Slf4j
 public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements UserService {
 
+    @Resource
+    @Lazy
+    private SpaceService spaceService;
 
     /**
      * 用户注册
@@ -48,6 +56,7 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
      * @return 注册用户id
      */
     @Override
+    @Transactional(rollbackFor = Exception.class) // 注册用户时，创建默认私人空间也需要事务管理
     public long userRegister(UserRegisterRequest userRegisterRequest) {
         // 用户注册逻辑
         // 1. 校验用户注册请求参数是否合法
@@ -88,7 +97,16 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements Us
 
         // 为什么可以拿到userId？因为MyBatis-Plus在插入数据时会自动将生成的主键回填到实体对象中，
         // 所以在调用save方法后，newUser对象的id属性就已经被赋值了。
-        return newUser.getId();
+        Long userId = newUser.getId();
+        try {
+            spaceService.createDefaultPrivateSpace(newUser);
+        } catch (Exception e) {
+            // 不能只吞异常：标记回滚并重抛，否则默认空间失败 → 用户也回滚（避免半成品态）
+            log.error("默认空间创建失败，回滚注册: userId={}", userId, e);
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+            throw new BusinessException(ErrorCode.OPERATION_ERROR, "注册后初始化空间失败，请重试");
+        }
+        return userId;
     }
 
     /**

@@ -91,8 +91,16 @@ public class PictureController {
     public BaseResponse<PictureVO> uploadPicture(
             @RequestPart("file") MultipartFile multipartFile,
             PictureUploadRequest pictureUploadRequest,
-            HttpServletRequest request) {
+            HttpServletRequest request) throws InterruptedException {
         User loginUser = userService.getCurrentUser(request);
+        Long spaceId = pictureUploadRequest.getSpaceId();
+        if (spaceId == null && !userService.isAdmin(loginUser)) {
+            // 决策 #18：普通用户直传公共库 → 自动路由到默认私空间
+            spaceId = spaceService.findDefaultPrivateSpaceId(loginUser.getId());
+            ThrowUtils.throwIf(spaceId == null, ErrorCode.SYSTEM_ERROR,
+                    "用户默认私人空间不存在，请联系管理员（存量修复失败）");
+            pictureUploadRequest.setSpaceId(spaceId);
+        }
         PictureVO pictureVO = pictureService.uploadPicture(multipartFile, pictureUploadRequest, loginUser);
         return ResultUtils.success(pictureVO);
     }
@@ -103,7 +111,7 @@ public class PictureController {
     @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.RESOURCE_UPLOAD)
     public BaseResponse<PictureVO> uploadPictureByUrl(
             @RequestBody @Valid PictureUploadRequest pictureUploadRequest,
-            HttpServletRequest request) {
+            HttpServletRequest request) throws InterruptedException {
         User loginUser = userService.getCurrentUser(request);
         String fileUrl = pictureUploadRequest.getFileUrl();
         PictureVO pictureVO = pictureService.uploadPicture(fileUrl, pictureUploadRequest, loginUser);
@@ -242,7 +250,7 @@ public class PictureController {
      */
     @PostMapping("/edit")
     @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.RESOURCE_EDIT)
-    public BaseResponse<Boolean> editPicture(@RequestBody @Valid PictureEditRequest pictureEditRequest, HttpServletRequest request) {
+    public BaseResponse<Boolean> editPicture(@RequestBody @Valid PictureEditRequest pictureEditRequest, HttpServletRequest request) throws InterruptedException {
         if (pictureEditRequest == null || pictureEditRequest.getId() <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }

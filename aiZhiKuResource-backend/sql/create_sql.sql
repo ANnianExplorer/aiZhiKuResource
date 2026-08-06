@@ -583,3 +583,68 @@ CREATE TABLE sensitive_word
     updateTime DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     UNIQUE KEY uk_word (word)
 ) COMMENT '敏感词表';
+
+-- AI 审核记录表
+CREATE TABLE ai_audit_record
+(
+    id            BIGINT AUTO_INCREMENT PRIMARY KEY,
+    bizType       VARCHAR(20)   NOT NULL COMMENT 'picture/document/video',
+    bizId         BIGINT        NOT NULL COMMENT '资源 ID',
+    spaceId       BIGINT        NULL COMMENT '空间 ID（公共库为 NULL）',
+    userId        BIGINT        NOT NULL COMMENT '资源属主',
+    auditPhase    VARCHAR(20)   NOT NULL COMMENT 'upload/share_apply/report_recheck',
+    finalVerdict  VARCHAR(20)   NOT NULL COMMENT 'auto_approve/auto_reject/escalate',
+    avgConfidence DECIMAL(4, 3) NOT NULL COMMENT '平均置信度 0~1',
+    riskPoints    JSON          NULL COMMENT '风险点列表',
+    aiSummary     TEXT          NULL COMMENT 'AI 预审报告，回填 workflow_instance.aiAuditSummary',
+    status        VARCHAR(20)   NOT NULL COMMENT 'completed/failed',
+    createTime    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updateTime    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    KEY idx_resource (bizType, bizId),
+    KEY idx_space (spaceId),
+    KEY idx_user (userId)
+) COMMENT 'AI 审核主记录';
+-- ⚠️ 审查修正：不要 UNIQUE KEY (biz_type,biz_id,audit_phase)——同一资源多次申请共享（share_apply）
+-- 会撞唯一键。幂等靠 Redisson 锁 + reviewStatus 条件 UPDATE，不依赖唯一约束。
+
+-- AI 审核 Agent 维度明细
+CREATE TABLE ai_audit_agent_result
+(
+    id         BIGINT AUTO_INCREMENT PRIMARY KEY,
+    recordId   BIGINT        NOT NULL COMMENT 'FK → ai_audit_record.id',
+    agentName  VARCHAR(30)   NOT NULL COMMENT 'content_safety/semantic/meta_info/decision',
+    suggestion VARCHAR(10)   NOT NULL COMMENT 'pass/review/block',
+#     score       INT           NULL COMMENT '0~10 分',
+    score      DECIMAL(4, 3) NULL COMMENT '0~1 分',
+    confidence DECIMAL(4, 3) NULL COMMENT '置信度 0~1',
+    failed TINYINT(1) NOT NULL DEFAULT 0 COMMENT '1=降级兜底结果',
+    reason     TEXT          NULL COMMENT '判定理由',
+    metadata   JSON          NULL COMMENT '原始证据',
+    createTime DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_record (recordId)
+) COMMENT 'AI 审核 Agent 维度明细';
+
+-- 违规内容日志
+CREATE TABLE content_violation_log
+(
+    id            BIGINT      NOT NULL AUTO_INCREMENT COMMENT '主键',
+    targetType    VARCHAR(16) NOT NULL COMMENT 'picture / document / video',
+    targetId      BIGINT      NOT NULL COMMENT '资源 ID',
+    userId        BIGINT      NOT NULL COMMENT '资源所有者用户 ID',
+    scanType      VARCHAR(24) NOT NULL COMMENT 'image / video_cover / video_frame',
+    riskLevel     VARCHAR(16) NOT NULL COMMENT 'review / block',
+    riskLabels    JSON        NOT NULL COMMENT '["porn", "polity"]',
+    imsRequestId  VARCHAR(64)          DEFAULT NULL COMMENT 'IMS 调用 request_id（对账用）',
+    handledAction VARCHAR(24) NOT NULL COMMENT 'soft_delete / quarantine / notify_only',
+    handledAt     DATETIME    NOT NULL COMMENT '处置时间',
+    restoredBy    BIGINT               DEFAULT NULL COMMENT '护回操作人 ID（管理员）',
+    restoredAt    DATETIME             DEFAULT NULL COMMENT '护回时间',
+    createTime    DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updateTime    DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    isDelete      TINYINT     NOT NULL DEFAULT 0,
+    PRIMARY KEY (id),
+    KEY idx_resource (targetType, targetId),
+    KEY idx_user (userId, createTime),
+    KEY idx_handled_at (handledAt)
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4 COMMENT ='Layer 0 内容安全违规日志';

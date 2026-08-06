@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.yzh.aizhikuresourcebackend.mapper.AiAuditAgentResultMapper">
+
+    <resultMap id="BaseResultMap" type="com.yzh.aizhikuresourcebackend.domain.entity.AiAuditAgentResult">
+            <id property="id" column="id" jdbcType="BIGINT"/>
+            <result property="recordId" column="recordId" jdbcType="BIGINT"/>
+            <result property="agentName" column="agentName" jdbcType="VARCHAR"/>
+            <result property="suggestion" column="suggestion" jdbcType="VARCHAR"/>
+            <result property="score" column="score" jdbcType="DECIMAL"/>
+            <result property="confidence" column="confidence" jdbcType="DECIMAL"/>
+        <result property="failed" column="failed" jdbcType="INTEGER"/>
+            <result property="reason" column="reason" jdbcType="VARCHAR"/>
+            <result property="metadata" column="metadata" jdbcType="OTHER"/>
+            <result property="createTime" column="createTime" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id,recordId,agentName,
+        suggestion,score,confidence,failed,
+        reason,metadata,createTime
+    </sql>
+</mapper>

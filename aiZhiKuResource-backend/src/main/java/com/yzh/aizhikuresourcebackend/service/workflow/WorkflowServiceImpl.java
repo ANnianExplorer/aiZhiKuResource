@@ -2,6 +2,7 @@ package com.yzh.aizhikuresourcebackend.service.workflow;
 
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.yzh.aizhikuresourcebackend.domain.entity.*;
@@ -355,6 +356,24 @@ public class WorkflowServiceImpl implements WorkflowService {
     }
 
     /**
+     * 查询资源是否有进行中的工作流实例
+     *
+     * @param bizType 业务类型
+     * @param bizId   资源 ID
+     * @return 实例，无则返回 null
+     */
+    @Override
+    public WorkflowInstance findPendingInstanceObject(String bizType, Long bizId) {
+        WorkflowInstance instance = instanceMapper.selectOne(
+                new LambdaQueryWrapper<WorkflowInstance>()
+                        .eq(WorkflowInstance::getBizType, bizType)
+                        .eq(WorkflowInstance::getBizId, bizId)
+                        .eq(WorkflowInstance::getStatus, WorkFlowInstanceStatusEnum.PENDING.getValue())
+                        .last("LIMIT 1"));
+        return instance;
+    }
+
+    /**
      * 注册事务提交后执行的任务
      *
      * @param action 任务
@@ -500,5 +519,40 @@ public class WorkflowServiceImpl implements WorkflowService {
         // 发布 WorkflowNotifyEvent → WorkflowEventListener 监听后调用 NotificationService
         // 通知实现见 §八（依赖 消息中心与微信推送方案.md 的 NotificationService）
         eventPublisher.publishEvent(new WorkflowNotifyEvent(this, instance, step));
+    }
+
+    // ═══════════════════ AI 审核回填 ═══════════════════
+    /**
+     * 回填 AI 审核结果（建议 + 审核摘要）
+     *
+     * @param instanceId     工作流实例 ID
+     * @param aiSuggestion   AI 建议（approve / reject / manual_review）
+     * @param aiAuditSummary AI 审核摘要（文本）
+     */
+    @Override
+    public void updateAiSummary(Long instanceId, String aiSuggestion, String aiAuditSummary) {
+        ThrowUtils.throwIf(instanceId == null, ErrorCode.PARAMS_ERROR, "instanceId 不能为空");
+        ThrowUtils.throwIf(aiSuggestion == null, ErrorCode.PARAMS_ERROR, "aiSuggestion 不能为空");
+        ThrowUtils.throwIf(aiAuditSummary == null, ErrorCode.PARAMS_ERROR, "aiAuditSummary 不能为空");
+        LambdaUpdateWrapper<WorkflowInstance> uw = new LambdaUpdateWrapper<>();
+        uw.eq(WorkflowInstance::getId, instanceId)
+                .eq(WorkflowInstance::getStatus, WorkFlowInstanceStatusEnum.PENDING.getValue())    // 只回填 pending 实例
+                .set(WorkflowInstance::getAiSuggestion, aiSuggestion)
+                .set(WorkflowInstance::getAiAuditSummary, aiAuditSummary);
+        int updated = instanceMapper.update(null, uw);
+        if (updated == 0) {
+            log.info("[Workflow] updateAiSummary 无生效行（实例已终态或不存在）: instanceId={}", instanceId);
+        }
+    }
+
+    /**
+     *  根据业务类型和业务 ID 获取资源信息
+     * @param bizType 资源
+     * @param bizId 资源 id
+     * @return 资源信息
+     */
+    @Override
+    public ResourceInfo getResourceInfo(String bizType, Long bizId) {
+        return resourceRouter.getResourceInfo(bizType, bizId);
     }
 }

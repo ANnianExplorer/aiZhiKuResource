@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.yzh.aizhikuresourcebackend.mapper.AiAuditRecordMapper">
+
+    <resultMap id="BaseResultMap" type="com.yzh.aizhikuresourcebackend.domain.entity.AiAuditRecord">
+            <id property="id" column="id" jdbcType="BIGINT"/>
+            <result property="bizType" column="bizType" jdbcType="VARCHAR"/>
+            <result property="bizId" column="bizId" jdbcType="BIGINT"/>
+            <result property="spaceId" column="spaceId" jdbcType="BIGINT"/>
+            <result property="userId" column="userId" jdbcType="BIGINT"/>
+            <result property="auditPhase" column="auditPhase" jdbcType="VARCHAR"/>
+            <result property="finalVerdict" column="finalVerdict" jdbcType="VARCHAR"/>
+            <result property="avgConfidence" column="avgConfidence" jdbcType="DECIMAL"/>
+            <result property="riskPoints" column="riskPoints" jdbcType="OTHER"/>
+            <result property="aiSummary" column="aiSummary" jdbcType="VARCHAR"/>
+            <result property="status" column="status" jdbcType="VARCHAR"/>
+            <result property="createTime" column="createTime" jdbcType="TIMESTAMP"/>
+            <result property="updateTime" column="updateTime" jdbcType="TIMESTAMP"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id,bizType,bizId,
+        spaceId,userId,auditPhase,
+        finalVerdict,avgConfidence,riskPoints,
+        aiSummary,status,createTime,
+        updateTime
+    </sql>
+</mapper>

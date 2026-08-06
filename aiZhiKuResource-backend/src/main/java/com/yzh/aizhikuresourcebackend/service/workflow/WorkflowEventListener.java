@@ -86,13 +86,6 @@ public class WorkflowEventListener {
         }
 
         // 4. 发送通知
-        ResourceInfo resourceInfo = resourceRouter.getResourceInfo(instance.getBizType(), instance.getBizId());
-        if (resourceInfo != null) {
-            //notificationService.sendAuditResultNotification(instance.getApplicantId(), resourceInfo, approved);
-        }
-        log.info("审核工作流完成: bizType={}, bizId={}, approved={}",
-                instance.getBizType(), instance.getBizId(), approved);
-
         // 🆕 微信推送（异步、不阻塞、不抛异常）
         ResourceInfo info = resourceRouter.getResourceInfo(instance.getBizType(), instance.getBizId());
         if (info != null) {
@@ -107,6 +100,8 @@ public class WorkflowEventListener {
             wechatPushService.pushAuditResult(auditResultPushDTO);
             log.info("微信推送审核结果: {}", auditResultPushDTO);
         }
+        log.info("审核工作流完成: bizType={}, bizId={}, approved={}",
+                instance.getBizType(), instance.getBizId(), approved);
     }
 
     /**
@@ -134,12 +129,6 @@ public class WorkflowEventListener {
         }
 
         // 2. 发送通知
-        ResourceInfo resourceInfo = resourceRouter.getResourceInfo(instance.getBizType(), instance.getBizId());
-        if (resourceInfo != null) {
-            //notificationService.sendAuditResultNotification(instance.getApplicantId(), resourceInfo, approved);
-        }
-        log.info("审核工作流撤销/取消: bizType={}, bizId={}",
-                instance.getBizType(), instance.getBizId());
         // 🆕 微信推送
         ResourceInfo info = resourceRouter.getResourceInfo(instance.getBizType(), instance.getBizId());
         if (info != null) {
@@ -150,6 +139,8 @@ public class WorkflowEventListener {
                     .setResourceId(info.getId())
                     .setWorkflowInstanceId(instance.getId()));
         }
+        log.info("审核工作流撤销/取消: bizType={}, bizId={}",
+                instance.getBizType(), instance.getBizId());
     }
 
     // 🆕 辅助方法：取拒绝原因

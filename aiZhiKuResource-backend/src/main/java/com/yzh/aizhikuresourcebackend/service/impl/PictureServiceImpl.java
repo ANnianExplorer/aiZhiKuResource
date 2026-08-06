@@ -123,6 +123,11 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
 
     @Resource
     private ResourceExistenceBloomFilter resourceExistenceBloomFilter;
+
+    @Resource
+    @Lazy
+    private ContentViolationLogService contentSafetyScanService;
+
     /**
      * 上传图片
      *
@@ -251,6 +256,16 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         resourceExistenceBloomFilter.register(ResourceTypeEnum.PICTURE.getValue(), picture.getId());
         // 事务提交之后再触发工作流创建判断（内部会检查 reviewStatus 是否为 REVIEWING，非 REVIEWING 直接 no-op）
         reviewWorkflowBridge.bridgeAfterCommit(picture, loginUser.getId(), null);
+
+        // Layer 0：新文件落库后触发内容安全扫描（覆盖首次上传 + 换文件重传；
+        // 编辑元数据不换文件，不再重复扫——见旧 editPicture 的 scanAsync 移除）
+        contentSafetyScanService.scanAsync(
+                ResourceTypeEnum.PICTURE.getValue(),
+                picture.getId(),
+                List.of(picture.getUrl()),
+                "image"
+        );
+
         return getPictureVO(picture, null);
     }
 
@@ -460,6 +475,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
 
         // ② 事务提交之后再触发工作流创建判断（内部会检查 reviewStatus 是否为 REVIEWING，非 REVIEWING 直接 no-op）
         reviewWorkflowBridge.bridgeAfterCommit(oldPicture, loginUser.getId(), prevVisibility);
+
         // 新增：失效资源信息缓存
         commonCacheManager.invalidate(
                 CommonCacheManager.CACHE_RESOURCE_INFO,

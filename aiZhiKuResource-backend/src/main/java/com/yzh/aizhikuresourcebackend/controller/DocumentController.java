@@ -76,6 +76,15 @@ public class DocumentController {
             DocumentUploadRequest documentUploadRequest,
             HttpServletRequest request) {
         Long userId = UserContext.getUserId();
+        Long spaceId = documentUploadRequest.getSpaceId();
+        User loginUser = userService.getById(userId);
+        if (spaceId == null && !userService.isAdmin(loginUser)) {
+            // 决策 #18：普通用户直传公共库 → 自动路由到默认私空间
+            spaceId = spaceService.findDefaultPrivateSpaceId(loginUser.getId());
+            ThrowUtils.throwIf(spaceId == null, ErrorCode.SYSTEM_ERROR,
+                    "用户默认私人空间不存在，请联系管理员（存量修复失败）");
+            documentUploadRequest.setSpaceId(spaceId);
+        }
         DocumentVO documentVO = documentService.uploadDocument(multipartFile, documentUploadRequest, userId);
         return ResultUtils.success(documentVO);
     }

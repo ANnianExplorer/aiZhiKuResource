@@ -85,8 +85,30 @@ public interface SpaceService extends IService<Space> {
     /**
      * 空间容量增量更新（正数=增加，负数=归还）
      * 用 setSql 做原子累加，避免并发写覆盖
+     *
      * @return 是否更新成功（可能因空间容量已满而失败）
      */
     boolean updateSpaceUsedSize(Long spaceId, long deltaBytes, int deltaCount);
+
+
+    // SpaceService.java 追加 两个方法用于 ai 审批
+    // 注册用户默认创建私人空间 （用于 ai 审批），避免公共空间直传
+
+    /**
+     * 查询用户默认私人空间 ID，无则返回 null
+     *
+     * @param userId 用户 ID
+     * @return 默认私人空间 ID
+     */
+    Long findDefaultPrivateSpaceId(Long userId);
+
+    /**
+     * 为用户创建默认私人空间（幂等：已存在时返回现有 ID）
+     * 内部实现：调 addSpace(SpaceAddRequest{name='我的资源库', level=COMMON, type=PRIVATE}, user)
+     *
+     * @param user 用户
+     * @return 创建的默认私人空间 ID
+     */
+    Long createDefaultPrivateSpace(User user);
 
 }

@@ -7,19 +7,26 @@ import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
 import com.yzh.aizhikuresourcebackend.domain.entity.Video;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceVisibilityEnum;
-import com.yzh.aizhikuresourcebackend.domain.enums.TranscodeStatusEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ReviewStatusEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.TranscodeStatusEnum;
+import com.yzh.aizhikuresourcebackend.domain.event.VideoTranscodeCompletedEvent;
 import com.yzh.aizhikuresourcebackend.manager.CosManager;
 import com.yzh.aizhikuresourcebackend.manager.upload.FileAccessService;
 import com.yzh.aizhikuresourcebackend.manager.upload.video.model.VideoUploadCredential;
 import com.yzh.aizhikuresourcebackend.mapper.VideoMapper;
+import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.jetbrains.annotations.NotNull;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.scheduling.annotation.Async;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -38,6 +45,10 @@ public class FfmpegVideoProcessingStrategy implements VideoProcessingStrategy {
     private final CosManager cosManager;
     private final VideoMapper videoMapper;
     private final FileAccessService fileAccessService;  // 统一 URL 路由（CDN / 预签名）
+
+
+    @Resource
+    private ApplicationEventPublisher eventPublisher;
 
     public FfmpegVideoProcessingStrategy(
             String ffmpegPath,
@@ -151,6 +162,18 @@ public class FfmpegVideoProcessingStrategy implements VideoProcessingStrategy {
                 video.setThumbnailUrl(hlsPrefix + "cover.jpg");
             }
             video.setTranscodeStatus(TranscodeStatusEnum.COMPLETED.getValue());
+
+            // 转码完成、字段回写完毕后：
+            List<String> extractedKeyFrames = new ArrayList<>();
+            // TODO: 提取关键帧 临时占位，后续可改为真实关键帧列表
+            extractedKeyFrames.add(video.getThumbnailUrl()); // 临时占位，后续可改为真实关键帧列表
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    eventPublisher.publishEvent(new VideoTranscodeCompletedEvent(
+                            video.getId(), video.getThumbnailUrl(), video.getHlsUrl(), extractedKeyFrames));
+                }
+            });
 
             // 8. 转码完成，原始文件已无用（播放只走 HLS），清理 COS 并置空 url
             //    这样 deleteMediaAsync 删视频时不会重复删，COS 也不存死文件

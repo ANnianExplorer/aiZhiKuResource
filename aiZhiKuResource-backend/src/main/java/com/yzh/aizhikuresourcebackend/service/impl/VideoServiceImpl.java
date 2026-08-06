@@ -57,7 +57,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
 import java.util.*;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 /**
@@ -77,7 +76,6 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
     // 🔀 策略模式：Spring 按 video.mode 自动注入对应实现，不导入任何具体策略类
     @Resource
     private VideoProcessingStrategy videoStrategy;
-
     @Resource
     private TransactionTemplate transactionTemplate;
     @Resource
@@ -98,35 +96,28 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
     private VideoUploadTemplate videoUploadTemplate;
     @Resource
     private ReviewService reviewService;
-
     @Resource
     @Lazy
     private ReviewWorkflowBridge reviewWorkflowBridge;
-
     @Lazy
     @Resource
     private WorkflowService workflowService;
-
     @Resource
     private CommonCacheManager commonCacheManager;
-
     @Resource
     private ResourceSpaceApplyMapper resourceSpaceApplyMapper;
-
     @Resource
     private ResourceExistenceBloomFilter resourceExistenceBloomFilter;
-
     // ── 配置 ──
     @Value("${video.upload.max-size:524288000}")  // 默认 500MB
     private long maxUploadSize;
-
-    @Value("${video.mode:ffmpeg}")  // 默认 FFmpeg 模式
-    private String videoMode;
 
     // ═══════════════════════════════════════════════════════════
     // 上传（公共逻辑 + 策略差异点）
     // 差异：afterCommit 触发转码，而非仅删旧文件
     // ═══════════════════════════════════════════════════════════
+    @Value("${video.mode:ffmpeg}")  // 默认 FFmpeg 模式
+    private String videoMode;
 
     /**
      * 上传视频
@@ -178,10 +169,10 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
         try {
             // lock.lock(3, TimeUnit.SECONDS); // 锁 3 秒
             /**
-            不传 leaseTime → 触发 Redisson 看门狗机制：每 10s（默认 lockWatchdogTimeout/3）自动续期一次，
-            只要持锁线程还活着（没有崩溃/长时间阻塞），锁就不会因为业务耗时较长而提前释放；
-            即便进程真的崩溃，看门狗线程也会随之停止，锁最终仍会在 lockWatchdogTimeout（默认 30s）后自动释放，不会死锁
-            **/
+             不传 leaseTime → 触发 Redisson 看门狗机制：每 10s（默认 lockWatchdogTimeout/3）自动续期一次，
+             只要持锁线程还活着（没有崩溃/长时间阻塞），锁就不会因为业务耗时较长而提前释放；
+             即便进程真的崩溃，看门狗线程也会随之停止，锁最终仍会在 lockWatchdogTimeout（默认 30s）后自动释放，不会死锁
+             **/
             lock.lock();
             // 5. 判断是否有 重复文件
             Video existing = this.getOne(new LambdaQueryWrapper<Video>()
@@ -465,7 +456,6 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
         );
     }
 
-
     /**
      * 更新视频
      *
@@ -545,7 +535,6 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
     public boolean isVideoPublic(Video video) {
         return reviewService.isResourcePublic(video);
     }
-
 
     /**
      * 获取公开视频信息
@@ -740,6 +729,10 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
         return queryWrapper;
     }
 
+    // ═══════════════════════════════════════════════════════════
+    // 公共辅助方法（与策略无关）
+    // ═══════════════════════════════════════════════════════════
+
     /**
      * 视频审核
      *
@@ -771,10 +764,6 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
         ThrowUtils.throwIf(!review, ErrorCode.OPERATION_ERROR, "视频审核失败");
     }
 
-    // ═══════════════════════════════════════════════════════════
-    // 公共辅助方法（与策略无关）
-    // ═══════════════════════════════════════════════════════════
-
     /**
      * 预检上传
      *
@@ -801,6 +790,11 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
     }
 
     /**
+     * 单视频 VO 构建（对齐 DocumentServiceImpl.buildVO）
+     * 差异：🔀 播放 URL 通过策略生成
+     */
+
+    /**
      * 构建上传路径前缀
      *
      * @param userId  用户id
@@ -824,10 +818,6 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
         return uploadPicPrefix;
     }
 
-    /**
-     * 单视频 VO 构建（对齐 DocumentServiceImpl.buildVO）
-     * 差异：🔀 播放 URL 通过策略生成
-     */
     /**
      * 单视频 VO 构建（对齐 DocumentServiceImpl.buildVO）
      *
@@ -878,16 +868,6 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
         return vo;
     }
 
-    /**
-     * 构建标签查询请求
-     */
-    private ResourceTagsQueryRequest buildTagQuery(String targetType, Long targetId) {
-        ResourceTagsQueryRequest query = new ResourceTagsQueryRequest();
-        query.setTargetType(targetType);
-        query.setTargetId(targetId);
-        return query;
-    }
-
 //    /**
 //     * 视频是否公开可访问
 //     */
@@ -900,7 +880,15 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
 //                && ResourceVisibilityEnum.SHARED.getValue().equals(video.getVisibility());
 //    }
 
-
+    /**
+     * 构建标签查询请求
+     */
+    private ResourceTagsQueryRequest buildTagQuery(String targetType, Long targetId) {
+        ResourceTagsQueryRequest query = new ResourceTagsQueryRequest();
+        query.setTargetType(targetType);
+        query.setTargetId(targetId);
+        return query;
+    }
 
     /**
      * 每一个小时扫描 processing 的视频，检查转码状态，超过 30 分钟，若失败则标记为失败
@@ -930,6 +918,7 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
             log.info("扫描到 {} 个卡住的转码视频，已处理", stuck.size());
         }
     }
+
     /**
      * 每天清理 24h 前创建但仍为 pending 的记录（用户放弃上传）
      */
@@ -957,12 +946,12 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
     /**
      * PictureService / DocumentService / VideoService 各自实现此方法
      * 由 WorkflowEventListener.onWorkflowComplete 调用
-     *
+     * <p>
      * 通过时：reviewStatus=PASS, publishTime=now, visibility 保持 SHARED
      * 拒绝时：reviewStatus=REJECT, visibility 精确回退到 prevVisibility
      *
-     * @param resourceId    资源 ID
-     * @param approved      是否通过
+     * @param resourceId     资源 ID
+     * @param approved       是否通过
      * @param prevVisibility 申请前的可见性（拒绝时回退用，可为 null → 回退到空间默认值）
      */
     @Transactional(rollbackFor = Exception.class)

@@ -10,6 +10,7 @@ server:
 aizhiku:
   ai:
     audit:
+      enabled: false
       qwen-vl-model: qwen3-vl-plus             # 视觉降级模型（starter 只支持每 provider 一个默认模型，vl 必须手写 Bean）
       audit-timeout-seconds: 20
       auto-approve-threshold: 0.9
@@ -18,9 +19,7 @@ aizhiku:
       enabled: true
       secret-id: ${TENCENT_IMS_SECRET_ID:}
       secret-key: ${TENCENT_IMS_SECRET_KEY:}
-      region: ap-guangzhou
-      circuit-breaker-count: 5
-      circuit-breaker-seconds: 30
+      region: ap-shanghai
 spring:
   profiles:
     active: local # 激活开发环境配置
@@ -177,3 +176,17 @@ sa-token:
 # 生产环境（HTTPS）：secure=true
 cookie:
   secure: false
+
+
+# 原生 Resilience4j 配置（不加 spring.cloud 前缀，直接顶层 resilience4j）
+resilience4j:
+  circuitbreaker:
+    instances:
+      ims:
+        sliding-window-type: count_based
+        sliding-window-size: 5            # 最近 5 次调用为窗口
+        minimum-number-of-calls: 5        # 至少 5 次才评估
+        failure-rate-threshold: 50        # 失败率 ≥50% 触发熔断
+        wait-duration-in-open-state: 30s  # 熔断 30s 后进 half-open
+        permitted-number-of-calls-in-half-open-state: 2
+        automatic-transition-from-open-to-half-open-enabled: true

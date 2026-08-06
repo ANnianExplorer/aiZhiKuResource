@@ -1,5 +1,6 @@
 package com.yzh.aizhikuresourcebackend.service;
 
+import com.yzh.aizhikuresourcebackend.domain.entity.ResourceInfo;
 import com.yzh.aizhikuresourcebackend.domain.entity.WorkflowInstance;
 
 /**
@@ -82,15 +83,26 @@ public interface WorkflowService {
     void cancelByApplicant(String bizType, Long bizId, Long applicantId);
 
     /**
-     * 幂等查询：资源是否存在进行中的工作流实例（status = 'pending'）
+     * 查询进行中的工作流实例 ID
      * <p>
-     * 用于上传 / 编辑前判断资源是否正在审核中，防止重复提交。
+     * 幂等保障：bizType + bizId 唯一约束（DB UNIQUE KEY uk_biz），重复查询直接返回 null。
      *
-     * @param bizType 资源类型
-     * @param bizId   资源主键 ID
-     * @return 进行中的实例 ID，不存在时返回 null
+     * @param bizType 源资源类型
+     * @param bizId   源资源 ID
+     * @return 进行中的工作流实例 ID
      */
     Long findPendingInstance(String bizType, Long bizId);
+
+    /**
+     * 查询进行中的工作流实例
+     * <p>
+     * 幂等保障：bizType + bizId 唯一约束（DB UNIQUE KEY uk_biz），重复查询直接返回 null。
+     *
+     * @param bizType 源资源类型
+     * @param bizId   源资源 ID
+     * @return 进行中的工作流实例
+     */
+    WorkflowInstance findPendingInstanceObject(String bizType, Long bizId);
 
     /**
      * 发起跨空间共享审批（独立入口，不走 resolveWorkflowTypeBySpace 自动判定）
@@ -104,14 +116,33 @@ public interface WorkflowService {
      * <p>
      * 事务内执行：插入 resource_space_apply → 插入 workflow_instance → 发布通知事件
      *
-     * @param sourceBizType  源资源类型（picture / document / video）
-     * @param sourceBizId    源资源 ID
-     * @param applicantId    申请人用户 ID
-     * @param sourceSpaceId  源空间 ID
-     * @param targetSpaceId  目标团队空间 ID
+     * @param sourceBizType 源资源类型（picture / document / video）
+     * @param sourceBizId   源资源 ID
+     * @param applicantId   申请人用户 ID
+     * @param sourceSpaceId 源空间 ID
+     * @param targetSpaceId 目标团队空间 ID
      * @return 新创建的 WorkflowInstance
      */
     WorkflowInstance startCrossSpaceShareAudit(String sourceBizType, Long sourceBizId,
-                                                Long applicantId, Long sourceSpaceId,
-                                                Long targetSpaceId);
+                                               Long applicantId, Long sourceSpaceId,
+                                               Long targetSpaceId);
+
+
+    /**
+     * 回填 AI 预审摘要到已存在的 pending 工作流实例（幂等，多次调用等价）
+     *
+     * @param instanceId     工作流实例 ID
+     * @param aiSuggestion   AI 预审建议
+     * @param aiAuditSummary AI 预审摘要
+     */
+    void updateAiSummary(Long instanceId, String aiSuggestion, String aiAuditSummary);
+
+    /**
+     * 获取资源信息
+     *
+     * @param bizType 资源类型
+     * @param bizId   资源 ID
+     * @return 资源信息
+     */
+    ResourceInfo getResourceInfo(String bizType, Long bizId);
 }

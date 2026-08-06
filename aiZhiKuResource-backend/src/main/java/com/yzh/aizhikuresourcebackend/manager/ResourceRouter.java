@@ -5,19 +5,19 @@ import cn.hutool.core.collection.ConcurrentHashSet;
 import cn.hutool.core.util.StrUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.yzh.aizhikuresourcebackend.domain.entity.Document;
-import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
-import com.yzh.aizhikuresourcebackend.domain.entity.ResourceInfo;
-import com.yzh.aizhikuresourcebackend.domain.entity.Video;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.yzh.aizhikuresourcebackend.domain.entity.*;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceVisibilityEnum;
 import com.yzh.aizhikuresourcebackend.manager.cache.CommonCacheManager;
 import com.yzh.aizhikuresourcebackend.manager.upload.FileAccessService;
 import com.yzh.aizhikuresourcebackend.manager.upload.document.DocumentPreviewService;
+import com.yzh.aizhikuresourcebackend.service.CategoryService;
 import com.yzh.aizhikuresourcebackend.service.DocumentService;
 import com.yzh.aizhikuresourcebackend.service.PictureService;
 import com.yzh.aizhikuresourcebackend.service.VideoService;
 import com.yzh.aizhikuresourcebackend.service.review.AuditableResource;
+import com.yzh.aizhikuresourcebackend.utils.JsonUtils;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Lazy;
@@ -51,27 +51,25 @@ import java.util.stream.Collectors;
 @Slf4j
 public class ResourceRouter {
 
+    /**
+     * 资源信息缓存 TTL（分钟）
+     */
+    private static final long RESOURCE_INFO_CACHE_TTL_MINUTES = 10;
     @Resource
     private PictureService pictureService;
-
     @Resource
     private DocumentService documentService;
-
     @Resource
     private FileAccessService fileAccessService;
-
     @Resource
     @Lazy
     private VideoService videoService;
-
+    @Resource
+    private CategoryService categoryService;
     @Resource
     private CommonCacheManager commonCacheManager;
-
     @Resource
     private ResourceExistenceBloomFilter bloomFilter;
-
-    /** 资源信息缓存 TTL（分钟） */
-    private static final long RESOURCE_INFO_CACHE_TTL_MINUTES = 10;
 
     /**
      * 获取资源基本信息（单个）
@@ -92,6 +90,7 @@ public class ResourceRouter {
                 ResourceInfo.class
         );
     }
+
     /**
      * 获取资源基本信息（单个）
      *
@@ -209,6 +208,38 @@ public class ResourceRouter {
         return info != null;
     }
 
+    /**
+     * 软删除资源：条件 UPDATE，防覆盖已被人工删除的记录
+     */
+    public void softDeleteResource(String targetType, Long targetId) {
+        ResourceTypeEnum type = ResourceTypeEnum.getByValue(targetType);
+        if (type == null) return;
+        switch (type) {
+            case PICTURE -> {
+                LambdaUpdateWrapper<Picture> uw = new LambdaUpdateWrapper<>();
+                uw.eq(Picture::getId, targetId)
+                        .eq(Picture::getIsDelete, 0)
+                        .set(Picture::getIsDelete, 1);
+                pictureService.update(null, uw);
+            }
+            case VIDEO -> {
+                LambdaUpdateWrapper<Video> uw = new LambdaUpdateWrapper<>();
+                uw.eq(Video::getId, targetId)
+                        .eq(Video::getIsDelete, 0)
+                        .set(Video::getIsDelete, 1);
+                videoService.update(null, uw);
+            }
+            case DOCUMENT -> {
+                LambdaUpdateWrapper<Document> uw = new LambdaUpdateWrapper<>();
+                uw.eq(Document::getId, targetId)
+                        .eq(Document::getIsDelete, 0)
+                        .set(Document::getIsDelete, 1);
+                documentService.update(null, uw);
+            }
+            default -> { log.warn("暂不支持的类型: {}", targetType); }
+        }
+    }
+
     // ==================== Picture 实现 ====================
 
     /**
@@ -229,6 +260,8 @@ public class ResourceRouter {
         fillPictureThumbnail(info, picture.getThumbnailUrl(), picture.getReviewStatus(), picture.getVisibility());
         info.setAuthorId(picture.getUserId());
         info.setSpaceId(picture.getSpaceId());
+        info.setCategoryName(getCategoryNameForAgent(picture.getCategoryId()));
+        info.setTags(JsonUtils.parseArray(picture.getTags(), String.class));
         return info;
     }
 
@@ -311,6 +344,8 @@ public class ResourceRouter {
         info.setSpaceId(document.getSpaceId());
         info.setFileFormat(document.getFileFormat());
         fillDocumentThumbnail(info, document.getThumbnailUrl(), document.getReviewStatus(), document.getVisibility());
+        info.setCategoryName(getCategoryNameForAgent(document.getCategoryId()));
+        info.setTags(JsonUtils.parseArray((String) document.getTags(), String.class));
         return info;
     }
 
@@ -340,8 +375,8 @@ public class ResourceRouter {
 
     /**
      * 图片缩略图：通过对齐 isPicturePublic 判断公开/私有，路由为可访问 URL
-     *   reviewStatus == PASS(1) && visibility == SHARED → 公开 → CDN
-     *   其他情况 → 私有 → 预签名 URL
+     * reviewStatus == PASS(1) && visibility == SHARED → 公开 → CDN
+     * 其他情况 → 私有 → 预签名 URL
      */
     private void fillPictureThumbnail(ResourceInfo info, String thumbnailUrl, Integer reviewStatus, String visibility) {
         if (StrUtil.isBlank(thumbnailUrl)) {
@@ -436,6 +471,8 @@ public class ResourceRouter {
         info.setThumbnail(fileAccessService.getAccessUrl(video.getThumbnailUrl(), true));
         info.setAuthorId(video.getUserId());
         info.setSpaceId(video.getSpaceId());
+        info.setCategoryName(getCategoryNameForAgent(video.getCategoryId()));
+        info.setTags(JsonUtils.parseArray((String) video.getTags(), String.class));
         return info;
     }
 
@@ -484,5 +521,18 @@ public class ResourceRouter {
             case DOCUMENT -> documentService.getById(targetId);
             case VIDEO -> videoService.getById(targetId);
         };
+    }
+
+    /**
+     * 获取分类名称
+     * 提供给 元信息 审查Agent 使用
+     *
+     * @param categoryId 分类 ID
+     * @return 分类名称
+     */
+    private String getCategoryNameForAgent(Long categoryId) {
+        if (categoryId == null) return null;
+        Category category = categoryService.getById(categoryId);
+        return category != null ? category.getName() : null;
     }
 }

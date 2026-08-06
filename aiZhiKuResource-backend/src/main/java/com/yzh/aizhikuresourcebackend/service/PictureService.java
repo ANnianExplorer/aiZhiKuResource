@@ -35,7 +35,7 @@ public interface PictureService extends IService<Picture> {
     PictureVO uploadPicture(/*MultipartFile multipartFile*/
                             Object inputResource,
                             PictureUploadRequest pictureUploadRequest,
-                            User loginUser);
+                            User loginUser) throws InterruptedException;
 
     /**
      * 封装删除业务逻辑
@@ -49,7 +49,7 @@ public interface PictureService extends IService<Picture> {
      * @param pictureEditRequest 图片编辑请求
      * @param request 请求
      */
-    void editPicture(PictureEditRequest pictureEditRequest, User loginUser);
+    void editPicture(PictureEditRequest pictureEditRequest, User loginUser) throws InterruptedException;
 
     /**
      * 获取图片列表封装的方法，可以为原有的图片关联创建用户的信息
