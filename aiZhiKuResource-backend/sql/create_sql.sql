@@ -594,7 +594,7 @@ CREATE TABLE ai_audit_record
     userId        BIGINT        NOT NULL COMMENT '资源属主',
     auditPhase    VARCHAR(20)   NOT NULL COMMENT 'upload/share_apply/report_recheck',
     finalVerdict  VARCHAR(20)   NOT NULL COMMENT 'auto_approve/auto_reject/escalate',
-    avgConfidence DECIMAL(4, 3) NOT NULL COMMENT '平均置信度 0~1',
+    avgConfidence DECIMAL(4, 3) NULL COMMENT '平均置信度 0~1（failed 兜底记录为 NULL——无子 Agent 均值，2026-08-06 修复）',
     riskPoints    JSON          NULL COMMENT '风险点列表',
     aiSummary     TEXT          NULL COMMENT 'AI 预审报告，回填 workflow_instance.aiAuditSummary',
     status        VARCHAR(20)   NOT NULL COMMENT 'completed/failed',

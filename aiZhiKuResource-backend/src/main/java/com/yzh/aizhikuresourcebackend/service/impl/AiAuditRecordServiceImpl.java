@@ -1,15 +1,25 @@
 package com.yzh.aizhikuresourcebackend.service.impl;
 
+import cn.hutool.core.util.ObjUtil;
+import cn.hutool.core.util.ObjectUtil;
+import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONUtil;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.yzh.aizhikuresourcebackend.ai.audit.AuditDecisionService;
 import com.yzh.aizhikuresourcebackend.ai.audit.model.AuditAgentResult;
 import com.yzh.aizhikuresourcebackend.ai.audit.model.AuditContext;
 import com.yzh.aizhikuresourcebackend.ai.audit.model.AuditDecision;
+import com.yzh.aizhikuresourcebackend.constant.SortFieldsConstant;
+import com.yzh.aizhikuresourcebackend.domain.dto.ai.AiAuditRecordQueryRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.AiAuditAgentResult;
 import com.yzh.aizhikuresourcebackend.domain.entity.AiAuditRecord;
+import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ai.AiAuditFinalVerdictEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ai.AiAuditSuggestionEnum;
+import com.yzh.aizhikuresourcebackend.domain.vo.ai.AiAuditRecordVO;
+import com.yzh.aizhikuresourcebackend.domain.vo.ai.AiAuditStatsVO;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.mapper.AiAuditRecordMapper;
@@ -23,7 +33,9 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * @author yzh
@@ -32,8 +44,7 @@ import java.util.List;
  */
 @Service
 @Slf4j
-public class AiAuditRecordServiceImpl extends ServiceImpl<AiAuditRecordMapper, AiAuditRecord>
-        implements AiAuditRecordService {
+public class AiAuditRecordServiceImpl extends ServiceImpl<AiAuditRecordMapper, AiAuditRecord> implements AiAuditRecordService {
 
     // 决策 Agent 固定明细行名（子表 agentName 约定含 decision）
     private static final String DECISION_AGENT_NAME = "decision";
@@ -103,14 +114,14 @@ public class AiAuditRecordServiceImpl extends ServiceImpl<AiAuditRecordMapper, A
     /**
      * 查询某资源的最近一次 AI 审核（管理端用）
      *
-     * @param bizType 业务类型
-     * @param bizId   业务ID
+     * @param targetType 资源类型（表列 bizType）
+     * @param targetId   资源 ID（表列 bizId）
      */
     @Override
-    public AuditDecision findLatest(String bizType, Long bizId) {
+    public AuditDecision findLatest(String targetType, Long targetId) {
         AiAuditRecord record = lambdaQuery()
-                .eq(AiAuditRecord::getBizType, bizType)
-                .eq(AiAuditRecord::getBizId, bizId)
+                .eq(AiAuditRecord::getBizType, targetType)
+                .eq(AiAuditRecord::getBizId, targetId)
                 .orderByDesc(AiAuditRecord::getId)   // ASSIGN_ID 雪花 ID 单调递增，比 createTime 可靠
                 .last("LIMIT 1")
                 .one();
@@ -125,6 +136,142 @@ public class AiAuditRecordServiceImpl extends ServiceImpl<AiAuditRecordMapper, A
             decision.setRiskPoints(JSONUtil.toList(record.getRiskPoints().toString(), String.class));
         }
         return decision;
+    }
+
+    /**
+     * 按资源查全部 AI 审核主记录（新→旧，VO 含 riskPoints 反序列化，无明细）
+     *
+     * @param targetType 业务类型
+     * @param targetId   业务ID
+     */
+    @Override
+    public List<AiAuditRecordVO> listByResource(String targetType, Long targetId) {
+        // 兜底校验（Controller 已用 DTO @Valid 校验非空，此处防未来调用方绕过）
+        ThrowUtils.throwIf(StrUtil.isBlank(targetType) || targetId == null,
+                ErrorCode.PARAMS_ERROR, "targetType 和 targetId 不能为空");
+        validateTargetType(targetType);
+        return lambdaQuery()
+                .eq(AiAuditRecord::getBizType, targetType)
+                .eq(AiAuditRecord::getBizId, targetId)
+                .orderByDesc(AiAuditRecord::getId)   // ASSIGN_ID 雪花 ID 单调递增，比 createTime 可靠（对齐 findLatest）
+                .list()
+                .stream()
+                .map(AiAuditRecordVO::objToVo)
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * 主记录 + Agent 明细聚合（Task 16 明细展开用）
+     *
+     * @param recordId 主记录ID
+     * @return 主记录 + Agent 明细
+     */
+    @Override
+    public AiAuditRecordVO getDetail(Long recordId) {
+        AiAuditRecord record = getById(recordId);
+        ThrowUtils.throwIf(record == null, ErrorCode.NOT_FOUND_ERROR, "审核记录不存在");
+        AiAuditRecordVO vo = AiAuditRecordVO.objToVo(record);
+        // 明细：3 子 Agent + decision 行（决策行 agentName='decision'），按 agentName 排序
+        vo.setDetails(aiAuditAgentResultService.lambdaQuery()
+                .eq(AiAuditAgentResult::getRecordId, recordId)
+                .orderByAsc(AiAuditAgentResult::getAgentName)
+                .list());
+        return vo;
+    }
+
+    /**
+     * 管理端查询条件构建（对齐 WorkflowInstanceServiceImpl.getQueryWrapper 模式）
+     */
+    @Override
+    public QueryWrapper<AiAuditRecord> getQueryWrapper(AiAuditRecordQueryRequest request) {
+        QueryWrapper<AiAuditRecord> queryWrapper = new QueryWrapper<>();
+
+        Long id = request.getId();
+        String targetType = request.getTargetType();
+        Long targetId = request.getTargetId();
+        Long spaceId = request.getSpaceId();
+        Long userId = request.getUserId();
+        String auditPhase = request.getAuditPhase();
+        String finalVerdict = request.getFinalVerdict();
+        String status = request.getStatus();
+        String spaceScope = request.getSpaceScope();
+        String searchText = request.getSearchText();
+        Date startTime = request.getStartTime();
+        Date endTime = request.getEndTime();
+        String sortField = request.getSortField();
+        String sortOrder = request.getSortOrder();
+
+        queryWrapper.eq(ObjectUtil.isNotEmpty(id), "id", id);
+        queryWrapper.eq(ObjectUtil.isNotEmpty(targetId), "bizId", targetId);
+        queryWrapper.eq(StrUtil.isNotBlank(targetType), "bizType", targetType);
+        queryWrapper.eq(ObjectUtil.isNotEmpty(spaceId), "spaceId", spaceId);
+        queryWrapper.eq(ObjectUtil.isNotEmpty(userId), "userId", userId);
+        queryWrapper.eq(StrUtil.isNotBlank(auditPhase), "auditPhase", auditPhase);
+        queryWrapper.eq(StrUtil.isNotBlank(finalVerdict), "finalVerdict", finalVerdict);
+        queryWrapper.eq(StrUtil.isNotBlank(status), "status", status);
+        // 公共/空间范围过滤：公共库资源 spaceId 为 NULL
+        if ("public".equals(spaceScope)) {
+            queryWrapper.isNull("spaceId");
+        } else if ("space".equals(spaceScope)) {
+            queryWrapper.isNotNull("spaceId");
+        }
+        queryWrapper.ge(ObjUtil.isNotEmpty(startTime), "createTime", startTime);
+        queryWrapper.lt(ObjUtil.isNotEmpty(endTime), "createTime", endTime);
+        // 模糊查询：AI 预审报告全文
+        if (StrUtil.isNotBlank(searchText)) {
+            queryWrapper.and(wrapper -> wrapper.like("aiSummary", searchText));
+        }
+
+        // 排序（白名单校验，借鉴 Category 的排序模式）
+        if (StrUtil.isNotBlank(sortField)) {
+            ThrowUtils.throwIf(
+                    !SortFieldsConstant.AI_AUDIT_RECORD__ALLOWED_SORT_FIELDS.contains(sortField),
+                    ErrorCode.PARAMS_ERROR, "非法排序字段"
+            );
+            queryWrapper.orderBy(StrUtil.isNotBlank(sortField), "ascend".equals(sortOrder), sortField);
+        } else {
+            // 兜底 createTime 降序：MySQL LIMIT 无 ORDER BY 不保证顺序，翻页可能重复/跳行（分页稳定性）
+            queryWrapper.orderByDesc("createTime");
+        }
+        return queryWrapper;
+    }
+
+    /**
+     * 管理端分页查询 AI 审核主记录（新→旧，VO 不带 Agent 明细，明细走 getDetail）
+     *
+     * @param request 查询条件
+     * @return 分页结果
+     */
+    @Override
+    public Page<AiAuditRecordVO> listByPage(AiAuditRecordQueryRequest request) {
+        QueryWrapper<AiAuditRecord> wrapper = getQueryWrapper(request);
+        // 列表列裁剪：aiSummary(TEXT 预审报告全文)/riskPoints(JSON) 大字段只留详情接口，
+        // 避免 100 行 × 全文 → 200KB+ 响应体（WHERE aiSummary LIKE 不受 SELECT 裁剪影响）
+        wrapper.select("id", "bizType", "bizId", "spaceId", "userId", "auditPhase",
+                "finalVerdict", "avgConfidence", "status", "createTime");
+        Page<AiAuditRecord> page = page(new Page<>(request.getCurrent(), request.getPageSize()), wrapper);
+        Page<AiAuditRecordVO> voPage = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
+        voPage.setRecords(page.getRecords().stream().map(AiAuditRecordVO::objToVo).collect(Collectors.toList()));
+        return voPage;
+    }
+
+    /**
+     * targetType 合法性校验（空 + 枚举值域，表列 bizType），getQueryWrapper / listByResource 共用
+     */
+    private void validateTargetType(String targetType) {
+        ThrowUtils.throwIf(StrUtil.isBlank(targetType) || ResourceTypeEnum.getByValue(targetType) == null,
+                ErrorCode.PARAMS_ERROR, "未知的 targetType: " + targetType);
+    }
+
+    /**
+     * 管理端统计（Task 17）：每日 verdict 分布 + 置信度分桶 + 各 Agent 拦截率
+     */
+    @Override
+    public AiAuditStatsVO getStats(int days) {
+        AiAuditStatsVO vo = new AiAuditStatsVO();
+        vo.setDailyStats(this.baseMapper.selectDailyStats(days));
+        vo.setAgentStats(this.baseMapper.selectAgentStats(days));
+        return vo;
     }
 
     /**

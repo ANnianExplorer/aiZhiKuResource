@@ -7,6 +7,7 @@ import lombok.Data;
 import org.springframework.beans.BeanUtils;
 
 import java.io.Serializable;
+import java.math.BigDecimal;
 import java.util.Date;
 import java.util.List;
 
@@ -70,11 +71,29 @@ public class WorkflowInstanceVO implements Serializable {
     private String status;
 
     /**
-     * AI 审核最终建议（预留，当前始终为 null）
-     * Pass = 建议通过，Block = 建议拒绝，Review = 建议人工复核
-     * 管理端审批页作为辅助参考展示；AI 功能上线后再补充 AiAuditSummaryVO 详情
+     * AI 审核最终建议（实例表自身列，由 updateAiSummary 在裁决路径回填，格式"AI 自动通过/拒绝: ..."）
+     * 仅系统管理员可见（非管理员由 Service 层清空）；null = 未触发 AI 审核
      */
     private String aiSuggestion;
+
+    /**
+     * AI 预审报告全文（实例表自身列，objToVo 自动复制）
+     * 前端"未审核"判断与明细展开依赖；resource_share 实例恒 null 属预期
+     */
+    private String aiAuditSummary;
+
+    /**
+     * AI 最终裁决（ai_audit_record 最新记录，Task 15.5 补充）
+     * auto_approve / auto_reject / escalate；null = 未触发 AI 审核（resource_share 实例恒 null 属预期）
+     * 列表接口由 fillVOPage 批量填充，详情接口由 findLatest 填充
+     */
+    private String aiVerdict;
+
+    /**
+     * AI 平均置信度（0~1，failed 记录为 null）
+     * 与 aiVerdict 同源：ai_audit_record.avgConfidence
+     */
+    private BigDecimal aiAvgConfidence;
 
     /**
      * 申请时间

@@ -9,12 +9,14 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.yzh.aizhikuresourcebackend.ai.audit.model.AuditDecision;
 import com.yzh.aizhikuresourcebackend.constant.SortFieldsConstant;
 import com.yzh.aizhikuresourcebackend.domain.dto.workflow.WorkflowInstanceQueryRequest;
 import com.yzh.aizhikuresourcebackend.domain.dto.workflow.WorkflowMyListRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.*;
 import com.yzh.aizhikuresourcebackend.domain.enums.SpaceRoleEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.WorkFlowInstanceStatusEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.WorkflowBizTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.vo.user.UserVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.workflow.WorkflowInstanceVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.workflow.WorkflowStatsVO;
@@ -32,6 +34,7 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 
+import java.math.BigDecimal;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -74,6 +77,9 @@ public class WorkflowInstanceServiceImpl extends ServiceImpl<WorkflowInstanceMap
 
     @Resource
     private ResourceSpaceApplyService resourceSpaceApplyService;
+
+    @Resource
+    private AiAuditRecordService aiAuditRecordService;
 
     /**
      * 缓存用户所管理的空间ID
@@ -162,6 +168,10 @@ public class WorkflowInstanceServiceImpl extends ServiceImpl<WorkflowInstanceMap
             return convertPage(page, Collections.emptyList());
         }
 
+        // ⚠️ AI 预审信息仅系统管理员可见（2026-08-06 决策）：空间管理员/申请人一律不加载、
+        // 不填充——避免 aiSuggestion/aiAuditSummary 经 objToVo 自动带出泄漏
+        boolean aiVisible = isAdminViewer(userId);
+
         // 前置：resource_share 实例需要反查源资源信息
         // 新增：跨空间共享审批，走独立分支，不进入下面的资源类型 switch
         Map<Long, ResourceSpaceApply> shareApplyMap = resolveShareApplies(records);
@@ -214,6 +224,10 @@ public class WorkflowInstanceServiceImpl extends ServiceImpl<WorkflowInstanceMap
                         entry -> JsonUtils.parseArray((String) entry.getValue(), WorkflowStep.class)
                 ));
 
+        // 4.5 批量查 AI 审核最新记录（aiVerdict / aiAvgConfidence，固定 1 次查询 + 内存归并）
+        //     仅系统管理员可见（aiVisible=false 时为 emptyMap，组装处 map.get 天然跳过）
+        Map<String, AiAuditRecord> latestAuditMap = aiVisible ? loadLatestAiAudits(records) : Collections.emptyMap();
+
         // 5. 组装 VO
         Map<Long, String> finalSpaceNameMap = spaceNameMap;
 
@@ -240,10 +254,78 @@ public class WorkflowInstanceServiceImpl extends ServiceImpl<WorkflowInstanceMap
                             .findFirst()
                             .map(WorkflowStep::getName)
                             .orElse(null));
+                    // AI 预审信息（aiSuggestion/aiAuditSummary/aiVerdict/aiAvgConfidence）仅系统管理员可见：
+                    // 非管理员清掉 objToVo 自动带出的实例表 AI 列，aiVerdict/aiAvgConfidence 因 emptyMap 天然为 null
+                    if (!aiVisible) {
+                        vo.setAiSuggestion(null);
+                        vo.setAiAuditSummary(null);
+                    } else {
+                        // aiAuditSummary 由 objToVo 从实例表复制；
+                        // aiVerdict/aiAvgConfidence 从 ai_audit_record 最新记录填充（resource_share 实例查不到 → 不填）
+                        AiAuditRecord latestAudit = latestAuditMap.get(instance.getBizType() + ":" + instance.getBizId());
+                        if (latestAudit != null) {
+                            vo.setAiVerdict(latestAudit.getFinalVerdict());
+                            vo.setAiAvgConfidence(latestAudit.getAvgConfidence());
+                        }
+                    }
                     return vo;
                 }).collect(Collectors.toList());
 
         return convertPage(page, voList);
+    }
+
+    /**
+     * 当前查看者是否为系统管理员（AI 预审信息可见性判断，fillVOPage / getDetail 共用）
+     */
+    private boolean isAdminViewer(Long viewerId) {
+        if (viewerId == null) {
+            return false;
+        }
+        User viewer = userService.getById(viewerId);
+        return viewer != null && userService.isAdmin(viewer);
+    }
+
+    /**
+     * 批量查 AI 审核最新记录（aiVerdict / aiAvgConfidence 填充）
+     * <p>
+     * 对齐 fillVOPage 固定次数查询模式：一次查询该页 (bizType,bizId) 的全部审核记录，
+     * 内存按 (bizType,bizId) 取 id 最大（雪花 ID 单调递增）的一条——与 findLatest 同策略。
+     * resource_share 实例不触发 AI（跨空间共享决策），直接跳过。
+     * <p>
+     * ⚠️ 2026-08-06 实施偏差记录：计划 Task 15.5 Step 2 原为 XML LEFT JOIN + 窗口函数
+     * （WorkflowInstanceMapper.xml:34-38 分页 SELECT），实际 XML 无分页 SELECT（分页走
+     * MyBatis-Plus page()），动态条件在 getQueryWrapper 中，复制进 XML 会双份维护——
+     * 改为本批量填充方案，结果语义等价，避免 SQL 双份。
+     */
+    private Map<String, AiAuditRecord> loadLatestAiAudits(List<WorkflowInstance> records) {
+        Map<String, AiAuditRecord> result = new HashMap<>();
+        // 按 bizType 分组收集 bizId（跳过 resource_share）
+        Map<String, Set<Long>> typeIdMap = records.stream()
+                .filter(r -> !WorkflowBizTypeEnum.RESOURCE_SHARE.getValue().equals(r.getBizType()))
+                .collect(Collectors.groupingBy(WorkflowInstance::getBizType,
+                        Collectors.mapping(WorkflowInstance::getBizId, Collectors.toSet())));
+        if (typeIdMap.isEmpty()) {
+            return result;
+        }
+        // 一次查询：((bizType=A AND bizId IN (...)) OR (bizType=B AND bizId IN (...)) ...)
+        LambdaQueryWrapper<AiAuditRecord> wrapper = new LambdaQueryWrapper<>();
+        wrapper.and(w -> {
+            boolean first = true;
+            for (Map.Entry<String, Set<Long>> e : typeIdMap.entrySet()) {
+                if (first) {
+                    w.eq(AiAuditRecord::getBizType, e.getKey()).in(AiAuditRecord::getBizId, e.getValue());
+                    first = false;
+                } else {
+                    w.or().eq(AiAuditRecord::getBizType, e.getKey()).in(AiAuditRecord::getBizId, e.getValue());
+                }
+            }
+        });
+        // orderByDesc(id)：同 (bizType,bizId) 第一条即最新，putIfAbsent 取最新
+        List<AiAuditRecord> audits = aiAuditRecordService.list(wrapper.orderByDesc(AiAuditRecord::getId));
+        for (AiAuditRecord audit : audits) {
+            result.putIfAbsent(audit.getBizType() + ":" + audit.getBizId(), audit);
+        }
+        return result;
     }
 
     /**
@@ -281,7 +363,7 @@ public class WorkflowInstanceServiceImpl extends ServiceImpl<WorkflowInstanceMap
 
         // 资源信息（resourceTitle / resourceThumbnail）
         // 先处理 resource_share 实例：将 bizType/bizId 还原为源资源类型/ID，否则 loadSingleResourceInfo 找不到
-        if ("resource_share".equals(instance.getBizType())) {
+        if (WorkflowBizTypeEnum.RESOURCE_SHARE.getValue().equals(instance.getBizType())) {
             resolveShareApplies(Collections.singletonList(instance));
         }
         ResourceInfo info = loadSingleResourceInfo(instance);
@@ -296,6 +378,23 @@ public class WorkflowInstanceServiceImpl extends ServiceImpl<WorkflowInstanceMap
         WorkflowDefinition definition = workflowDefinitionService.getById(instance.getDefinitionId());
         List<WorkflowStep> steps = workflowDefinitionService.parseSteps(definition);
         vo.setCurrentStepName(steps.get(instance.getCurrentStep() - 1).getName()); // 获取当前步骤名称，减1是因为步骤索引从1开始
+
+        // AI 预审信息（aiSuggestion/aiAuditSummary/aiVerdict/aiAvgConfidence）仅系统管理员可见
+        // （2026-08-06 决策：空间管理员/申请人看不到 AI 预审结论）
+        // aiAuditSummary/aiSuggestion 由 objToVo 自动带出（实例表自身列），非管理员显式清空；
+        // aiVerdict/aiAvgConfidence 不在实例表 → 仅管理员复用 findLatest 填充（零 SQL 改动）
+        // resource_share 实例 findLatest 返回 null（跨空间不触发 AI）→ 不填充，前端显示"未审核"
+        if (!isAdminViewer(viewerId)) {
+            vo.setAiSuggestion(null);
+            vo.setAiAuditSummary(null);
+        } else {
+            AuditDecision latestAudit = aiAuditRecordService.findLatest(instance.getBizType(), instance.getBizId());
+            if (latestAudit != null) {
+                vo.setAiVerdict(latestAudit.getFinalVerdict());
+                vo.setAiAvgConfidence(latestAudit.getConfidence() == null ? null
+                        : BigDecimal.valueOf(latestAudit.getConfidence()));
+            }
+        }
 
         // 审批历史（委托 WorkflowApprovalService，内部批量查审批人）
         vo.setApprovalRecords(workflowApprovalService.listByInstanceId(instanceId));
@@ -558,7 +657,7 @@ public class WorkflowInstanceServiceImpl extends ServiceImpl<WorkflowInstanceMap
      */
     private Map<Long, ResourceSpaceApply> resolveShareApplies(List<WorkflowInstance> records) {
         List<WorkflowInstance> shareInstances = records.stream()
-                .filter(r -> "resource_share".equals(r.getBizType()))
+                .filter(r -> WorkflowBizTypeEnum.RESOURCE_SHARE.getValue().equals(r.getBizType()))
                 .toList();
         if (shareInstances.isEmpty()) return Collections.emptyMap();
 

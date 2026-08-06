@@ -494,7 +494,7 @@ public class WorkflowServiceImpl implements WorkflowService {
 
         WorkflowInstance instance = new WorkflowInstance();
         instance.setDefinitionId(definition.getId());
-        instance.setBizType("resource_share");
+        instance.setBizType(WorkflowBizTypeEnum.RESOURCE_SHARE.getValue());
         instance.setBizId(apply.getId());
         instance.setApplicantId(applicantId);
         instance.setSpaceId(targetSpaceId);

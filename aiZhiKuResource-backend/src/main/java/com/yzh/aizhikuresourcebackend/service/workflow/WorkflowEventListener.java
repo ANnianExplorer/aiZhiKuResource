@@ -8,6 +8,7 @@ import com.yzh.aizhikuresourcebackend.domain.entity.WorkflowApproval;
 import com.yzh.aizhikuresourcebackend.domain.entity.WorkflowInstance;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.WorkFlowActionTypeEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.WorkflowBizTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.event.WorkflowCancelledEvent;
 import com.yzh.aizhikuresourcebackend.domain.event.WorkflowCompleteEvent;
 import com.yzh.aizhikuresourcebackend.manager.ResourceRouter;
@@ -73,7 +74,7 @@ public class WorkflowEventListener {
         ResourceTypeEnum typeEnum = ResourceTypeEnum.getByValue(bizType);
 
         // 新增：跨空间共享审批，走独立分支，不进入下面的资源类型 switch
-        if ("resource_share".equals(bizType)) {
+        if (WorkflowBizTypeEnum.RESOURCE_SHARE.getValue().equals(bizType)) {
             resourceSpaceApplyService.onShareAuditResult(instance.getBizId(), approved);
             return;
         }
@@ -115,7 +116,7 @@ public class WorkflowEventListener {
         String bizType = instance.getBizType();
 
         // 跨空间共享取消：驳回 = status → rejected
-        if ("resource_share".equals(bizType)) {
+        if (WorkflowBizTypeEnum.RESOURCE_SHARE.getValue().equals(bizType)) {
             resourceSpaceApplyService.onShareAuditResult(instance.getBizId(), false);
             return;
         }

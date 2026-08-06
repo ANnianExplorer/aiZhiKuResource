@@ -27,4 +27,7 @@ public interface SortFieldsConstant {
     // 敏感词
     List<String> SENSITIVE_WORD__ALLOWED_SORT_FIELDS = List.of(CREAT_TIME, UPDATE_TIME);
 
+    // AI 审核记录
+    List<String> AI_AUDIT_RECORD__ALLOWED_SORT_FIELDS = List.of(CREAT_TIME, UPDATE_TIME);
+
 }

@@ -9,6 +9,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -40,10 +41,19 @@ public class ContentSafetyRetryScheduler {
     @Scheduled(fixedDelay = 5 * 60 * 1000)            // 每 5 分钟
     @DistributedScheduledLock(key = "aiZhiKu:content-safety:retry", leaseSeconds = 300)
     public void consumeRetryQueue() {
-        // 非阻塞批量出队（LPOP with count，spring-data-redis 3.1 无 (count, Duration) 重载）；无数据返回 null
-        List<String> items = stringRedisTemplate.opsForList().leftPop(
-                ContentSafetyConstant.RETRY_QUEUE_KEY, BATCH_SIZE);
-        if (items == null || items.isEmpty()) {
+        // ⚠️ 2026-08-06 修复：批量 LPOP（LPOP key count）需 Redis 6.2+，低版本报
+        // "ERR wrong number of arguments for 'lpop'"。改为循环单条 LPOP（兼容所有版本）；
+        // 多实例并发安全由 @DistributedScheduledLock 保证（同一时刻仅一个实例消费），单条出队无竞争。
+        // 每轮最多 BATCH_SIZE 条：循环遇空队列提前退出，单条开销可忽略（5 分钟一轮）。
+        List<String> items = new ArrayList<>(BATCH_SIZE);
+        for (int i = 0; i < BATCH_SIZE; i++) {
+            String item = stringRedisTemplate.opsForList().leftPop(ContentSafetyConstant.RETRY_QUEUE_KEY);
+            if (item == null) {
+                break;   // 队列为空
+            }
+            items.add(item);
+        }
+        if (items.isEmpty()) {
             return;
         }
         for (String item : items) {
