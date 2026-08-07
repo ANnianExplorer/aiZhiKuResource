@@ -2,7 +2,7 @@
 
 <div align="center">
   <img src="https://img.shields.io/badge/Java-17-ED8B00?logo=openjdk&logoColor=white" alt="Java 17" />
-  <img src="https://img.shields.io/badge/Spring_Boot-3.1.5-6DB33F?logo=springboot&logoColor=white" alt="Spring Boot" />
+  <img src="https://img.shields.io/badge/Spring_Boot-3.5.8-6DB33F?logo=springboot&logoColor=white" alt="Spring Boot" />
   <img src="https://img.shields.io/badge/Vue-3.x-4FC08D?logo=vuedotjs&logoColor=white" alt="Vue 3" />
   <img src="https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white" alt="TypeScript" />
   <img src="https://img.shields.io/badge/MySQL-8-4479A1?logo=mysql&logoColor=white" alt="MySQL 8" />
@@ -376,7 +376,7 @@ v10.x                     AI 内容安全四层防御（IMS 轻扫/多 Agent 审
 
 | 类别 | 技术 |
 |------|------|
-| 语言/框架 | Java 17、Spring Boot 3.1.5 |
+| 语言/框架 | Java 17、Spring Boot 3.5.8 |
 | ORM | MyBatis-Plus + 自定义 XML Mapper |
 | 数据库 | MySQL 8 |
 | 缓存 | Redis 7 + Caffeine（三级缓存门面：L1 本地 + L2 分布式 + 统一 facade） |
