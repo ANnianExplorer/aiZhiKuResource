@@ -12,9 +12,9 @@
 
 <div align="center">
   <img src="https://img.shields.io/badge/类型-图片_+_文档_+_视频-8A2BE2" alt="resource types" />
-  <img src="https://img.shields.io/badge/行数-~77K-333?logo=codefactor&logoColor=white" alt="code lines" />
-  <img src="https://img.shields.io/badge/文件-~544-333?logo=files&logoColor=white" alt="files" />
-  <img src="https://img.shields.io/badge/文档-70_篇-0B8043?logo=readthedocs&logoColor=white" alt="docs" />
+  <img src="https://img.shields.io/badge/行数-~94K-333?logo=codefactor&logoColor=white" alt="code lines" />
+  <img src="https://img.shields.io/badge/文件-~669-333?logo=files&logoColor=white" alt="files" />
+  <img src="https://img.shields.io/badge/文档-80_篇-0B8043?logo=readthedocs&logoColor=white" alt="docs" />
   <img src="https://img.shields.io/badge/标签-v9.1-FF6600" alt="version" />
 </div>
 
@@ -79,6 +79,18 @@ AI 智库资源网站，一个支持图片、文档和视频的**多类型资源
 | **事件驱动资源回写** | `@TransactionalEventListener(phase = AFTER_COMMIT)` + `@Transactional(REQUIRES_NEW)`——工作流事务提交后才更新资源审核状态，二者互不干扰 |
 | **三端审批页面** | 用户端 `MyWorkflowPage`（申请/撤回）· 空间管理端 `SpaceWorkflowApprovalPage`（审批/统计）· 系统管理端 `WorkflowManagePage`（全部实例/定义管理/统计）——覆盖完整审批链路 |
 | **审核统计与定义管理** | `GET /admin/workflow/instance/stats` 聚合统计 + `WorkflowDefinition` 模板 CRUD（步骤可配置、启用/停用、按范围筛选） |
+
+### AI 内容安全四层防御（🆕）
+
+| 亮点 | 说明 |
+|------|------|
+| **Layer 0：腾讯云 IMS 轻扫** | 图片上传即扫、视频转码完成"物化即扫"（private 也扫）；Block → `rejectResource` 标记审核不通过（reviewMessage=IMS 标签中文翻译）+ 微信推送属主，Review → 落库待 Layer 2 复核；IMS 熔断 → `@CircuitBreaker`（Resilience4j）+ 补扫队列（**载荷仅存 `type:id:scanType`，补扫时查实体 + `resolveAccessUrl` 现场重建新鲜 URL**——私有资源预签名 2h 过期是 ImageDownloadError 死循环根因，已重构根治）+ qwen-vl 视觉降级 |
+| **Layer 1：敏感词 DFA** | Trie 树 O(n) 单遍扫描（谐音归一化 + 干扰字符跳过），评论发表/编辑双入口拦截 + `SensitiveWordTool` 作为内容安全 Agent 的内联工具，Redis 广播热更新 |
+| **Layer 2：多 Agent 审核** | qwen-max 三子 Agent **并行**（内容安全 / 元信息 / 多模态视觉）→ DeepSeek 决策 Agent 打破同源偏见 → Java 执行层阈值保底（auto-approve 0.85 / auto-reject 0.9）；单 Agent 失败降级 Review(0.5) failed 标记，≥2/3 失败直接转人工；`normalizeSuggestion` 大小写归一化（LLM 输出 Pass/Block/Review 落库统一小写，统计页子 Agent 行修复） |
+| **Layer 3：人工工作流闭环** | AI 以系统用户（id=1L）身份 approve/reject/escalate，悲观锁防并发，摘要回填 `workflow_instance`；`aiVerdict/aiAvgConfidence/aiAuditSummary` 三字段**仅系统管理员可见**（后端 `isAdminViewer` 门控 + 前端角色渲染双保险） |
+| **违规日志 + 复核申请闭环** | `content_violation_log` 违规日志（IMS 标签中文化 `ImsLabelEnum`、子标签/置信度/requestId 透传）→ 管理端分页/恢复；用户端"我的违规"页可**申请人工复核**（`content_violation_appeal`，pendingKey 生成列 + 唯一索引防并发）→ 管理员同意恢复（复用 `restoreResource` REJECT→PASS）/ 驳回留 remark → 微信通知；详情按需加载（列表与详情分离） |
+| **Review 级复核调度（决策 B）** | Review 级疑似违规**不入 Redis 队列**（查表比队列可靠）：`ContentViolationRecheckScheduler` 每 5 分钟扫 `content_violation_log`（recheckStatus 占坑防并发）→ 触发 Layer 2 深度复核（phase=ims_review）→ 按 finalVerdict 闭环：auto_reject 标记 + 推送 / escalate 推管理员 / auto_approve 留档 |
+| **AI 审核管理端** | 审核记录页（列表列裁剪 + 7 筛选 + 详情抽屉 + Agent 卡片降级标注）+ 统计页（每日裁决堆叠柱、置信度分桶线、子 Agent 表格、**置信度×最终裁决交叉分析图**——低置信度出现 auto_approve 即异常信号） |
 
 ### 内容安全（敏感词过滤）
 
@@ -167,30 +179,31 @@ AI 智库资源网站，一个支持图片、文档和视频的**多类型资源
 
 | 指标 | 数值 |
 |------|------|
-| 开发周期 | 2026.04.11 — 2026.07.30（3.5 个月） |
-| Git 提交 | **106** 次 |
-| 版本迭代 | **9 个大版本、86 个标记版本**（v1.0 → v9.1，Upgrade1.0 → Upgrade5.9） |
-| 后端代码 | **392 个 Java 文件，38,058 行** |
-| 前端代码 | **152 个 Vue/TS/JS 文件，38,771 行** |
-| 源码小计 | **~544 个文件，≈77,000 行** |
-| 方案文档 | **70 篇，≈60,000 行**（Z-plan/ 全部技术方案与阶段记录） |
-| **项目总计** | **≈137,000 行** |
+| 开发周期 | 2026.04.11 — 2026.08.07（4 个月） |
+| Git 提交 | **118** 次 |
+| 版本迭代 | **9 个大版本、97 个标记版本**（v1.0 → v9.1，Upgrade1.0 → Upgrade5.9） |
+| 后端代码 | **499 个文件，49,836 行**（Java 460/45,386 + XML Mapper/yml 30/1,829 + SQL 6/2,512 + 测试 3/109） |
+| 前端代码 | **170 个文件，44,113 行**（Vue 111/36,406 + TS 57/7,410 + CSS 2/297） |
+| 源码小计 | **~669 个文件，≈93,900 行** |
+| 方案文档 | **80 篇，≈63,000 行**（Z-plan/ 全部技术方案与阶段记录） |
+| **项目总计** | **≈157,000 行** |
 
 ### 后端分层
 
 | 分层 | 数量 |
 |------|------|
-| Controller | 23（用户端 13 + 管理端 6 + 空间端 4） |
-| Service 接口 | 34 |
-| Service 实现 | 28 |
-| Mapper 接口 / XML | 20 + 20 |
-| Entity | 24 |
-| DTO | 105 |
-| VO | 45 |
-| Enum | 18 |
-| Event | 4 |
+| Controller | 26（用户端 14 + 管理端 9 + 空间端 3） |
+| Service 接口 | 37 |
+| Service 实现 | 31 |
+| Mapper 接口 / XML | 24 + 24 |
+| Entity | 28 |
+| DTO | 113 |
+| VO | 49 |
+| Enum | 23 |
+| Event | 5 |
 | Manager | 51（COS / 缓存 / 上传模板 / 空间认证 / 登录策略 / WebSocket / 资源路由） |
-| Config / AOP / Annotation | 24 |
+| Config / AOP / Annotation | 21 |
+| AI 审核引擎 | 17（ai/audit 15 + ai/sensitive 2） |
 | 第三方 API 封装 | 13 |
 | Utils | 7 |
 
@@ -198,9 +211,9 @@ AI 智库资源网站，一个支持图片、文档和视频的**多类型资源
 
 | 分层 | 数量 |
 |------|------|
-| Pages | 42（用户端 22 + 管理端 20） |
-| Components | 56（workflow 8 / resource 7 / analyze 6 / tag 6 / picture 4 / video 3 / document 3 / login 3 / global 2 / common 1 / upload 1） |
-| Utils / Constants / Types / Stores | 20+ |
+| Pages | 47（用户端 25 + 管理端 22） |
+| Components | 57（workflow 8 / resource 7 / analyze 6 / tag 6 / aiAudit 1 / picture 4 / video 3 / document 3 / login 3 / global 2 / common 1 / upload 1） |
+| Utils / Constants / Types / Stores | 20+（constants 13 个模块） |
 | API（OpenAPI 生成） | 自动同步 |
 
 ---
@@ -225,16 +238,18 @@ AI 智库资源网站，一个支持图片、文档和视频的**多类型资源
 | **审核工作流** | `AuditableResource` 统一审核抽象、多步骤审批引擎（公共库直审/团队空间两级审批）、三端审批页面、事件驱动资源回写 | ✅ v5.0 完成 |
 | **微信通知推送** | 审核结果/待审批/撤回全链路推送、幂等去重、指数退避重试、Mock 模式、定时清理 | ✅ v9.0 完成 |
 | **集群基础设施** | `@DistributedScheduledLock` 注解 + AOP 分布式定时锁、布隆过滤器启动异步灌入 + 定时扫描兜底、秒传锁看门狗自动续期 | ✅ 已落地 |
-| **独立管理员平台** | `/admin/*` 独立路由、控制台、用户/图片/文档/视频/空间/分类/互动/评论/工作流/工作流定义/敏感词/空间分析/成员图谱管理 | ✅ 已落地 |
+| **独立管理员平台** | `/admin/*` 独立路由、控制台、用户/图片/文档/视频/空间/分类/互动/评论/工作流/工作流定义/敏感词/空间分析/成员图谱/AI 审核记录/审核统计/违规日志/复核申请管理 | ✅ 已落地 |
 | **敏感词内容安全** | DFA Trie + 谐音归一化 + 干扰字符跳过、Redis 广播热更新、双策略（拒绝/替换）、评论发表+编辑拦截、1803 词种子词库、管理端词库管理 | ✅ 2026-08-04 |
 | **空间宇宙图谱** | 管理端成员管理可视化：星球化空间视图（形状/大小/颜色映射）、缩放/拖拽/单星球拖动记忆、粒子交互背景、成员与权限弹窗下钻 | ✅ 2026-08-04 |
+| **AI 内容安全四层防御** | Layer 0 腾讯云 IMS 轻扫（图片/视频物化即扫、熔断补扫队列 + qwen-vl 降级）→ Layer 1 敏感词 DFA（评论拦截 + Agent 内联）→ Layer 2 多 Agent 审核（qwen-max 三子 Agent → DeepSeek 决策 → Java 阈值保底）→ Layer 3 人工工作流闭环（AI 系统用户 approve/reject/escalate）；违规日志 + 管理端恢复 + 用户端"我的违规" | ✅ v10.0 2026-08-06 |
+| **违规复核申请闭环** | 用户对 IMS/AI 误判可申请人工复核（pendingKey 唯一索引防并发）、管理端同意恢复/驳回留 remark、微信通知、状态跟踪；Review 级由 `ContentViolationRecheckScheduler` 查表驱动 Layer 2 复核（决策 B） | ✅ v10.0 2026-08-07 |
+| **AI 审核管理端** | 审核记录页（列表列裁剪 + 7 筛选 + 详情抽屉 + Agent 卡片）+ 统计页（每日裁决/置信度分桶/子 Agent 表格/**置信度×裁决交叉分析**）；工作流 AI 预审三字段仅系统管理员可见 | ✅ v10.0 2026-08-07 |
 
 ### 后续计划
 
 - **视频多分辨率转码**：FFmpeg 转 360p/720p/1080p 多清晰度 + 自适应码率切换（方案见 `Z-plan/D-upgrade/video/FFmpeg策略开发细节.md` P2 部分）
 - **视频下载功能**：保留原始文件 + 鉴权下载预签名 URL
 - **计数统计**：资源浏览量/下载量 Redis delta 递增 + 定时回写（方案已写，见 `Z-plan/D-upgrade/document/文档查看下载计数方案.md`）
-- **AI 审核**：多 Agent 并行审核（文本 + 图片 + 综合评估）
 - **标签清理**：`removeResourceTags` 删除资源时清理 `resource_tag` 关联
 - **通知中心**：站内信收件箱 + 评论通知 + 系统通知（`comment_message` / `report` 表已设计）
 - **消息中心**：统一通知系统收件箱 + 6 种通知类型 + 未读数缓存
@@ -255,7 +270,8 @@ v4.x                      多体系登录（密码/邮箱/手机/微信）、双
 v5.x                      工作流审核（AuditableResource/多步骤审批引擎/三端页面）
 v6.x - v7.x               缓存门面改造、评论互动完善、API 优化
 v8.x                      缓存一致性（布隆过滤器/分布式锁/雪崩防护）
-v9.x                      微信推送通知、集群定时锁增强
+v9.x                      微信推送通知、集群定时锁增强、敏感词内容安全（DFA）、空间宇宙图谱
+v10.x                     AI 内容安全四层防御（IMS 轻扫/多 Agent 审核/违规复核闭环）
 ```
 
 ### 里程碑
@@ -271,34 +287,62 @@ v9.x                      微信推送通知、集群定时锁增强
 | **v7.0** | 2026-06~07 | 标签系统（CRUD + Redis Set 交集 + 共现网络 + 定时 rebuild + 热点排行 + 词云）、分类系统（树形 CRUD + 资源数同步）|
 | **v8.0** | 2026-07 | 视频模块完整落地（模板方法 + FFmpeg HLS 转码 + 策略模式 + CDN Type-D + 转码状态机 + 审核）、文档/视频全面 CRUD、三级缓存门面（Caffeine + Redis + CommonCacheManager）、ResourceRouter 路由中枢 |
 | **v9.0** | 2026-07 | 审核工作流引擎完整落地（AuditableResource + WorkflowServiceImpl + 三端审批页面 + 事件驱动）、缓存一致性增强（布隆过滤器、TTL 随机化、看门狗自动续期）、@DistributedScheduledLock 集群互斥、空间配额 TOCTOU 修复、微信推送通知全链路 |
+| **v9.1** | 2026-08 | 敏感词内容安全（DFA Trie + 谐音归一化 + Redis 广播热更新 + 1803 词词库 + 管理端词库管理）、空间宇宙图谱（星球化成员管理可视化） |
+| **v10.0** | 2026-08 | AI 内容安全四层防御：Layer 0 腾讯云 IMS 轻扫（熔断补扫队列 + qwen-vl 降级）→ Layer 1 敏感词 DFA → Layer 2 多 Agent 审核（qwen-max 三子 Agent → DeepSeek 决策 → Java 阈值保底）→ Layer 3 人工工作流闭环；违规日志/复核申请闭环（微信通知）/AI 审核记录与统计页/AI 预审管理员门控；IMS 标签中文化、熔断队列载荷瘦身（预签名过期死循环根治） |
 
 ---
 
 ## 项目截图
 
-### 首页
+### 用户端
 
-![首页](./Z-picture/首页.png)
+![登录页支持四种登录](./Z-picture/登录页支持四种登录.png)
 
-### 图片资源列表
+![公共空间资源](./Z-picture/公共空间资源.png)
 
-![图片资源列表](./Z-picture/图片资源列表.png)
+![上传资源](./Z-picture/上传资源.png)
 
-### 资源详情页面
+![资源详情](./Z-picture/资源详情.png)
 
-![资源详情页面](./Z-picture/资源详情页面.png)
+![文档详情](./Z-picture/文档详情.png)
 
-### 上传资源页面
+![视频详情](./Z-picture/视频详情.png)
 
-![上传资源页面](./Z-picture/上传资源页面.png)
+![评论点赞](./Z-picture/评论点赞.png)
 
-### 我的空间页面
+![我的收藏](./Z-picture/我的收藏.png)
 
-![我的空间页面](./Z-picture/我的空间页面.png)
+![我的评论](./Z-picture/我的评论.png)
 
-### 后台管理页面
+![我的违规申请复核](./Z-picture/我的违规申请复核.png)
 
-![后台管理页面](./Z-picture/后台管理页面.png)
+![审批申请](./Z-picture/审批申请.png)
+
+![个人信息页面](./Z-picture/个人信息页面.png)
+
+### 管理端
+
+![工作流审批](./Z-picture/工作流审批.png)
+
+![审批明细](./Z-picture/审批明细.png)
+
+![AI审核](./Z-picture/AI审核.png)
+
+![审核统计](./Z-picture/审核统计.png)
+
+![内容违规管理](./Z-picture/内容违规管理.png)
+
+![上传复核管理](./Z-picture/上传复核管理.png)
+
+![敏感词管理](./Z-picture/敏感词管理.png)
+
+![标签管理](./Z-picture/标签管理.png)
+
+![分类管理](./Z-picture/分类管理.png)
+
+![空间分析](./Z-picture/空间分析.png)
+
+![空间成员宇宙面板](./Z-picture/空间成员宇宙面板.png)
 
 ---
 
@@ -330,7 +374,8 @@ v9.x                      微信推送通知、集群定时锁增强
 | 文件存储 | 腾讯云 COS（含 CI 文档预览 + 图片压缩转 WebP） |
 | 视频转码 | FFmpeg（HLS 转码，策略模式可切换云点播） |
 | 消息推送 | 微信模板消息（WxJava）、阿里云 SMS、SMTP 邮件 |
-| 内容安全 | DFA 敏感词过滤（Trie + 谐音归一化 + 干扰字符跳过 + Redis 广播热更新） |
+| 内容安全 | 腾讯云 IMS 图片审核（Layer 0 轻扫 + 熔断降级）+ DFA 敏感词（Trie + 谐音归一化 + Redis 广播热更新） |
+| AI 审核 | Spring AI Alibaba（SAA）多模型编排：qwen-max 三子 Agent + DeepSeek 决策 Agent + qwen-vl 视觉降级；Resilience4j 熔断（IMS 扫描侧 + Agent 工具侧双通道） |
 | 实时通信 | WebSocket + LMAX Disruptor（图片协同编辑） |
 | 分布式锁 | Redisson（秒传去重、定时任务集群互斥、布隆过滤器扫描） |
 | 工具库 | Hutool（缓存序列化）、Jsoup、Apache Commons Codec |
@@ -342,10 +387,10 @@ v9.x                      微信推送通知、集群定时锁增强
 
 ```text
 aiZhiKu
-├── aiZhiKuResource-fronted/       # 前端 Vue 3 项目（38,771 行）
-├── aiZhiKuResource-backend/       # 后端 Spring Boot 项目（38,058 行）
-├── Z-plan/                        # 技术方案与阶段计划（70 篇，60,000 行）
-├── Z-picture/                     # README 展示截图（6 张）
+├── aiZhiKuResource-fronted/       # 前端 Vue 3 项目（44,113 行）
+├── aiZhiKuResource-backend/       # 后端 Spring Boot 项目（49,836 行）
+├── Z-plan/                        # 技术方案与阶段计划（80 篇，63,000 行）
+├── Z-picture/                     # README 展示截图（23 张：用户端 12 + 管理端 11）
 └── README.md
 ```
 
@@ -356,11 +401,12 @@ aiZhiKuResource-fronted/src
 ├── access/              # 路由权限（ACCESS_ENUM：NOT_LOGIN / USER / ADMIN）
 ├── api/                 # @umijs/openapi 生成的 TypeScript 接口客户端
 ├── assets/              # 静态资源
-├── components/          # 56 个组件（8 大分类）
+├── components/          # 57 个组件（12 大分类）
 │   ├── workflow/        #   8 个审批组件（InstanceTable / DetailDrawer / StepTimeline / ApproveModal…）
 │   ├── resource/        #   7 个资源组件（MixedResourceList / CommentPanel / InteractionBar…）
 │   ├── analyze/         #   6 个空间分析组件（ECharts 图表 + 词云）
 │   ├── tag/             #   6 个标签组件（管理端 / 选择 / 展示）
+│   ├── aiAudit/         #   1 个 AI 审核组件（AiAuditAgentCards：Agent 卡片 + 降级标注）
 │   ├── picture/         #   4 个图片组件（编辑 / 裁剪 / 展示）
 │   ├── video/           #   3 个视频组件（Card / List / Player）
 │   ├── document/        #   3 个文档组件（Card / List / Preview）
@@ -368,15 +414,15 @@ aiZhiKuResource-fronted/src
 │   ├── global/          #   2 个全局组件（导航 / 浮窗）
 │   ├── common/          #   通用工具组件
 │   └── upload/          #   上传目标浮窗
-├── constants/           # 10+ 模块常量（picture / document / video / resource / space / workflow…）
+├── constants/           # 13 个模块常量（picture / document / video / resource / space / workflow / contentViolation / aiAudit…）
 ├── layouts/             # BasicLayout（用户端）+ AdminLayout（管理端）
-├── pages/               # 42 个页面
-│   ├── admin/           #   20 个管理端页面
+├── pages/               # 47 个页面
+│   ├── admin/           #   22 个管理端页面
 │   ├── picture/         #   2 个图片页面
 │   ├── document/        #   3 个文档页面
 │   ├── video/           #   3 个视频页面
 │   ├── space/           #   4 个空间页面
-│   ├── interaction/     #   4 个互动页面
+│   ├── interaction/     #   5 个互动页面（含我的违规）
 │   └── user/            #   6 个用户页面
 ├── router/              # 路由配置（所有路由扁平、eager 导入）
 ├── stores/              # Pinia 状态（useLoginUserStore）
@@ -396,22 +442,35 @@ aiZhiKuResource-fronted/src
 aiZhiKuResource-backend/src/main/java/com/yzh/aizhikuresourcebackend
 ├── annotation/          # @AuthCheck、@DistributedScheduledLock、@SaSpaceCheckPermission
 ├── aop/                 # AuthInterceptor + DistributedScheduledLockAspect（AOP 切面层）
+├── ai/                  # AI 内容安全引擎（17 个文件）
+│   ├── audit/           #   Layer 0-3 四层防御核心
+│   │   ├── ContentSafetyScanExecutor     #   IMS 扫描执行器（@CircuitBreaker 熔断 + enqueueRetry）
+│   │   ├── ContentSafetyRetryScheduler   #   熔断补扫消费者（现场重建新鲜 URL + 重试上限）
+│   │   ├── ContentViolationRecheckScheduler # Review 级查表驱动 Layer 2 复核（决策 B）
+│   │   ├── MultiAgentAuditOrchestrator  #   Layer 2 三子 Agent 并行编排 + suggestion 归一化
+│   │   ├── AuditDecisionService         #   决策 Agent + Java 阈值保底 + escalateOnError
+│   │   ├── TencentImsClient             #   腾讯云 IMS 薄封装（ImageModeration）
+│   │   ├── config/                      #   AuditAgentConfig（prompt/模型）、AuditExecutorConfig
+│   │   ├── model/                       #   AuditContext / AuditAgentResult / AuditDecision
+│   │   ├── tool/                        #   ImageModerateTool（IMS 熔断→qwen-vl 降级）/ SensitiveWordTool / VisioModerateTool
+│   │   └── utils/                       #   LenientJsonExtractor（三级 JSON 解析降级）
+│   └── sensitive/        #   SensitiveWordFilter（DFA Trie）+ HomophoneMap（谐音归一化）
 ├── api/                 # 第三方 API（阿里云 AI 扩图 / 百度以图搜图 / 360 以图搜图）
 ├── common/              # 通用响应（BaseResponse / ResultUtils / DeleteRequest）
 ├── config/              # Spring Boot 配置 + auth（JwtInterceptor / UserContext）
 │   ├── auth/            #   JWT 解析、用户上下文（UserContext、UserContextDTO）
 │   ├── request/         #   HttpRequestWrapperFilter（请求体缓存 + 重复读取）
 │   └── wx/              #   WxChatConfig、WxMpConfig（微信公众号配置）
-├── constant/            # 常量（UserConstant / FileConstant / SortFieldsConstant）
-├── controller/          # 22 个接口控制器
-│   ├── admin/           #   管理员端（Workflow / Comment / Tag / User / File）
+├── constant/            # 常量（UserConstant / FileConstant / SortFieldsConstant / ContentSafetyConstant）
+├── controller/          # 26 个接口控制器
+│   ├── admin/           #   管理员端（Workflow / AiAudit / ContentViolation / SensitiveWord / Comment / Tag / User / File）
 │   └── space/           #   空间端（Space / SpaceUser / SpaceAnalyze）
 ├── domain/
-│   ├── dto/             #   100 个请求体
-│   ├── entity/          #   23 个数据库实体
-│   ├── vo/              #   45 个视图对象
-│   ├── enums/           #   18 个枚举
-│   └── event/           #   4 个工作流事件（Complete / Cancelled / StepAdvanced / Notify）
+│   ├── dto/             #   113 个请求体
+│   ├── entity/          #   28 个数据库实体
+│   ├── vo/              #   49 个视图对象
+│   ├── enums/           #   23 个枚举
+│   └── event/           #   5 个工作流事件（Complete / Cancelled / StepAdvanced / Notify / VideoTranscodeCompleted）
 ├── exception/           # 全局异常处理（BusinessException / ErrorCode / GlobalExceptionHandler）
 ├── manager/             # 基础设施层（51 个文件）
 │   ├── CosManager              # COS 上传/下载/预签名/分片
@@ -423,16 +482,16 @@ aiZhiKuResource-backend/src/main/java/com/yzh/aizhikuresourcebackend
 │   ├── spaceAuth/              # Sa-Token 空间 RBAC（StpKit / SpaceUserAuthManager）
 │   ├── login/                  # 登录策略（Password / Email / Phone）
 │   ├── websocket/              # WebSocket + LMAX Disruptor 图片协同编辑
-│   ├── FileAccessService       # URL 路由：公有 → CDN，私有 → COS 预签名
-│   ├── ResourceRouter          # 多类型资源路由中枢（switch 分发）
+│   ├── FileAccessService       # URL 路由：公有 → CDN，私有 → COS 预签名（resolveAccessUrl 归一化）
+│   ├── ResourceRouter          # 多类型资源路由中枢（switch 分发 + reject/restoreResource）
 │   ├── ResourceExistenceBloomFilter   # Redisson RBloomFilter 防缓存穿透
 │   └── ResourceBloomFilterRegistration # 启动初始化 + 定时兜底扫描
-├── mapper/              # 19 个 MyBatis-Plus 接口（+ 19 个 XML 在 resources/mapper/）
+├── mapper/              # 24 个 MyBatis-Plus 接口（+ 24 个 XML 在 resources/mapper/）
 ├── service/             # 业务服务层
 │   ├── review/          #   AuditableResource 接口 + ReviewService 统一审核抽象
 │   ├── workflow/        #   WorkflowServiceImpl（引擎）+ WorkflowEventListener（事件监听）+ ReviewWorkflowBridge
-│   ├── *.java           #   33 个业务接口
-│   └── impl/            #   27 个业务实现
+│   ├── *.java           #   37 个业务接口
+│   └── impl/            #   31 个业务实现
 └── utils/               # JwtUtils、ColorSimilarUtils 等工具
 ```
 
@@ -509,6 +568,7 @@ npm run openapi
 /my/likes                 我的点赞
 /my/favorites             我的收藏
 /my/comments              我的评论
+/my/violations            我的违规（申请复核）
 /interaction/workflow     我的审批申请
 /space/:id/approval       空间审批中心
 /about                    关于页面
@@ -529,24 +589,29 @@ npm run openapi
 /admin/sensitiveWordManage 敏感词管理
 /admin/workflow           审批管理（实例 + 记录 + 统计）
 /admin/workflow-definition 审批定义管理
+/admin/aiAuditRecord      审批-审核记录（AI 审核记录 + 详情抽屉 + Agent 卡片）
+/admin/aiAudit/stats      审批-审核统计（每日裁决/置信度分桶/子 Agent 表格/交叉分析）
+/admin/contentViolation   上传-违规日志（IMS 违规管理 + 恢复）
+/admin/contentViolationAppeal 上传-复核申请（同意恢复/驳回）
 ```
 
 ---
 
 ## 文档方案
 
-70 篇技术方案文档位于 `Z-plan/` 目录，涵盖：
+80 篇技术方案文档位于 `Z-plan/` 目录，涵盖：
 
 | 分类 | 内容 | 篇数 |
 |------|------|------|
-| 完成记录 | 8 个阶段的完成总结 | 8 |
-| 技术方案 | 架构设计、技术选型、升级方案 | 15 |
-| 模块升级 | 审核/缓存/图片/文档/视频/标签/分类/评论/通知/登录 | 25 |
-| 下阶段计划 | 各阶段实施计划 | 6 |
-| 运维指南 | 基础设施、消息中心、短信申请 | 3 |
-| 测试面试 | 测试用例、面试考点 | 2 |
-| 工作笔记 | JWT/缓存架构/面试等深度笔记 | 7 |
-| 思路存档 | 初期设计思路、改造计划 | 3 |
+| 完成记录 | A-completed：8 个阶段的完成总结 | 12 |
+| 技术方案 | C-technicalSelection：架构设计、技术选型、升级方案 | 14 |
+| 模块升级 | D-upgrade：审核/缓存/图片/文档/视频/标签/分类/评论/通知/登录/AI | 26 |
+| 下阶段计划 | B-nextPlan：各阶段实施计划 | 9 |
+| 运维指南 | E-operation：基础设施、消息中心、短信申请 | 2 |
+| 调研研究 | E-research：技术调研 | 3 |
+| 测试面试 | Z-test：测试用例、面试考点 | 2 |
+| 工作笔记 | z-work：JWT/缓存架构/面试等深度笔记 | 8 |
+| 思路存档 | z-startThinking：初期设计思路、改造计划 | 3 |
 | 文档索引 | INDEX.md（主题快速检索入口） | 1 |
 
 详细索引见 [`Z-plan/INDEX.md`](Z-plan/INDEX.md)。
@@ -576,4 +641,4 @@ npm run openapi
 
 ---
 
-*项目持续迭代中，共 106 次提交、86 个标记版本、70 篇技术方案。详细文档请查阅 `Z-plan/` 目录。*
+*项目持续迭代中，共 118 次提交、97 个标记版本、80 篇技术方案。详细文档请查阅 `Z-plan/` 目录。*
