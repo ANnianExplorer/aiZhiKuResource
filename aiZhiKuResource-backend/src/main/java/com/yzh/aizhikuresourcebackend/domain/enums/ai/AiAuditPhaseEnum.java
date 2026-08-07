@@ -13,7 +13,11 @@ public enum AiAuditPhaseEnum {
 
     UPLOAD("upload", "上传"),
     SHARE_APPLY("share_apply", "分享申请"),
-    REPORT_RECHECK("report_recheck", "举报复核");
+    REPORT_RECHECK("report_recheck", "举报复核"),
+    /**
+     * ⚠️ 2026-08-07 review-queue 消费端（ContentViolationRecheckScheduler）：IMS Review 级疑似违规触发的 Layer 2 复核
+     */
+    IMS_REVIEW("ims_review", "IMS 疑似复核");
 
     private final String value;
     private final String text;

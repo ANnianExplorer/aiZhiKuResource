@@ -56,6 +56,39 @@
         </span>
       </div>
 
+      <!-- AI 预审区块（⚠️ 仅系统管理员——AI 预审信息权限门控，决策 2026-08-06；
+           渲染以登录角色为准，空间管理员/申请人不可见，不能仅依赖字段 null） -->
+      <template v-if="viewerRole === 'systemAdmin'">
+        <a-divider v-if="instance.aiVerdict" orientation="left" class="ai-divider">AI 预审</a-divider>
+        <template v-if="instance.aiVerdict">
+          <div class="ai-preview-bar">
+            <a-tag :color="wfAiVerdictTagType(instance.aiVerdict)">
+              {{ WF_AI_VERDICT_MAP[instance.aiVerdict] || instance.aiVerdict }}
+            </a-tag>
+            <a-tag v-if="instance.aiSuggestion" color="blue">{{ instance.aiSuggestion }}</a-tag>
+            <a-tag v-if="instance.aiAvgConfidence != null" color="purple">
+              置信度 {{ instance.aiAvgConfidence }}
+            </a-tag>
+            <a-button
+              v-if="!aiDetailVisible"
+              type="link"
+              size="small"
+              @click="fetchAiAuditDetail"
+            >查看 AI 审核明细</a-button>
+            <a-button v-else type="link" size="small" @click="aiDetailVisible = false">收起明细</a-button>
+          </div>
+          <!-- 预审报告全文（pre 渲染保格式） -->
+          <pre v-if="instance.aiAuditSummary" class="ai-summary">{{ instance.aiAuditSummary }}</pre>
+          <!-- Agent 明细卡片（两步拉取：list 取最新主记录 → detail 取明细） -->
+          <AiAuditAgentCards
+            v-if="aiDetailVisible"
+            :details="aiAgentDetails"
+            :loading="aiDetailLoading"
+            class="ai-detail-cards"
+          />
+        </template>
+      </template>
+
       <!-- Tabs：审批进度 / 审批历史 -->
       <a-tabs v-model:activeKey="activeTab" class="drawer-tabs">
         <a-tab-pane key="progress" tab="审批进度">
@@ -136,13 +169,15 @@ import { getWorkflowInstanceById } from '@/api/workflowController'
 import { getWorkflowInstanceById1 as getWorkflowInstanceByIdAdmin } from '@/api/adminWorkflowController'
 import { cancelPendingWorkflow } from '@/api/workflowController'
 import { approve, cancelPendingWorkflow1 as cancelForceWorkflow } from '@/api/adminWorkflowController'
+import { list as listAiAuditRecords, detail as getAiAuditRecordDetail } from '@/api/adminAiAuditController'
 import { useLoginUserStore } from '@/stores/useLoginUserStore'
-import { WF_BIZ_TYPE_ROUTE_PREFIX, WF_STATUS_ENUM } from '@/constants/workflow'
+import { WF_BIZ_TYPE_ROUTE_PREFIX, WF_STATUS_ENUM, WF_AI_VERDICT_MAP, wfAiVerdictTagType } from '@/constants/workflow'
 import { isBrowserLoadableUrl } from '@/utils/documentCover'
 import WorkflowStatusTag from './WorkflowStatusTag.vue'
 import WorkflowStepTimeline from './WorkflowStepTimeline.vue'
 import WorkflowApprovalHistoryList from './WorkflowApprovalHistoryList.vue'
 import WorkflowApproveModal from './WorkflowApproveModal.vue'
+import AiAuditAgentCards from '@/components/aiAudit/AiAuditAgentCards.vue'
 import dayjs from 'dayjs'
 
 const props = defineProps<{
@@ -161,6 +196,42 @@ const loginUserStore = useLoginUserStore()
 const instance = ref<API.WorkflowInstanceVO | null>(null)
 const loading = ref(false)
 const activeTab = ref('progress')
+
+// AI 审核明细（两步拉取；抽屉 destroy-on-close，关闭即重置）
+const aiDetailVisible = ref(false)
+const aiDetailLoading = ref(false)
+const aiAgentDetails = ref<API.AiAuditAgentResult[]>([])
+
+// 两步拉取：POST /admin/ai-audit/list（targetType/targetId）取最新主记录 id
+// → GET /admin/ai-audit/{recordId} 取 details（含 decision 行）。
+// ai_audit_record 与 workflow_instance 无直接外键，靠 (bizType, bizId) 关联（计划 Task 16 Step 4）。
+const fetchAiAuditDetail = async () => {
+  aiDetailVisible.value = true
+  if (aiAgentDetails.value.length) return // 已加载过，收起再展开不重复请求
+  const bizType = instance.value?.bizType
+  const bizId = instance.value?.bizId
+  if (!bizType || !bizId) return
+  aiDetailLoading.value = true
+  try {
+    const listRes = await listAiAuditRecords({ targetType: bizType, targetId: bizId })
+    const records = listRes.data.code === 0 ? (listRes.data.data ?? []) : []
+    const latest = records[0]
+    if (!latest?.id) {
+      message.warning('未找到该资源的 AI 审核明细')
+      return
+    }
+    const detailRes = await getAiAuditRecordDetail({ recordId: latest.id })
+    if (detailRes.data.code === 0 && detailRes.data.data) {
+      aiAgentDetails.value = detailRes.data.data.details ?? []
+    } else {
+      message.error('获取 AI 审核明细失败：' + detailRes.data.message)
+    }
+  } catch (e: any) {
+    message.error('请求失败：' + (e.message || '网络错误'))
+  } finally {
+    aiDetailLoading.value = false
+  }
+}
 
 // 审批弹窗
 const approveModalVisible = ref(false)
@@ -398,6 +469,40 @@ watch(
 .current-step-hint {
   font-size: 13px;
   color: var(--az-text-secondary);
+}
+
+/* AI 预审区块 */
+.ai-divider {
+  margin: 8px 0 4px;
+  color: var(--az-accent-strong);
+  font-weight: 600;
+}
+
+.ai-preview-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.ai-summary {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--az-radius-md, 8px);
+  background: rgba(0, 0, 0, 0.03);
+  border: 1px solid var(--az-border-subtle);
+  font-size: 12.5px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 240px;
+  overflow: auto;
+  color: var(--az-text-secondary);
+}
+
+.ai-detail-cards {
+  margin-top: 10px;
 }
 
 .drawer-tabs {

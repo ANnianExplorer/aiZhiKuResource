@@ -15,7 +15,7 @@
           <a-button shape="round" :href="`/add_video?spaceId=${id}`" v-if="canUploadResource">
             + 上传视频
           </a-button>
-          <a-button shape="round" :icon="h(EditOutlined)" @click="doBatchEdit" v-if="canEditResource && activeResourceType === 'picture'">
+          <a-button shape="round" :icon="h(EditOutlined)" @click="doBatchEdit" v-if="canEditResource && activeResourceType === RESOURCE_TYPE.PICTURE">
             批量编辑
           </a-button>
         </div>
@@ -69,8 +69,8 @@
     </section>
 
     <section class="search-card az-glass">
-      <DocumentSearchForm v-if="activeResourceType === 'document'" :on-search="onDocumentSearch" />
-      <VideoSearchForm v-else-if="activeResourceType === 'video'" :on-search="onVideoSearch" />
+      <DocumentSearchForm v-if="activeResourceType === RESOURCE_TYPE.DOCUMENT" :on-search="onDocumentSearch" />
+      <VideoSearchForm v-else-if="activeResourceType === RESOURCE_TYPE.VIDEO" :on-search="onVideoSearch" />
       <template v-else>
         <PictureSearchForm :onSearch="onSearch" />
         <div class="color-search">
@@ -84,16 +84,16 @@
       <div>
         <h2 class="az-section-title">空间资源</h2>
         <a-tabs v-model:activeKey="activeResourceType" @change="onResourceTypeChange">
-          <a-tab-pane key="picture" tab="图片" />
-          <a-tab-pane key="document" tab="文档" />
-          <a-tab-pane key="video" tab="视频" />
+          <a-tab-pane :key="RESOURCE_TYPE.PICTURE" tab="图片" />
+          <a-tab-pane :key="RESOURCE_TYPE.DOCUMENT" tab="文档" />
+          <a-tab-pane :key="RESOURCE_TYPE.VIDEO" tab="视频" />
         </a-tabs>
       </div>
       <span class="az-pill">{{ paginationCurrent }} / {{ totalPages || 1 }}</span>
     </section>
 
     <PictureList
-      v-if="activeResourceType === 'picture'"
+      v-if="activeResourceType === RESOURCE_TYPE.PICTURE"
       :dataList="dataList"
       :loading="loading"
       :show-op="true"
@@ -103,7 +103,7 @@
       :onReload="fetchData"
     />
     <DocumentList
-      v-else-if="activeResourceType === 'document'"
+      v-else-if="activeResourceType === RESOURCE_TYPE.DOCUMENT"
       :data-list="documentDataList"
       :loading="loading"
       :show-op="true"
@@ -113,7 +113,7 @@
       nav-from="space"
     />
     <VideoList
-      v-else-if="activeResourceType === 'video'"
+      v-else-if="activeResourceType === RESOURCE_TYPE.VIDEO"
       :data-list="videoDataList"
       :loading="loading"
       :show-op="true"
@@ -163,6 +163,7 @@ import {
   searchPictureByColor
 } from '@/api/pictureController'
 import { SPACE_LEVEL_ENUM, SPACE_LEVEL_OPTIONS, SPACE_PERMISSION_ENUM, SPACE_TYPE_MAP } from '@/constants/space'
+import { RESOURCE_TYPE } from '@/constants/resource'
 import { createSpacePermissionChecker } from '@/utils/spacePermission'
 import { computed, h, onMounted, reactive, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
@@ -208,7 +209,7 @@ const fetchSpaceDetail = async () => {
   }
 }
 // 数据
-const activeResourceType = ref<'picture' | 'document' | 'video'>('picture')
+const activeResourceType = ref<'picture' | 'document' | 'video'>(RESOURCE_TYPE.PICTURE)
 const dataList = ref<API.PictureVO[]>([])
 const documentDataList = ref<API.DocumentVO[]>([])
 const videoDataList = ref<API.VideoVO[]>([])
@@ -238,15 +239,15 @@ const spaceUsagePercent = computed(() => {
 
 const paginationCurrent = computed({
   get: () =>
-    activeResourceType.value === 'document'
+    activeResourceType.value === RESOURCE_TYPE.DOCUMENT
       ? documentSearchParams.value.current ?? 1
-      : activeResourceType.value === 'video'
+      : activeResourceType.value === RESOURCE_TYPE.VIDEO
         ? videoSearchParams.value.current ?? 1
         : searchParams.value.current ?? 1,
   set: (page: number) => {
-    if (activeResourceType.value === 'document') {
+    if (activeResourceType.value === RESOURCE_TYPE.DOCUMENT) {
       documentSearchParams.value.current = page
-    } else if (activeResourceType.value === 'video') {
+    } else if (activeResourceType.value === RESOURCE_TYPE.VIDEO) {
       videoSearchParams.value.current = page
     } else {
       searchParams.value.current = page
@@ -256,15 +257,15 @@ const paginationCurrent = computed({
 
 const paginationPageSize = computed({
   get: () =>
-    activeResourceType.value === 'document'
+    activeResourceType.value === RESOURCE_TYPE.DOCUMENT
       ? documentSearchParams.value.pageSize ?? 12
-      : activeResourceType.value === 'video'
+      : activeResourceType.value === RESOURCE_TYPE.VIDEO
         ? videoSearchParams.value.pageSize ?? 12
         : searchParams.value.pageSize ?? 12,
   set: (pageSize: number) => {
-    if (activeResourceType.value === 'document') {
+    if (activeResourceType.value === RESOURCE_TYPE.DOCUMENT) {
       documentSearchParams.value.pageSize = pageSize
-    } else if (activeResourceType.value === 'video') {
+    } else if (activeResourceType.value === RESOURCE_TYPE.VIDEO) {
       videoSearchParams.value.pageSize = pageSize
     } else {
       searchParams.value.pageSize = pageSize
@@ -287,13 +288,13 @@ const searchParams = ref<API.PictureQueryRequest>({
 })
 
 const onPageChange = (page: number, pageSize: number) => {
-  if (activeResourceType.value === 'document') {
+  if (activeResourceType.value === RESOURCE_TYPE.DOCUMENT) {
     documentSearchParams.value.current = page
     documentSearchParams.value.pageSize = pageSize
     fetchDocumentData()
     return
   }
-  if (activeResourceType.value === 'video') {
+  if (activeResourceType.value === RESOURCE_TYPE.VIDEO) {
     videoSearchParams.value.current = page
     videoSearchParams.value.pageSize = pageSize
     fetchVideoData()
@@ -374,9 +375,9 @@ const onResourceTypeChange = (key: string) => {
   searchParams.value.current = 1
   documentSearchParams.value.current = 1
   videoSearchParams.value.current = 1
-  if (key === 'document') {
+  if (key === RESOURCE_TYPE.DOCUMENT) {
     fetchDocumentData()
-  } else if (key === 'video') {
+  } else if (key === RESOURCE_TYPE.VIDEO) {
     fetchVideoData()
   } else {
     fetchData()

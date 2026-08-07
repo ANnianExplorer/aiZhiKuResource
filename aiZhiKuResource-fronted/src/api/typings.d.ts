@@ -48,6 +48,83 @@ declare namespace API {
     createTime?: string
   }
 
+  type AgentStat = {
+    agentName?: string
+    suggestion?: string
+    cnt?: number
+  }
+
+  type AiAuditAgentResult = {
+    id?: number
+    recordId?: number
+    agentName?: string
+    suggestion?: string
+    score?: number
+    confidence?: number
+    failed?: number
+    reason?: string
+    metadata?: any
+    createTime?: string
+  }
+
+  type AiAuditRecordListRequest = {
+    targetType: string
+    targetId: number
+  }
+
+  type AiAuditRecordQueryRequest = {
+    current?: number
+    pageSize?: number
+    sortField?: string
+    sortOrder?: string
+    id?: number
+    targetType?: string
+    targetId?: number
+    spaceId?: number
+    userId?: number
+    auditPhase?: string
+    finalVerdict?: string
+    status?: string
+    spaceScope?: string
+    searchText?: string
+    startTime?: string
+    endTime?: string
+  }
+
+  type AiAuditRecordVO = {
+    id?: number
+    bizType?: string
+    bizId?: number
+    spaceId?: number
+    spaceName?: string
+    userId?: number
+    auditPhase?: string
+    finalVerdict?: string
+    avgConfidence?: number
+    riskPoints?: string[]
+    aiSummary?: string
+    status?: string
+    createTime?: string
+    details?: AiAuditAgentResult[]
+  }
+
+  type AiAuditStatsVO = {
+    dailyStats?: DailyStat[]
+    agentStats?: AgentStat[]
+  }
+
+  type BaseResponseAiAuditRecordVO = {
+    code?: number
+    data?: AiAuditRecordVO
+    message?: string
+  }
+
+  type BaseResponseAiAuditStatsVO = {
+    code?: number
+    data?: AiAuditStatsVO
+    message?: string
+  }
+
   type BaseResponseBoolean = {
     code?: number
     data?: boolean
@@ -69,6 +146,12 @@ declare namespace API {
   type BaseResponseCommentVO = {
     code?: number
     data?: CommentVO
+    message?: string
+  }
+
+  type BaseResponseContentViolationLogVO = {
+    code?: number
+    data?: ContentViolationLogVO
     message?: string
   }
 
@@ -129,6 +212,12 @@ declare namespace API {
   type BaseResponseListAdminTopResourceVO = {
     code?: number
     data?: AdminTopResourceVO[]
+    message?: string
+  }
+
+  type BaseResponseListAiAuditRecordVO = {
+    code?: number
+    data?: AiAuditRecordVO[]
     message?: string
   }
 
@@ -276,6 +365,12 @@ declare namespace API {
     message?: string
   }
 
+  type BaseResponsePageAiAuditRecordVO = {
+    code?: number
+    data?: PageAiAuditRecordVO
+    message?: string
+  }
+
   type BaseResponsePageCategoryVO = {
     code?: number
     data?: PageCategoryVO
@@ -291,6 +386,18 @@ declare namespace API {
   type BaseResponsePageCommentVO = {
     code?: number
     data?: PageCommentVO
+    message?: string
+  }
+
+  type BaseResponsePageContentViolationAppealVO = {
+    code?: number
+    data?: PageContentViolationAppealVO
+    message?: string
+  }
+
+  type BaseResponsePageContentViolationLogVO = {
+    code?: number
+    data?: PageContentViolationLogVO
     message?: string
   }
 
@@ -734,6 +841,104 @@ declare namespace API {
     replies?: CommentVO[]
   }
 
+  type ContentViolationAppealAddRequest = {
+    targetType: string
+    targetId: number
+    violationLogId: number
+    reason: string
+  }
+
+  type ContentViolationAppealHandleRequest = {
+    appealId: number
+    action: string
+    remark?: string
+  }
+
+  type ContentViolationAppealQueryRequest = {
+    current?: number
+    pageSize?: number
+    sortField?: string
+    sortOrder?: string
+    id?: number
+    userId?: number
+    targetType?: string
+    targetId?: number
+    status?: string
+    startTime?: string
+    endTime?: string
+  }
+
+  type ContentViolationAppealVO = {
+    id?: number
+    userId?: number
+    userName?: string
+    targetType?: string
+    targetId?: number
+    violationLogId?: number
+    spaceId?: number
+    resourceTitle?: string
+    resourceThumbnail?: string
+    reason?: string
+    status?: string
+    handledBy?: number
+    handledAt?: string
+    remark?: string
+    createTime?: string
+    updateTime?: string
+  }
+
+  type ContentViolationLogDetailRequest = {
+    logId: number
+  }
+
+  type ContentViolationLogQueryRequest = {
+    current?: number
+    pageSize?: number
+    sortField?: string
+    sortOrder?: string
+    id?: number
+    targetType?: string
+    targetId?: number
+    userId?: number
+    scanType?: string
+    riskLevel?: string
+    handledAction?: string
+    restored?: boolean
+    appealStatus?: string
+    startTime?: string
+    endTime?: string
+  }
+
+  type ContentViolationLogVO = {
+    id?: number
+    targetType?: string
+    targetId?: number
+    userId?: number
+    spaceId?: number
+    userName?: string
+    resourceTitle?: string
+    resourceThumbnail?: string
+    scanType?: string
+    riskLevel?: string
+    riskLabels?: string[]
+    subLabel?: string
+    score?: number
+    imsRequestId?: string
+    handledAction?: string
+    handledAt?: string
+    restoredBy?: number
+    restoredAt?: string
+    restored?: boolean
+    appealStatus?: string
+    appealRemark?: string
+    createTime?: string
+    updateTime?: string
+  }
+
+  type ContentViolationRestoreRequest = {
+    logId: number
+  }
+
   type CreateOutPaintingTaskResponse = {
     output?: Output
     code?: string
@@ -759,6 +964,16 @@ declare namespace API {
     targetSpaceId: number
   }
 
+  type DailyStat = {
+    day?: string
+    finalVerdict?: string
+    cnt?: number
+    avgConf?: number
+    highConfCnt?: number
+    midConfCnt?: number
+    lowConfCnt?: number
+  }
+
   type deleteFolderParams = {
     id: number
   }
@@ -769,6 +984,10 @@ declare namespace API {
 
   type DeleteSensitiveWordRequest = {
     id?: number
+  }
+
+  type detailParams = {
+    recordId: number
   }
 
   type Document = {
@@ -874,6 +1093,7 @@ declare namespace API {
     wordCount?: number
     reviewStatus?: number
     reviewMessage?: string
+    shareForbidden?: boolean
     visibility?: string
     publishTime?: string
     createTime?: string
@@ -1190,6 +1410,20 @@ declare namespace API {
     pages?: number
   }
 
+  type PageAiAuditRecordVO = {
+    records?: AiAuditRecordVO[]
+    total?: number
+    size?: number
+    current?: number
+    orders?: OrderItem[]
+    optimizeCountSql?: any
+    searchCount?: any
+    optimizeJoinOfCountSql?: boolean
+    maxLimit?: number
+    countId?: string
+    pages?: number
+  }
+
   type PageCategoryVO = {
     records?: CategoryVO[]
     total?: number
@@ -1220,6 +1454,34 @@ declare namespace API {
 
   type PageCommentVO = {
     records?: CommentVO[]
+    total?: number
+    size?: number
+    current?: number
+    orders?: OrderItem[]
+    optimizeCountSql?: any
+    searchCount?: any
+    optimizeJoinOfCountSql?: boolean
+    maxLimit?: number
+    countId?: string
+    pages?: number
+  }
+
+  type PageContentViolationAppealVO = {
+    records?: ContentViolationAppealVO[]
+    total?: number
+    size?: number
+    current?: number
+    orders?: OrderItem[]
+    optimizeCountSql?: any
+    searchCount?: any
+    optimizeJoinOfCountSql?: boolean
+    maxLimit?: number
+    countId?: string
+    pages?: number
+  }
+
+  type PageContentViolationLogVO = {
+    records?: ContentViolationLogVO[]
     total?: number
     size?: number
     current?: number
@@ -1670,6 +1932,7 @@ declare namespace API {
     picColor?: string
     visibility?: string
     reviewStatus?: number
+    shareForbidden?: boolean
     publishTime?: string
     accessUrl?: string
     permissionList?: string[]
@@ -1938,6 +2201,10 @@ declare namespace API {
     user?: UserVO
     spaceType?: number
     permissionList?: string[]
+  }
+
+  type statsParams = {
+    days?: number
   }
 
   type StatusSensitiveWordRequest = {
@@ -2328,6 +2595,7 @@ declare namespace API {
     transcodeStatus?: string
     reviewStatus?: number
     reviewMessage?: string
+    shareForbidden?: boolean
     visibility?: string
     publishTime?: string
     createTime?: string
@@ -2453,6 +2721,9 @@ declare namespace API {
     currentStep?: number
     status?: string
     aiSuggestion?: string
+    aiAuditSummary?: string
+    aiVerdict?: string
+    aiAvgConfidence?: number
     createTime?: string
     updateTime?: string
     statusText?: string

@@ -24,11 +24,8 @@
                 allow-clear
                 style="min-width: 140px"
                 @change="doSearch"
-              >
-                <a-select-option value="picture">图片</a-select-option>
-                <a-select-option value="document">文档</a-select-option>
-                <a-select-option value="video">视频</a-select-option>
-              </a-select>
+                :options="RESOURCE_TYPE_OPTIONS"
+              />
             </a-form-item>
             <a-form-item label="关键词">
               <a-input
@@ -61,7 +58,7 @@
                     class="cover-img"
                     @error="handleInteractionCoverError($event, item)"
                   />
-                  <span class="type-badge">{{ targetTypeMap[item.targetType || ''] || item.targetType }}</span>
+                  <span class="type-badge">{{ RESOURCE_TYPE_LABEL[item.targetType || ''] || item.targetType }}</span>
                   <span v-if="item.folderId" class="folder-badge">
                     <FolderOutlined />
                     {{ getFolderName(item.folderId) }}
@@ -164,11 +161,8 @@
                   allow-clear
                   style="min-width: 140px"
                   @change="doFolderSearch"
-                >
-                  <a-select-option value="picture">图片</a-select-option>
-                  <a-select-option value="document">文档</a-select-option>
-                  <a-select-option value="video">视频</a-select-option>
-                </a-select>
+                  :options="RESOURCE_TYPE_OPTIONS"
+                />
               </a-form-item>
               <a-form-item label="关键词">
                 <a-input
@@ -201,7 +195,7 @@
                       class="cover-img"
                       @error="handleInteractionCoverError($event, item)"
                     />
-                    <span class="type-badge">{{ targetTypeMap[item.targetType || ''] || item.targetType }}</span>
+                    <span class="type-badge">{{ RESOURCE_TYPE_LABEL[item.targetType || ''] || item.targetType }}</span>
                   </div>
                   <div class="card-info">
                     <h4 class="card-title">{{ item.targetTitle || '未命名资源' }}</h4>
@@ -342,6 +336,7 @@ import {
 import { getMyFavorites } from '@/api/resourceInteractionController'
 import { getInteractionListCoverUrl, handleInteractionCoverError } from '@/utils/documentCover'
 import { goToResourceDetail } from '@/utils/resourceNavigation'
+import { RESOURCE_TYPE_LABEL, RESOURCE_TYPE_OPTIONS } from '@/constants/resource'
 import {
   listFolders,
   addFolder,
@@ -403,12 +398,6 @@ const editForm = reactive<{ id?: number; name: string; description: string; cove
   coverImage: '',
   isPrivate: 1,
 })
-
-const targetTypeMap: Record<string, string> = {
-  picture: '图片',
-  document: '文档',
-  video: '视频',
-}
 
 const formatTime = (time?: string) => {
   if (!time) return ''

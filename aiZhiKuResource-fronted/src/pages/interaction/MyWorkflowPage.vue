@@ -30,11 +30,8 @@
             allow-clear
             style="min-width: 140px"
             @change="doSearch"
-          >
-            <a-select-option value="picture">图片</a-select-option>
-            <a-select-option value="document">文档</a-select-option>
-            <a-select-option value="video">视频</a-select-option>
-          </a-select>
+            :options="RESOURCE_TYPE_OPTIONS"
+          />
         </a-form-item>
         <a-form-item>
           <a-button type="primary" html-type="submit">搜索</a-button>
@@ -149,7 +146,7 @@ import { message } from 'ant-design-vue'
 import { FileOutlined } from '@ant-design/icons-vue'
 import { listForApplicant, cancelPendingWorkflow } from '@/api/workflowController'
 import { WF_MY_TABS, WF_STATUS_ENUM } from '@/constants/workflow'
-import { RESOURCE_TYPE_LABEL } from '@/constants/resource'
+import { RESOURCE_TYPE, RESOURCE_TYPE_LABEL, RESOURCE_TYPE_OPTIONS } from '@/constants/resource'
 import { isBrowserLoadableUrl } from '@/utils/documentCover'
 import WorkflowStatusTag from '@/components/workflow/WorkflowStatusTag.vue'
 import WorkflowDetailDrawer from '@/components/workflow/WorkflowDetailDrawer.vue'
@@ -162,9 +159,9 @@ dayjs.extend(relativeTime)
 dayjs.locale('zh-cn')
 
 const WF_BIZ_TYPE_MAP: Record<string, string> = {
-  picture: RESOURCE_TYPE_LABEL['picture'],
-  document: RESOURCE_TYPE_LABEL['document'],
-  video: RESOURCE_TYPE_LABEL['video'],
+  [RESOURCE_TYPE.PICTURE]: RESOURCE_TYPE_LABEL[RESOURCE_TYPE.PICTURE],
+  [RESOURCE_TYPE.DOCUMENT]: RESOURCE_TYPE_LABEL[RESOURCE_TYPE.DOCUMENT],
+  [RESOURCE_TYPE.VIDEO]: RESOURCE_TYPE_LABEL[RESOURCE_TYPE.VIDEO],
 }
 
 // 状态

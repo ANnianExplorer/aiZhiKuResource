@@ -253,8 +253,9 @@ public class TagServiceImpl extends ServiceImpl<TagMapper, Tag> implements TagSe
                             .orderByDesc(Tag::getResourceCount)
                             .last("LIMIT 200"); // 防御性上限
                     if (StringUtils.isNotBlank(targetType)) {
+                        // ⚠️ resource_tag 列名为驼峰（tagId/targetType，map-underscore-to-camel-case=false），裸 SQL 不能写下划线
                         wrapper.apply(
-                                "id IN (SELECT DISTINCT tag_id FROM resource_tag WHERE target_type = {0})",
+                                "id IN (SELECT DISTINCT tagId FROM resource_tag WHERE targetType = {0})",
                                 targetType);
                     }
                     return this.list(wrapper).stream().map(TagVO::tagToVO).toList();
@@ -284,7 +285,7 @@ public class TagServiceImpl extends ServiceImpl<TagMapper, Tag> implements TagSe
         /**
          * SELECT * FROM tag
          * WHERE status = 1
-         * AND id IN (SELECT DISTINCT tag_id FROM resource_tag WHERE target_type = 'picture')
+         * AND id IN (SELECT DISTINCT tagId FROM resource_tag WHERE targetType = 'picture')
          * ORDER BY resourceCount DESC
          * LIMIT 50
          */
@@ -298,8 +299,9 @@ public class TagServiceImpl extends ServiceImpl<TagMapper, Tag> implements TagSe
                             .orderByDesc(Tag::getResourceCount)
                             .last("LIMIT " + limit);
                     if (targetType != null) {
+                        // ⚠️ resource_tag 列名为驼峰（tagId/targetType，map-underscore-to-camel-case=false），裸 SQL 不能写下划线
                         wrapper.apply(
-                                "id IN (SELECT DISTINCT tag_id FROM resource_tag WHERE target_type = {0})", // DISTINCT：去重
+                                "id IN (SELECT DISTINCT tagId FROM resource_tag WHERE targetType = {0})", // DISTINCT：去重
                                 targetType
                         );
                     }
@@ -401,8 +403,9 @@ public class TagServiceImpl extends ServiceImpl<TagMapper, Tag> implements TagSe
                             .orderByDesc(Tag::getResourceCount)
                             .last("LIMIT " + limit);
                     if (targetType != null) {
+                        // ⚠️ resource_tag 列名为驼峰（tagId/targetType，map-underscore-to-camel-case=false），裸 SQL 不能写下划线
                         wrapper.apply(
-                                "id IN (SELECT DISTINCT tag_id FROM resource_tag WHERE target_type = {0})", // DISTINCT：去重
+                                "id IN (SELECT DISTINCT tagId FROM resource_tag WHERE targetType = {0})", // DISTINCT：去重
                                 targetType
                         );
                     }

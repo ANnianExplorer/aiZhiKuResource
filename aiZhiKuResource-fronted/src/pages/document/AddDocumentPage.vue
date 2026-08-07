@@ -85,6 +85,14 @@
                   <span>{{ visibilityStatusDesc }}</span>
                 </div>
               </div>
+              <!-- ⚠️ 内容安全违规标记：禁止申请共享（后端 shareForbidden 判定，不泄露审核身份） -->
+              <a-alert
+                v-if="document?.shareForbidden"
+                type="warning"
+                show-icon
+                message="该资源因内容安全审核未通过，无法申请共享，请联系管理员处理"
+                style="margin-bottom: 12px"
+              />
               <a-radio-group v-model:value="documentForm.visibility" :options="visibilityOptions" />
               <p v-if="visibilityHint" class="visibility-hint">{{ visibilityHint }}</p>
             </a-form-item>
@@ -192,6 +200,12 @@ const isInitializing = ref(true)
 watch(() => documentForm.visibility, (newVal, oldVal) => {
   if (isInitializing.value) return
   if (newVal === 'shared' && oldVal !== 'shared') {
+    // ⚠️ 2026-08-07：内容安全违规标记的资源禁止申请共享（后端 fillReviewInfo 同源拦截，403 兜底）
+    if (document.value?.shareForbidden) {
+      documentForm.visibility = oldVal
+      message.warning('资源因内容安全审核未通过，无法申请共享，请联系管理员处理')
+      return
+    }
     prevVisibility.value = oldVal
     visibilityConfirmVisible.value = true
   }

@@ -59,6 +59,7 @@ import {
   StarOutlined,
   TeamOutlined,
   UserOutlined,
+  WarningOutlined,
 } from '@ant-design/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useLoginUserStore } from '@/stores/useLoginUserStore'
@@ -96,6 +97,11 @@ const fixedMenuItems = [
     key: '/my/workflow',
     label: '我的审批申请',
     icon: AuditOutlined,
+  },
+  {
+    key: '/my/violations',
+    label: '我的违规内容',
+    icon: WarningOutlined,
   },
   {
     key: '/add_space?type=' + SPACE_TYPE_ENUM.TEAM,

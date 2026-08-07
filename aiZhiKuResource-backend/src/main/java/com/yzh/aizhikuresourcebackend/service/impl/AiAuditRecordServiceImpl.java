@@ -15,6 +15,7 @@ import com.yzh.aizhikuresourcebackend.constant.SortFieldsConstant;
 import com.yzh.aizhikuresourcebackend.domain.dto.ai.AiAuditRecordQueryRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.AiAuditAgentResult;
 import com.yzh.aizhikuresourcebackend.domain.entity.AiAuditRecord;
+import com.yzh.aizhikuresourcebackend.domain.entity.Space;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ai.AiAuditFinalVerdictEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ai.AiAuditSuggestionEnum;
@@ -25,16 +26,21 @@ import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.mapper.AiAuditRecordMapper;
 import com.yzh.aizhikuresourcebackend.service.AiAuditAgentResultService;
 import com.yzh.aizhikuresourcebackend.service.AiAuditRecordService;
+import com.yzh.aizhikuresourcebackend.service.SpaceService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.CollectionUtils;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -49,8 +55,14 @@ public class AiAuditRecordServiceImpl extends ServiceImpl<AiAuditRecordMapper, A
     // 决策 Agent 固定明细行名（子表 agentName 约定含 decision）
     private static final String DECISION_AGENT_NAME = "decision";
 
+    // failed = 异常兜底记录（子 Agent 全挂时落库，见 AuditDecisionService.escalateOnError）
+    private static final String STATUS_FAILED = "failed";
+
     @Resource
     private AiAuditAgentResultService aiAuditAgentResultService;
+
+    @Resource
+    private SpaceService spaceService;
 
     /**
      * 保存一次审核（主记录 + Agent 明细），幂等：同 (bizType,bizId,phase) 已存在则跳过
@@ -63,20 +75,33 @@ public class AiAuditRecordServiceImpl extends ServiceImpl<AiAuditRecordMapper, A
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void saveAudit(AuditContext context, List<AuditAgentResult> results, AuditDecision decision, String status) {
-        // 幂等：同 (bizType, bizId, auditPhase) 已有记录则跳过。
-        // 主防线是 MultiAgentAuditOrchestrator 入口的 Redisson 锁（aiZhiKu:ai:audit:lock:{type}:{id}），
-        // 这里是兜底——share_reapply 允许同一资源多次审核，靠 auditPhase 区分，不依赖唯一约束。
+        // 幂等：share_apply 路径有 workflowInstanceId（每次申请一个实例 → 每次申请一条审核记录，历史完整）；
+        // upload 等无实例路径退回 (bizType, bizId, auditPhase) 幂等（现状）。
+        // 主防线是 MultiAgentAuditOrchestrator 入口的 Redisson 锁（aiZhiKu:ai:audit:lock:{type}:{id}），这里是兜底。
         AiAuditRecord existing = lambdaQuery()
-                .select(AiAuditRecord::getId)
+                .select(AiAuditRecord::getId, AiAuditRecord::getStatus)
                 .eq(AiAuditRecord::getBizType, context.getBizType())
                 .eq(AiAuditRecord::getBizId, context.getBizId())
-                .eq(context.getAuditPhase() != null, AiAuditRecord::getAuditPhase, context.getAuditPhase())
+                .eq(context.getWorkflowInstanceId() != null,
+                        AiAuditRecord::getWorkflowInstanceId, context.getWorkflowInstanceId())
+                .eq(context.getWorkflowInstanceId() == null,
+                        AiAuditRecord::getAuditPhase, context.getAuditPhase())
                 .last("LIMIT 1")
                 .one();
-        if (existing != null) {
-            log.info("[aiAudit] 重复审核记录已存在，跳过持久化: bizType={}, bizId={}, phase={}",
-                    context.getBizType(), context.getBizId(), context.getAuditPhase());
+        // ⚠️ 2026-08-07 修复：failed 是异常兜底记录（子 Agent 全挂），不占幂等位——
+        // 同实例失败后重试的成功审核应覆盖 failed。failed 允许删旧重建。
+        if (existing != null && !STATUS_FAILED.equals(existing.getStatus())) {
+            log.info("[aiAudit] 重复审核记录已存在，跳过持久化: bizType={}, bizId={}, phase={}, instanceId={}",
+                    context.getBizType(), context.getBizId(), context.getAuditPhase(), context.getWorkflowInstanceId());
             return;
+        }
+        if (existing != null) {
+            // failed 占坑：删除旧记录及明细，落库本次成功结果（同幂等键只留最新）
+            aiAuditAgentResultService.remove(new QueryWrapper<AiAuditAgentResult>()
+                    .eq("recordId", existing.getId()));
+            this.removeById(existing.getId());
+            log.info("[aiAudit] 覆盖失败兜底记录: id={}, bizType={}, bizId={}, phase={}",
+                    existing.getId(), context.getBizType(), context.getBizId(), context.getAuditPhase());
         }
 
         // 1. 主记录（一行 = 一次审核）
@@ -86,6 +111,7 @@ public class AiAuditRecordServiceImpl extends ServiceImpl<AiAuditRecordMapper, A
         record.setSpaceId(context.getSpaceId());
         record.setUserId(context.getUserId());
         record.setAuditPhase(context.getAuditPhase());
+        record.setWorkflowInstanceId(context.getWorkflowInstanceId());
         record.setFinalVerdict(decision.getFinalVerdict());
         record.setAvgConfidence(avgConfidence(results));   // 子 Agent 均值，决策 Agent 不参与
         record.setRiskPoints(decision.getRiskPoints() == null ? null : JSONUtil.toJsonStr(decision.getRiskPoints()));
@@ -150,7 +176,7 @@ public class AiAuditRecordServiceImpl extends ServiceImpl<AiAuditRecordMapper, A
         ThrowUtils.throwIf(StrUtil.isBlank(targetType) || targetId == null,
                 ErrorCode.PARAMS_ERROR, "targetType 和 targetId 不能为空");
         validateTargetType(targetType);
-        return lambdaQuery()
+        List<AiAuditRecordVO> voList = lambdaQuery()
                 .eq(AiAuditRecord::getBizType, targetType)
                 .eq(AiAuditRecord::getBizId, targetId)
                 .orderByDesc(AiAuditRecord::getId)   // ASSIGN_ID 雪花 ID 单调递增，比 createTime 可靠（对齐 findLatest）
@@ -158,6 +184,8 @@ public class AiAuditRecordServiceImpl extends ServiceImpl<AiAuditRecordMapper, A
                 .stream()
                 .map(AiAuditRecordVO::objToVo)
                 .collect(Collectors.toList());
+        fillSpaceNames(voList);
+        return voList;
     }
 
     /**
@@ -171,6 +199,11 @@ public class AiAuditRecordServiceImpl extends ServiceImpl<AiAuditRecordMapper, A
         AiAuditRecord record = getById(recordId);
         ThrowUtils.throwIf(record == null, ErrorCode.NOT_FOUND_ERROR, "审核记录不存在");
         AiAuditRecordVO vo = AiAuditRecordVO.objToVo(record);
+        // 空间归属：单个查询填充（对齐 getDetail 单查模式）
+        if (record.getSpaceId() != null) {
+            Space space = spaceService.getById(record.getSpaceId());
+            vo.setSpaceName(space == null ? null : space.getSpaceName());
+        }
         // 明细：3 子 Agent + decision 行（决策行 agentName='decision'），按 agentName 排序
         vo.setDetails(aiAuditAgentResultService.lambdaQuery()
                 .eq(AiAuditAgentResult::getRecordId, recordId)
@@ -251,8 +284,37 @@ public class AiAuditRecordServiceImpl extends ServiceImpl<AiAuditRecordMapper, A
                 "finalVerdict", "avgConfidence", "status", "createTime");
         Page<AiAuditRecord> page = page(new Page<>(request.getCurrent(), request.getPageSize()), wrapper);
         Page<AiAuditRecordVO> voPage = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
-        voPage.setRecords(page.getRecords().stream().map(AiAuditRecordVO::objToVo).collect(Collectors.toList()));
+        List<AiAuditRecordVO> voList = page.getRecords().stream().map(AiAuditRecordVO::objToVo).collect(Collectors.toList());
+        fillSpaceNames(voList);   // 空间归属：1 次 IN 查询批量填充（对齐 fillVOPage 模式）
+        voPage.setRecords(voList);
         return voPage;
+    }
+
+    /**
+     * 批量填充空间名称（spaceName，null = 公共库）
+     * <p>
+     * 对齐 WorkflowInstanceServiceImpl.fillVOPage 的空间名批量查询模式：
+     * 收集非空 spaceId → 1 次 IN 查询 → Map 填充；公共库记录（spaceId=null）保持 null。
+     */
+    private void fillSpaceNames(List<AiAuditRecordVO> voList) {
+        if (CollectionUtils.isEmpty(voList)) {
+            return;
+        }
+        Set<Long> spaceIds = voList.stream()
+                .map(AiAuditRecordVO::getSpaceId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (spaceIds.isEmpty()) {
+            return;
+        }
+        Map<Long, String> spaceNameMap = spaceService.listByIds(spaceIds)
+                .stream()
+                .collect(Collectors.toMap(Space::getId, Space::getSpaceName));
+        for (AiAuditRecordVO vo : voList) {
+            if (vo.getSpaceId() != null) {
+                vo.setSpaceName(spaceNameMap.get(vo.getSpaceId()));
+            }
+        }
     }
 
     /**

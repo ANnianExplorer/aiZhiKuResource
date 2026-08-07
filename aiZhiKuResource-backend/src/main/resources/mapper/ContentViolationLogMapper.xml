@@ -5,27 +5,31 @@
 <mapper namespace="com.yzh.aizhikuresourcebackend.mapper.ContentViolationLogMapper">
 
     <resultMap id="BaseResultMap" type="com.yzh.aizhikuresourcebackend.domain.entity.ContentViolationLog">
-            <id property="id" column="id" jdbcType="BIGINT"/>
-            <result property="targetType" column="targetType" jdbcType="VARCHAR"/>
-            <result property="targetId" column="targetId" jdbcType="BIGINT"/>
-            <result property="userId" column="userId" jdbcType="BIGINT"/>
-            <result property="scanType" column="scanType" jdbcType="VARCHAR"/>
-            <result property="riskLevel" column="riskLevel" jdbcType="VARCHAR"/>
-            <result property="riskLabels" column="riskLabels" jdbcType="OTHER"/>
-            <result property="imsRequestId" column="imsRequestId" jdbcType="VARCHAR"/>
-            <result property="handledAction" column="handledAction" jdbcType="VARCHAR"/>
-            <result property="handledAt" column="handledAt" jdbcType="TIMESTAMP"/>
-            <result property="restoredBy" column="restoredBy" jdbcType="BIGINT"/>
-            <result property="restoredAt" column="restoredAt" jdbcType="TIMESTAMP"/>
-            <result property="createTime" column="createTime" jdbcType="TIMESTAMP"/>
-            <result property="updateTime" column="updateTime" jdbcType="TIMESTAMP"/>
-            <result property="isDelete" column="isDelete" jdbcType="TINYINT"/>
+        <id property="id" column="id" jdbcType="BIGINT"/>
+        <result property="targetType" column="targetType" jdbcType="VARCHAR"/>
+        <result property="targetId" column="targetId" jdbcType="BIGINT"/>
+        <result property="userId" column="userId" jdbcType="BIGINT"/>
+        <result property="spaceId" column="spaceId" jdbcType="BIGINT"/>
+        <result property="scanType" column="scanType" jdbcType="VARCHAR"/>
+        <result property="riskLevel" column="riskLevel" jdbcType="VARCHAR"/>
+        <result property="riskLabels" column="riskLabels" jdbcType="OTHER"/>
+        <result property="subLabel" column="subLabel" jdbcType="VARCHAR"/>
+        <result property="score" column="score" jdbcType="DECIMAL"/>
+        <result property="imsRequestId" column="imsRequestId" jdbcType="VARCHAR"/>
+        <result property="handledAction" column="handledAction" jdbcType="VARCHAR"/>
+        <result property="handledAt" column="handledAt" jdbcType="TIMESTAMP"/>
+        <result property="recheckStatus" column="recheckStatus" jdbcType="VARCHAR"/>
+        <result property="restoredBy" column="restoredBy" jdbcType="BIGINT"/>
+        <result property="restoredAt" column="restoredAt" jdbcType="TIMESTAMP"/>
+        <result property="createTime" column="createTime" jdbcType="TIMESTAMP"/>
+        <result property="updateTime" column="updateTime" jdbcType="TIMESTAMP"/>
+        <result property="isDelete" column="isDelete" jdbcType="TINYINT"/>
     </resultMap>
 
     <sql id="Base_Column_List">
         id,targetType,targetId,
-        userId,scanType,riskLevel,
-        riskLabels,imsRequestId,handledAction,
+        userId,spaceId,scanType,riskLevel,
+        riskLabels,subLabel,score,imsRequestId,handledAction,recheckStatus,
         handledAt,restoredBy,restoredAt,
         createTime,updateTime,isDelete
     </sql>

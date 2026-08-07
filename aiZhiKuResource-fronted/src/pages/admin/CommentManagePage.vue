@@ -17,9 +17,9 @@
 
     <!-- 资源类型 Tab -->
     <a-tabs v-model:activeKey="activeTab" @change="handleTabChange" style="margin-bottom: 16px">
-      <a-tab-pane key="picture" tab="图片" />
-      <a-tab-pane key="document" tab="文档" />
-      <a-tab-pane key="video" tab="视频" />
+      <a-tab-pane :key="RESOURCE_TYPE.PICTURE" tab="图片" />
+      <a-tab-pane :key="RESOURCE_TYPE.DOCUMENT" tab="文档" />
+      <a-tab-pane :key="RESOURCE_TYPE.VIDEO" tab="视频" />
     </a-tabs>
 
     <!-- 筛选栏 -->
@@ -225,6 +225,7 @@ import {
   COMMENT_STATUS_LABEL,
   RESOURCE_TYPE_LABEL,
 } from '@/constants/comment'
+import { RESOURCE_TYPE, RESOURCE_TYPE_ADMIN_ROUTE_PREFIX } from '@/constants/resource'
 import dayjs from 'dayjs'
 import type { Dayjs } from 'dayjs'
 
@@ -235,20 +236,14 @@ const likeSyncLoading = ref(false)
 const dataList = ref<API.CommentAdminVO[]>([])
 const total = ref(0)
 const dateRange = ref<[Dayjs, Dayjs] | null>(null)
-const activeTab = ref('picture')
+const activeTab = ref(RESOURCE_TYPE.PICTURE)
 const fallbackImg =
   'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAiIGhlaWdodD0iNDAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHJlY3Qgd2lkdGg9IjQwIiBoZWlnaHQ9IjQwIiBmaWxsPSIjZjVmNWY1Ii8+PHRleHQgeD0iNTAlIiB5PSI1MCUiIGRvbWluYW50LWJhc2VsaW5lPSJtaWRkbGUiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZpbGw9IiNjY2MiIGZvbnQtc2l6ZT0iMTAiPm5vPC90ZXh0Pjwvc3ZnPg=='
-
-const adminPathMap: Record<string, string> = {
-  picture: '/admin/pictureManage',
-  document: '/admin/pictureManage',
-  video: '/admin/pictureManage',
-}
 
 const queryParams = reactive({
   current: 1,
   pageSize: 15,
-  targetType: 'picture' as string,
+  targetType: RESOURCE_TYPE.PICTURE as string,
   status: undefined as number | undefined,
   content: undefined as string | undefined,
   commentUserId: undefined as number | undefined,
@@ -393,7 +388,8 @@ const handleTableChange = (pag: any) => {
 }
 
 const goToResource = (record: API.CommentAdminVO) => {
-  const basePath = adminPathMap[record.targetType || '']
+  // ⚠️ 2026-08-07：原 adminPathMap document/video 误指向 pictureManage（复制粘贴 bug），统一用 RESOURCE_TYPE_ADMIN_ROUTE_PREFIX
+  const basePath = RESOURCE_TYPE_ADMIN_ROUTE_PREFIX[record.targetType || '']
   if (basePath && record.targetId) {
     router.push({ path: basePath, query: { id: String(record.targetId) } })
   }

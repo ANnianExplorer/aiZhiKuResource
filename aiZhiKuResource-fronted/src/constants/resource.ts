@@ -31,3 +31,13 @@ export const RESOURCE_TYPE_OPTIONS = [
   { value: RESOURCE_TYPE.DOCUMENT, label: RESOURCE_TYPE_LABEL[RESOURCE_TYPE.DOCUMENT] },
   { value: RESOURCE_TYPE.VIDEO, label: RESOURCE_TYPE_LABEL[RESOURCE_TYPE.VIDEO] },
 ]
+
+/**
+ * 资源类型 → 管理端资源管理页路由（违规日志 / AI 审核记录跳转预筛用）
+ * 与 workflow.ts 的 WF_BIZ_TYPE_ROUTE_PREFIX（用户端详情页）区分
+ */
+export const RESOURCE_TYPE_ADMIN_ROUTE_PREFIX: Record<string, string> = {
+  [RESOURCE_TYPE.PICTURE]: '/admin/pictureManage',
+  [RESOURCE_TYPE.DOCUMENT]: '/admin/documentManage',
+  [RESOURCE_TYPE.VIDEO]: '/admin/videoManage',
+}

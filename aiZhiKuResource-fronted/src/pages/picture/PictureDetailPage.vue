@@ -172,7 +172,7 @@
     <!-- 跨空间共享弹窗 -->
     <ShareSpaceModal
       :visible="shareSpaceVisible"
-      biz-type="picture"
+      :biz-type="RESOURCE_TYPE.PICTURE"
       :biz-id="picture.id"
       :source-space-id="picture.spaceId"
       :resource-title="picture.name || ''"
@@ -376,7 +376,7 @@ const fetchCrossSpaceShareCheck = async () => {
   if (!picture.value.id) return
   try {
     const res = await checkCrossSpaceShare({
-      bizType: 'picture',
+      bizType: RESOURCE_TYPE.PICTURE,
       bizId: picture.value.id,
     })
     if (res.data.code === 0 && res.data.data) {

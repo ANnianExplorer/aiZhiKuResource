@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -29,6 +30,12 @@ public class JsonUtils {
     }
 
     public static <T> List<T> parseArray(String json, Class<T> elementClass) {
+        // ⚠️ 2026-08-06 修复：null/空白 JSON 直接返回空列表——ResourceRouter 解析
+        // picture/document/video.tags、Comment.images、WorkflowDefinition.config 等可空 JSON 列，
+        // 传 null 给 ObjectMapper.readValue 会抛 IllegalArgumentException "argument 'content' is null"
+        if (json == null || json.isBlank()) {
+            return Collections.emptyList();
+        }
         try {
             return MAPPER.readValue(json, MAPPER.getTypeFactory().constructCollectionType(List.class, elementClass));
         } catch (JsonProcessingException e) {

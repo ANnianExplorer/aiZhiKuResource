@@ -802,7 +802,9 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
         String visibility = documentQueryRequest.getVisibility();
         queryWrapper.eq(StrUtil.isNotBlank(visibility), "visibility", visibility);
         queryWrapper.isNull(isPublic, "spaceId");// 如果是公共，则spaceId为null
-        //queryWrapper.isNull(isSpace, "reviewerName");// 私有，不需要审核人，则reviewerName为null
+        // ⚠️ 2026-08-07 修复：原 reviewerName IS NULL 已注释，但空间 tab（beSpace 且无 spaceId）此前无任何空间限定
+        // → 会连公共资源一起查。与 Picture 统一：空间语义 = spaceId 非空
+        queryWrapper.isNotNull(isSpace, "spaceId");// 空间资源：spaceId 非空
 
         // 创建查询条件
         queryWrapper.eq(ObjectUtil.isNotEmpty(id), "id", id);

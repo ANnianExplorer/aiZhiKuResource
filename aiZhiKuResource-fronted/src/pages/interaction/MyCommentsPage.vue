@@ -20,11 +20,8 @@
             allow-clear
             style="min-width: 140px"
             @change="doSearch"
-          >
-            <a-select-option value="picture">图片</a-select-option>
-            <a-select-option value="document">文档</a-select-option>
-            <a-select-option value="video">视频</a-select-option>
-          </a-select>
+            :options="RESOURCE_TYPE_OPTIONS"
+          />
         </a-form-item>
         <a-form-item label="时间">
           <a-range-picker
@@ -106,6 +103,7 @@ import {
   COMMENT_STATUS_LABEL,
   RESOURCE_TYPE_LABEL,
 } from '@/constants/comment'
+import { RESOURCE_TYPE_OPTIONS } from '@/constants/resource'
 import dayjs from 'dayjs'
 import relativeTime from 'dayjs/plugin/relativeTime'
 import 'dayjs/locale/zh-cn'

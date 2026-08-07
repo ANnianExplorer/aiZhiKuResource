@@ -36,7 +36,7 @@
       <div class="insight-card az-glass">
         <h3>待办能力</h3>
         <ul>
-          <li>AI 审核：待接入审核 Agent</li>
+          <li>AI 审核：四层防御已上线（IMS 轻扫 / 敏感词 DFA / 多 Agent 预审 / 人工工作流），入口见 AI 审核模块</li>
           <li>系统监控：待接入运行指标</li>
           <li>敏感词词库：1803 词已就绪（管理端可增删改）</li>
         </ul>
@@ -61,6 +61,7 @@ import {
   TagsOutlined,
   TeamOutlined,
   UserOutlined,
+  WarningOutlined,
 } from '@ant-design/icons-vue'
 import { showComingSoon } from '@/utils/featureFlag'
 
@@ -152,11 +153,25 @@ const modules = [
     icon: SafetyCertificateOutlined,
   },
   {
-    title: 'AI 审核',
-    desc: '接入 AI 审核、解析和巡检能力。',
+    title: 'AI 审核记录',
+    desc: 'AI 预审记录、Agent 结论明细与人工复核链路。',
     group: 'AI',
-    disabled: true,
+    path: '/admin/aiAuditRecord',
     icon: RobotOutlined,
+  },
+  {
+    title: 'AI 审核统计',
+    desc: '每日裁决分布、置信度分桶与 Agent 拦截率观测。',
+    group: 'AI',
+    path: '/admin/aiAudit/stats',
+    icon: BarChartOutlined,
+  },
+  {
+    title: '违规日志',
+    desc: 'Layer 0 内容安全违规记录与误判恢复闭环。',
+    group: 'AI',
+    path: '/admin/contentViolation',
+    icon: WarningOutlined,
   },
 ]
 

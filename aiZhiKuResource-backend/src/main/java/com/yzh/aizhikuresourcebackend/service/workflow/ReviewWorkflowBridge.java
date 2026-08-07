@@ -11,9 +11,11 @@ import com.yzh.aizhikuresourcebackend.domain.enums.TranscodeStatusEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ai.AiAuditPhaseEnum;
 import com.yzh.aizhikuresourcebackend.domain.event.VideoTranscodeCompletedEvent;
 import com.yzh.aizhikuresourcebackend.mapper.VideoMapper;
+import com.yzh.aizhikuresourcebackend.manager.upload.FileAccessService;
 import com.yzh.aizhikuresourcebackend.service.ContentViolationLogService;
 import com.yzh.aizhikuresourcebackend.service.WorkflowService;
 import com.yzh.aizhikuresourcebackend.service.review.AuditableResource;
+import com.yzh.aizhikuresourcebackend.service.review.ReviewService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RLock;
@@ -61,6 +63,12 @@ public class ReviewWorkflowBridge {
     @Resource
     @Lazy
     private ContentViolationLogService contentSafetyScanService;
+
+    @Resource
+    private FileAccessService fileAccessService;
+
+    @Resource
+    private ReviewService reviewService;
 
     private static final String WF_LOCK_PREFIX = "aiZhiKu:wf:create:";
 
@@ -164,12 +172,17 @@ public class ReviewWorkflowBridge {
 
         // Layer 0：收集所有帧 URL（封面 + 关键帧），与审核状态无关
         // 封面截帧失败时 coverUrl/keyFrameUrls 可能含 null，过滤后再扫描
+        // ⚠️ 2026-08-07 修复：纯 COS key 转公网访问 URL（公开→CDN 直链 / 私有→预签名 2h / 外部→直通），
+        //    否则 IMS 云端无法下载图片（ResourceUnavailable.ImageDownloadError）
+        boolean isPublic = reviewService.isResourcePublic(video);
         List<String> frameUrls = new ArrayList<>();
         if (event.getCoverUrl() != null) {
-            frameUrls.add(event.getCoverUrl());
+            frameUrls.add(fileAccessService.resolveAccessUrl(event.getCoverUrl(), isPublic));
         }
         if (event.getKeyFrameUrls() != null) {
-            event.getKeyFrameUrls().stream().filter(Objects::nonNull).forEach(frameUrls::add);
+            event.getKeyFrameUrls().stream().filter(Objects::nonNull)
+                    .map(f -> fileAccessService.resolveAccessUrl(f, isPublic))
+                    .forEach(frameUrls::add);
         }
         contentSafetyScanService.scanAsync(
                 ResourceTypeEnum.VIDEO.getValue(),

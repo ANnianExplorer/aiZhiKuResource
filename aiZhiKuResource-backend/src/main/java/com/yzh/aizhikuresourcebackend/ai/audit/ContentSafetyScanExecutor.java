@@ -8,6 +8,7 @@ import com.yzh.aizhikuresourcebackend.domain.entity.ContentViolationLog;
 import com.yzh.aizhikuresourcebackend.domain.entity.ResourceInfo;
 import com.yzh.aizhikuresourcebackend.domain.entity.WorkflowInstance;
 import com.yzh.aizhikuresourcebackend.domain.enums.ai.ContentViolationActionEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.ai.ImsLabelEnum;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.manager.ResourceRouter;
@@ -129,22 +130,32 @@ public class ContentSafetyScanExecutor {
         logRecord.setTargetType(targetType);
         logRecord.setTargetId(targetId);
 
-        // 获取资源所有者 ID
+        // 获取资源所有者 ID 与所属空间（spaceId 用于管理端资源列跳转切私有空间 tab）
         ResourceInfo resourceInfo = resourceRouter.getResourceInfo(targetType, targetId);
         logRecord.setUserId(resourceInfo == null ? null : resourceInfo.getAuthorId());
+        logRecord.setSpaceId(resourceInfo == null ? null : resourceInfo.getSpaceId());
         logRecord.setScanType(scanType);
         logRecord.setRiskLevel(levelNormalized);
         logRecord.setRiskLabels(JSONUtil.toJsonStr(collectedLabels));  // JSON 数组：["Porn"] / ["Ad", "Polity"]
+        // ⚠️ 2026-08-07 扩表：子标签 + 置信度入库（管理端展示判定原因细节：如 WomenSexyLeg / 0.9）
+        logRecord.setSubLabel(worst.getSubLabel());
+        logRecord.setScore(worst.getScore());
         logRecord.setImsRequestId(worst.getRequestId());               // 需要 TencentImsClient.ImsResult 增加 requestId 字段并透传 resp.getRequestId()；
         logRecord.setHandledAt(new Date());
 
         if (ContentSafetyConstant.LEVEL_BLOCK.equals(levelNormalized)) {
-            resourceRouter.softDeleteResource(targetType, targetId);
-            logRecord.setHandledAction(ContentViolationActionEnum.SOFT_DELETE.getValue());
+            // ⚠️ 2026-08-07 处置语义变更（用户决策）：不再软删——资源保留并标记"审核不通过"
+            // （reviewStatus=REJECT + reviewMessage=IMS 标签），管理端列表与空间属主可见违规内容；
+            // 误判恢复由 restoreResource 反向回置 PASS（违规日志页"恢复"按钮）
+            // ⚠️ reviewMessage 展示用中文（IMS 英文 label → ImsLabelEnum 翻译，未知标签原样返回）
+            resourceRouter.rejectResource(targetType, targetId,
+                    "内容安全审核未通过（IMS: " + String.join(", ", ImsLabelEnum.translateAll(collectedLabels)) + "）");
+            logRecord.setHandledAction(ContentViolationActionEnum.REJECT_MARK.getValue());
             pushViolationNotification(targetType, targetId, collectedLabels, resourceInfo);
         } else {
-            stringRedisTemplate.opsForList().rightPush(ContentSafetyConstant.REVIEW_QUEUE_KEY,
-                    targetType + ":" + targetId + ":" + JSONUtil.toJsonStr(collectedLabels));
+            // ⚠️ 2026-08-07 review-queue 消费端落地（决策 B）：Review 级不再入队（Redis 队列冗余且可能丢失），
+            // 仅落库（riskLevel=review, handledAction=notify_only, recheckStatus 默认 null=待复核），
+            // 由 ContentViolationRecheckScheduler 定时扫描日志表触发 Layer 2 深度复核（查表比队列可靠）
             logRecord.setHandledAction(ContentViolationActionEnum.NOTIFY_ONLY.getValue());
         }
         violationLogMapper.insert(logRecord);
@@ -185,7 +196,10 @@ public class ContentSafetyScanExecutor {
         auditResultPushDTO.setResourceType(targetType);
         auditResultPushDTO.setResourceId(targetId);
         auditResultPushDTO.setApproved(false);
-        auditResultPushDTO.setRejectReason(labels.isEmpty() ? "上传的资源内容违规" : String.join(", ", labels));
+        // ⚠️ 微信推送文案用中文（IMS 英文 label → ImsLabelEnum 翻译）
+        auditResultPushDTO.setRejectReason(labels.isEmpty()
+                ? "上传的资源内容违规"
+                : String.join(", ", ImsLabelEnum.translateAll(labels)));
 
         WorkflowInstance instance = workflowService.findPendingInstanceObject(targetType, targetId);
         if (instance != null) {

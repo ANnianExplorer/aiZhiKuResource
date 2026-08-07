@@ -497,7 +497,7 @@ CREATE TABLE `workflow_instance`
     `currentStep`    INT         DEFAULT 1 COMMENT '当前步骤序号（从1开始）',
     `status`         VARCHAR(20) DEFAULT 'pending'
         COMMENT 'pending / approved / rejected / cancelled',
-    `aiSuggestion`   VARCHAR(20)           NULL COMMENT 'AI建议: Pass/Block/Review（NULL=未AI审核）',
+    `aiSuggestion`   VARCHAR(200)          NULL COMMENT 'AI建议: 短建议（2026-08-07 由 20 扩容，超长由 updateAiSummary 截断兜底；全文在 aiAuditSummary）',
     `aiAuditSummary` TEXT                  NULL COMMENT 'AI各Agent评分明细（JSON）',
     `createTime`     DATETIME    DEFAULT CURRENT_TIMESTAMP,
     `updateTime`     DATETIME    DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -593,6 +593,7 @@ CREATE TABLE ai_audit_record
     spaceId       BIGINT        NULL COMMENT '空间 ID（公共库为 NULL）',
     userId        BIGINT        NOT NULL COMMENT '资源属主',
     auditPhase    VARCHAR(20)   NOT NULL COMMENT 'upload/share_apply/report_recheck',
+    workflowInstanceId BIGINT   NULL COMMENT '工作流实例 ID（share_apply 每次申请唯一 → 审核历史幂等键，2026-08-07 新增；upload 等为 NULL）',
     finalVerdict  VARCHAR(20)   NOT NULL COMMENT 'auto_approve/auto_reject/escalate',
     avgConfidence DECIMAL(4, 3) NULL COMMENT '平均置信度 0~1（failed 兜底记录为 NULL——无子 Agent 均值，2026-08-06 修复）',
     riskPoints    JSON          NULL COMMENT '风险点列表',
@@ -602,7 +603,8 @@ CREATE TABLE ai_audit_record
     updateTime    DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     KEY idx_resource (bizType, bizId),
     KEY idx_space (spaceId),
-    KEY idx_user (userId)
+    KEY idx_user (userId),
+    KEY idx_instance (workflowInstanceId)
 ) COMMENT 'AI 审核主记录';
 -- ⚠️ 审查修正：不要 UNIQUE KEY (biz_type,biz_id,audit_phase)——同一资源多次申请共享（share_apply）
 -- 会撞唯一键。幂等靠 Redisson 锁 + reviewStatus 条件 UPDATE，不依赖唯一约束。
@@ -631,12 +633,16 @@ CREATE TABLE content_violation_log
     targetType    VARCHAR(16) NOT NULL COMMENT 'picture / document / video',
     targetId      BIGINT      NOT NULL COMMENT '资源 ID',
     userId        BIGINT      NOT NULL COMMENT '资源所有者用户 ID',
+    spaceId       BIGINT               DEFAULT NULL COMMENT '资源所属空间 ID（null=公共库）',
     scanType      VARCHAR(24) NOT NULL COMMENT 'image / video_cover / video_frame',
     riskLevel     VARCHAR(16) NOT NULL COMMENT 'review / block',
     riskLabels    JSON        NOT NULL COMMENT '["porn", "polity"]',
+    subLabel      VARCHAR(64)          DEFAULT NULL COMMENT 'IMS 子标签明细（如 WomenSexyLeg）',
+    score         DECIMAL(4,3)         DEFAULT NULL COMMENT 'IMS 置信度 0~1（如 0.9）',
     imsRequestId  VARCHAR(64)          DEFAULT NULL COMMENT 'IMS 调用 request_id（对账用）',
     handledAction VARCHAR(24) NOT NULL COMMENT 'soft_delete / quarantine / notify_only',
     handledAt     DATETIME    NOT NULL COMMENT '处置时间',
+    recheckStatus VARCHAR(16)          DEFAULT NULL COMMENT 'Layer 2 复核状态（review 级专用，2026-08-07 消费端）：pending 待复核 / processing 复核中 / done 已复核；null=非 review 级',
     restoredBy    BIGINT               DEFAULT NULL COMMENT '护回操作人 ID（管理员）',
     restoredAt    DATETIME             DEFAULT NULL COMMENT '护回时间',
     createTime    DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -645,6 +651,42 @@ CREATE TABLE content_violation_log
     PRIMARY KEY (id),
     KEY idx_resource (targetType, targetId),
     KEY idx_user (userId, createTime),
-    KEY idx_handled_at (handledAt)
+    KEY idx_handled_at (handledAt),
+    KEY idx_recheck (recheckStatus, handledAt)
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4 COMMENT ='Layer 0 内容安全违规日志';
+
+ALTER TABLE content_violation_log
+    ADD COLUMN recheckStatus VARCHAR(16) DEFAULT NULL COMMENT 'Layer 2 复核状态（review 级专用）：pending/processing/done' AFTER handledAt,
+    ADD KEY idx_recheck (recheckStatus, handledAt);
+
+-- 违规复核申请（用户对 IMS/AI 误判申请人工复核，管理端处理）
+-- 语义：一个违规资源同一时间最多一个 pending 申请——DB 层 pendingKey 生成列唯一约束兜底并发（对齐 workflow_instance.pendingKey 模式），Service 层 Redisson 锁 + DuplicateKeyException 转友好报错；拒绝后可再次申请
+CREATE TABLE content_violation_appeal
+(
+    id            BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键',
+    userId        BIGINT       NOT NULL COMMENT '申请人（资源属主）ID',
+    targetType    VARCHAR(16)  NOT NULL COMMENT 'picture / document / video',
+    targetId      BIGINT       NOT NULL COMMENT '资源 ID',
+    violationLogId BIGINT      NOT NULL COMMENT '关联违规日志 ID（content_violation_log.id，精确到判定记录；恢复/详情均按此关联）',
+    spaceId       BIGINT                DEFAULT NULL COMMENT '资源所属空间 ID（null=公共库）',
+    reason     VARCHAR(500) NOT NULL COMMENT '申请理由（用户填写）',
+    status     VARCHAR(16)  NOT NULL DEFAULT 'pending' COMMENT 'pending 复核中 / approved 已同意恢复 / rejected 已驳回',
+    pendingKey VARCHAR(120) GENERATED ALWAYS AS (
+        IF(`status` = 'pending', CONCAT(`targetType`, '-', `targetId`), NULL)
+        ) STORED,
+    handledBy  BIGINT                DEFAULT NULL COMMENT '处理管理员 ID',
+    handledAt  DATETIME              DEFAULT NULL COMMENT '处理时间',
+    remark     VARCHAR(500)          DEFAULT NULL COMMENT '处理备注（驳回原因回显用户端）',
+    createTime DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updateTime DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    isDelete   TINYINT      NOT NULL DEFAULT 0,
+    PRIMARY KEY (id),
+    -- 同一资源同时只能有一个 pending 申请（DB 层唯一约束，并发兜底）
+    UNIQUE KEY `uk_pending` (`pendingKey`),
+    KEY idx_user (userId, createTime),
+    KEY idx_resource (targetType, targetId, status),
+    KEY idx_status (status, createTime),
+    KEY idx_violation_log (violationLogId)
+) ENGINE = InnoDB
+  DEFAULT CHARSET = utf8mb4 COMMENT ='违规复核申请（用户 → 管理员人工复核）';

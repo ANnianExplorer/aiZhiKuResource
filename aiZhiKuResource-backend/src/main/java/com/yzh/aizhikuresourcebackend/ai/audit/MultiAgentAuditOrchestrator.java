@@ -1,5 +1,6 @@
 package com.yzh.aizhikuresourcebackend.ai.audit;
 
+import cn.hutool.core.util.StrUtil;
 import com.alibaba.cloud.ai.graph.RunnableConfig;
 import com.alibaba.cloud.ai.graph.agent.ReactAgent;
 import com.alibaba.cloud.ai.graph.exception.GraphRunnerException;
@@ -22,7 +23,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.Stream;
+import java.util.stream.IntStream;
 
 /**
  * AI 多 Agent 审核编排器
@@ -105,17 +106,25 @@ public class MultiAgentAuditOrchestrator {
                     CompletableFuture.supplyAsync(() -> callAgent(metaCheckAgent, prompt, bizType, bizId), auditExecutor);
 
             // 通过 stream 获取结果，超时或异常则降级为 Review(0.5)
-            List<AuditAgentResult> subResults = Stream.of(safetyF, semanticF, metaF)
-                    .map(future -> {
+            // 审查修正：按 index 对应 agent 名，超时 fallback 必须带 agentName + 日志带耗时（2026-08-07 事故：3 Agent 全失败但日志无 agent 维度信息，靠反编译才定位）
+            String[] agentNames = { contentSafetyAgent.name(), semanticAuditAgent.name(), metaCheckAgent.name() };
+            List<CompletableFuture<AuditAgentResult>> futures = List.of(safetyF, semanticF, metaF);
+            List<AuditAgentResult> subResults = IntStream.range(0, futures.size())
+                    .mapToObj(i -> {
+                        String agentName = agentNames[i];
+                        CompletableFuture<AuditAgentResult> future = futures.get(i);
+                        long t0 = System.currentTimeMillis();
                         try {
                             // 获取结果，超时则降级为 Review(0.5)
                             return future.get(timeoutSeconds, TimeUnit.SECONDS);
                         } catch (Exception e) {
-                            log.warn("[aiAudit] Agent timeout or exception: {}", e.getMessage());
+                            log.warn("[aiAudit] Agent {} 执行失败（{}ms）: {}", agentName,
+                                    System.currentTimeMillis() - t0, e.getMessage());
                             AuditAgentResult fallback = new AuditAgentResult();
+                            fallback.setAgentName(agentName);
                             fallback.setSuggestion(AiAuditSuggestionEnum.REVIEW.getValue());
                             fallback.setConfidence(0.5);
-                            fallback.setReason("Agent 执行异常，需人工核查");
+                            fallback.setReason("Agent 执行异常，需人工核查: " + e.getMessage());
                             fallback.setFailed(true);
                             return fallback;
                         }
@@ -201,10 +210,16 @@ public class MultiAgentAuditOrchestrator {
             // 使用 ==> 改用 LenientJsonExtractor 兜底 fence/前后文本，避免走"重试 1 次"消耗额外 LLM 调用
             AuditAgentResult result = LenientJsonExtractor.parse(text, AuditAgentResult.class, objectMapper);
             result.setAgentName(agent.name());
+            // ⚠️ 2026-08-07 修复：Agent prompt 约定 suggestion 输出 Pass/Block/Review（首字母大写），
+            // 与 AiAuditSuggestionEnum（小写 pass/review/block）不一致 → 统计页按小写匹配三个子 Agent 行全部落空。
+            // 统一归一化为枚举小写值（未知值兜底 review——人工复核最安全）
+            result.setSuggestion(normalizeSuggestion(result.getSuggestion()));
 
             // 3. 返回结果
             return result;
         } catch (Exception e) {
+            // 审查修正：异常必须留痕（2026-08-07 事故：3 Agent 全失败但无任何日志，排查全靠 StTemplateRenderer 的 ERROR 行）
+            log.warn("[aiAudit] Agent {} 调用失败: {}", agent.name(), e.getMessage(), e);
             AuditAgentResult fallback = new AuditAgentResult();
             fallback.setAgentName(agent.name());
             fallback.setSuggestion(AiAuditSuggestionEnum.REVIEW.getValue());
@@ -225,6 +240,25 @@ public class MultiAgentAuditOrchestrator {
         return String.format("请审核以下资源：图片/封面URL=%s，标题=%s，描述=%s，分类=%s，标签=%s",
                 context.getResourceUrl(), context.getTitle(), context.getDescription(),
                 context.getCategoryName(), context.getTags());
+    }
+
+    /**
+     * 归一化 Agent 输出的 suggestion 为枚举小写值（Pass/Block/Review → pass/block/review）
+     *
+     * <p>⚠️ 2026-08-07：子 Agent prompt 约定大写首字母输出，与 AiAuditSuggestionEnum 小写不一致，
+     * 导致统计页/记录页按小写匹配落空。大小写不敏感匹配，未知值兜底 review（人工复核最安全）。
+     */
+    private String normalizeSuggestion(String suggestion) {
+        if (StrUtil.isBlank(suggestion)) {
+            return AiAuditSuggestionEnum.REVIEW.getValue();
+        }
+        for (AiAuditSuggestionEnum e : AiAuditSuggestionEnum.values()) {
+            if (e.getValue().equalsIgnoreCase(suggestion)) {
+                return e.getValue();
+            }
+        }
+        log.warn("[aiAudit] 子 Agent 返回未知 suggestion 值，兜底 review: {}", suggestion);
+        return AiAuditSuggestionEnum.REVIEW.getValue();
     }
 
 }

@@ -60,7 +60,8 @@ public class AuditAgentConfig {
                         你是内容安全检测助手。
                         使用 check_image_content 工具检测图片/视频封面是否含有 NSFW、广告引流、暴恐等违规内容。
                         综合工具返回的 suggestion 和 score，给出最终判断。
-                        按输出格式要求返回结构化结果（suggestion 取值 Pass/Block/Review，confidence 0.0~1.0，附 reason 与 metadata{"label":违规标签,"score":0.0}）。
+                        按输出格式要求返回结构化结果（suggestion 取值 Pass/Block/Review，confidence 0.0~1.0，附 reason；metadata 用 JSON 对象描述违规标签 label 与分数 score）。
+                        ⚠️ instruction 会经 ST4 模板渲染：禁止出现左花括号、方括号等模板特殊字符（历史事故：JSON 字面量示例导致模板渲染异常，3 子 Agent 全部降级转人工）。
                         """
                 )
                 .methodTools(imageModerateTool) // .methodTools(bean) 而非 .tools(build())，避免 CGLIB 代理解包失败
@@ -84,7 +85,7 @@ public class AuditAgentConfig {
                         分析资源标题和描述是否存在：标题党（夸大/欺骗性描述）、广告引流（含联系方式/促销文案）、
                         违禁信息（政治/宗教敏感）、虚假信息（与资源内容明显不符）。
                         同时调用 check_sensitive_words 工具检查敏感词。
-                        按输出格式要求返回结构化结果（suggestion 取值 Pass/Block/Review，confidence 0.0~1.0，附 reason 与 metadata{"sensitiveWords":[]}）。
+                        按输出格式要求返回结构化结果（suggestion 取值 Pass/Block/Review，confidence 0.0~1.0，附 reason；metadata 用 JSON 对象列出命中的敏感词 sensitiveWords 数组）。
                         """)
                 .methodTools(sensitiveWordTool)   // 审查修正：.methodTools(bean) 而非 .tools(build())——DD_Rag 验证模式
                 .outputType(AuditAgentResult.class)
@@ -108,7 +109,7 @@ public class AuditAgentConfig {
                         2. 标签是否准确、是否含无关/恶意标签
                         3. 描述质量是否过低（如全是符号、乱码）
                         按输出格式要求返回结构化结果（suggestion 取值 Pass/Block/Review，confidence 0.0~1.0，
-                        附 reason 与 metadata{"issues":[]}）。
+                        附 reason；metadata 用 JSON 对象列出发现的问题 issues 数组）。
                         """)
                 .outputType(AuditAgentResult.class)
                 .saver(new MemorySaver())

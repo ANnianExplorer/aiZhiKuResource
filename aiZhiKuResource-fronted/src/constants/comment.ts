@@ -19,8 +19,5 @@ export const COMMENT_STATUS_COLOR: Record<number, string> = {
   [COMMENT_STATUS.HIDDEN]: 'default',
 }
 
-export const RESOURCE_TYPE_LABEL: Record<string, string> = {
-  picture: '图片',
-  document: '文档',
-  video: '视频',
-}
+// ⚠️ 2026-08-07：RESOURCE_TYPE_LABEL 统一从 resource.ts 导入（原重复定义已收敛，键为裸字符串）
+export { RESOURCE_TYPE_LABEL } from './resource'

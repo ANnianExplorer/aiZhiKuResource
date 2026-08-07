@@ -5,6 +5,7 @@ import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceVisibilityEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ReviewStatusEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.SpaceTypeEnum;
+import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.service.SpaceService;
@@ -35,6 +36,11 @@ public class ReviewServiceImpl implements ReviewService {
     @Resource
     private SpaceService spaceService;
 
+    /**
+     * AI 系统用户 ID（seed_ai_system_user.sql；ResourceRouter.rejectResource 同源标记违规资源）
+     */
+    private static final long AI_SYSTEM_USER_ID = 1L;
+
     // ═══════════════════ 审核判定 ═══════════════════
 
     /**
@@ -58,6 +64,18 @@ public class ReviewServiceImpl implements ReviewService {
     @Override
     public void fillReviewInfo(AuditableResource resource, User loginUser, String prevVisibility) {
         ThrowUtils.throwIf(loginUser == null, ErrorCode.NOT_LOGIN_ERROR, "请先登录");
+
+        // ⚠️ 2026-08-07 安全加固：AI 内容安全违规标记（ResourceRouter.rejectResource：reviewerId=AI 系统用户 1L）
+        // 的资源**禁止申请共享审批**——否则人工 approve 会把违规资源复活公开（REJECT → PASS + shared），
+        // 绕过 AI 违规判定。判定口径：
+        //   - reviewStatus=REJECT && reviewerId=AI 系统用户 → AI 违规标记（人工拒绝的 reviewerId 是管理员，不拦）
+        //   - visibility=shared → 正在申请共享（改元数据/改回私有不拦）
+        // 管理员在违规日志页"恢复"后（REJECT→PASS，reviewerId 清空）自然放行，可重新申请。
+        if (Objects.equals(resource.getReviewStatus(), ReviewStatusEnum.REJECT.getValue())
+                && Objects.equals(resource.getReviewerId(), AI_SYSTEM_USER_ID)
+                && ResourceVisibilityEnum.SHARED.getValue().equals(resource.getVisibility())) {
+            throw new BusinessException(ErrorCode.FORBIDDEN_ERROR, "资源因内容安全审核未通过，无法申请共享，请联系管理员处理");
+        }
 
         // 编辑场景：用 requiresReviewOnEdit 避免已审核通过的资源被重新打回 REVIEWING
         boolean needReview;

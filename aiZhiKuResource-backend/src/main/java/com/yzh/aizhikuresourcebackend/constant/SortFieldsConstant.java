@@ -30,4 +30,10 @@ public interface SortFieldsConstant {
     // AI 审核记录
     List<String> AI_AUDIT_RECORD__ALLOWED_SORT_FIELDS = List.of(CREAT_TIME, UPDATE_TIME);
 
+    // Layer 0 内容安全违规日志（2026-08-07 管理端新增）
+    List<String> CONTENT_VIOLATION_LOG__ALLOWED_SORT_FIELDS = List.of(CREAT_TIME, UPDATE_TIME);
+
+    // 违规复核申请（2026-08-07 用户申请 → 管理端人工复核）
+    List<String> CONTENT_VIOLATION_APPEAL__ALLOWED_SORT_FIELDS = List.of(CREAT_TIME, UPDATE_TIME);
+
 }

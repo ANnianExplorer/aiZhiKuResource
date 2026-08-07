@@ -74,3 +74,18 @@ export const WF_SPACE_SCOPE_OPTIONS = [
   { label: '公共库', value: 'public' },
   { label: '团队空间', value: 'space' },
 ]
+
+// ═══ AI 预审（Task 15.5/16：工作流列表 AI 标签 + 审批详情抽屉）═══
+// 对齐后端 AiAuditFinalVerdictEnum（ai_audit_record.finalVerdict / workflow_instance.aiVerdict）
+// null/undefined = 未触发 AI 审核（resource_share 实例恒 null 属预期）
+export const WF_AI_VERDICT_MAP: Record<string, string> = {
+  auto_approve: 'AI 通过',
+  auto_reject: 'AI 拒绝',
+  escalate: 'AI 转人工',
+  '': '未 AI 审核',
+}
+
+// 标签配色（antd Tag 预设色，⚠️ 无 danger 色，拒绝用 error——对齐 WF_STATUS_COLOR_MAP 模式）
+// 通过=success / 拒绝=error / 转人工=warning / 未审核=default
+export const wfAiVerdictTagType = (v?: string) =>
+  v === 'auto_approve' ? 'success' : v === 'auto_reject' ? 'error' : v === 'escalate' ? 'warning' : 'default'

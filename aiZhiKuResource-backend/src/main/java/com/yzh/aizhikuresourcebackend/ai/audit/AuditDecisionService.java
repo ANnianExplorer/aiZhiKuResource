@@ -96,6 +96,8 @@ public class AuditDecisionService {
             aiAuditRecordService.saveAudit(context, subResults, decision, STATUS_COMPLETED);
             return;
         }
+        // 方案 C（2026-08-07）：实例 ID 作为审核历史幂等键（每次申请一条记录，同次触发防重复）
+        context.setWorkflowInstanceId(instanceId);
         // 获取 AI 预审报告
         String aiSummary = buildAiSummary(decision, subResults);
         // 3. 根据裁决值，执行不同操作
@@ -108,7 +110,8 @@ public class AuditDecisionService {
                 case AUTO_APPROVE:
                     // 先回填 AI 预审报告再裁决：updateAiSummary 条件要求实例仍 pending，approve 置终态后无法写入
                     // → auto 路径也要在 workflow_instance 留审计摘要（管理端统一可从实例取 AI 报告）
-                    workflowService.updateAiSummary(instanceId, "AI 自动通过: " + decision.getReason(), aiSummary);
+                    // ⚠️ 2026-08-07 修复：aiSuggestion 列 VARCHAR(20)，只传短值；reason 全文在 aiAuditSummary（TEXT）
+                    workflowService.updateAiSummary(instanceId, "AI 自动通过", aiSummary);
                     // AI 以系统管理员身份 approve → WorkflowCompleteEvent → WorkflowEventListener → 资源 PASS
                     workflowService.approve(instanceId, 1L, true,
                             "AI 自动通过: " + decision.getReason());
@@ -172,11 +175,14 @@ public class AuditDecisionService {
         decision.setReason("AI 审核系统异常: " + errorDetail);
         decision.setConfidence(0d); // 系统异常，置信度为 0
 
-        // 3. 持久化审核记录（子任务结果为空，仅主记录 + 决策行，status=failed）
+        // 3. 先取 pending 实例（作为审核历史幂等键），再持久化 failed 记录
+        Long instanceId = workflowService.findPendingInstance(bizType, bizId);
+        ctx.setWorkflowInstanceId(instanceId);
+
+        // 4. 持久化审核记录（子任务结果为空，仅主记录 + 决策行，status=failed）
         aiAuditRecordService.saveAudit(ctx, List.of(), decision, STATUS_FAILED);
 
-        // 4. 尝试回填workflow_instance.aiAuditSummary，若失败则仅记录日志
-        Long instanceId = workflowService.findPendingInstance(bizType, bizId);
+        // 5. 尝试回填workflow_instance.aiAuditSummary，若失败则仅记录日志
         if (instanceId != null) {
             try {
                 workflowService.updateAiSummary(instanceId, "AI 系统异常，请人工复核", "【AI 审核系统异常】" + errorDetail);

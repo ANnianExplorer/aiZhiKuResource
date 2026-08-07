@@ -143,7 +143,7 @@
     <ShareModal ref="shareModalRef" title="分享视频" :link="shareLink || ''" />
     <ShareSpaceModal
       :visible="shareSpaceVisible"
-      biz-type="video"
+      :biz-type="RESOURCE_TYPE.VIDEO"
       :biz-id="video.id"
       :source-space-id="video.spaceId"
       :resource-title="video.title || ''"
@@ -254,7 +254,7 @@ const loadVideo = async () => {
 const fetchCrossSpaceShareCheck = async () => {
   if (!video.value.id) return
   try {
-    const res = await checkCrossSpaceShare({ bizType: 'video', bizId: video.value.id })
+    const res = await checkCrossSpaceShare({ bizType: RESOURCE_TYPE.VIDEO, bizId: video.value.id })
     if (res.data.code === 0 && res.data.data) {
       crossSpaceShareInfo.value = res.data.data
     }

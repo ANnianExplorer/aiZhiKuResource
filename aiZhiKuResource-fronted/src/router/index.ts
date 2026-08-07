@@ -28,9 +28,14 @@ import MyLikesPage from '@/pages/interaction/MyLikesPage.vue'
 import MyFavoritesPage from '@/pages/interaction/MyFavoritesPage.vue'
 import MyCommentsPage from '@/pages/interaction/MyCommentsPage.vue'
 import MyWorkflowPage from '@/pages/interaction/MyWorkflowPage.vue'
+import MyViolationPage from '@/pages/interaction/MyViolationPage.vue'
 import SpaceWorkflowApprovalPage from '@/pages/space/SpaceWorkflowApprovalPage.vue'
 import WorkflowManagePage from '@/pages/admin/WorkflowManagePage.vue'
 import WorkflowDefinitionManagePage from '@/pages/admin/WorkflowDefinitionManagePage.vue'
+import AiAuditRecordManagePage from '@/pages/admin/AiAuditRecordManagePage.vue'
+import AiAuditStatsPage from '@/pages/admin/AiAuditStatsPage.vue'
+import ContentViolationLogManagePage from '@/pages/admin/ContentViolationLogManagePage.vue'
+import ContentViolationAppealManagePage from '@/pages/admin/ContentViolationAppealManagePage.vue'
 import InteractionManagePage from '@/pages/admin/InteractionManagePage.vue'
 import CommentManagePage from '@/pages/admin/CommentManagePage.vue'
 import SensitiveWordManagePage from '@/pages/admin/SensitiveWordManagePage.vue'
@@ -248,6 +253,42 @@ const router = createRouter({
       },
     },
     {
+      path: '/admin/aiAuditRecord',
+      name: 'AI 审核记录',
+      component: AiAuditRecordManagePage,
+      meta: {
+        access: ACCESS_ENUM.ADMIN,
+        title: 'AI 审核记录',
+      },
+    },
+    {
+      path: '/admin/aiAudit/stats',
+      name: 'AI 审核统计',
+      component: AiAuditStatsPage,
+      meta: {
+        access: ACCESS_ENUM.ADMIN,
+        title: 'AI 审核统计',
+      },
+    },
+    {
+      path: '/admin/contentViolation',
+      name: '违规日志',
+      component: ContentViolationLogManagePage,
+      meta: {
+        access: ACCESS_ENUM.ADMIN,
+        title: '违规日志',
+      },
+    },
+    {
+      path: '/admin/contentViolationAppeal',
+      name: '复核申请',
+      component: ContentViolationAppealManagePage,
+      meta: {
+        access: ACCESS_ENUM.ADMIN,
+        title: '复核申请',
+      },
+    },
+    {
       path: '/admin/spaceManage',
       name: '空间管理',
       component: SpaceManagePage,
@@ -422,6 +463,15 @@ const router = createRouter({
       component: MyWorkflowPage,
       meta: {
         access: ACCESS_ENUM.USER,
+      },
+    },
+    {
+      path: '/my/violations',
+      name: '我的违规内容',
+      component: MyViolationPage,
+      meta: {
+        access: ACCESS_ENUM.USER,
+        title: '我的违规内容',
       },
     },
     {

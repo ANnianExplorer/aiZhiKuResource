@@ -9,6 +9,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.yzh.aizhikuresourcebackend.domain.entity.*;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceVisibilityEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.ReviewStatusEnum;
 import com.yzh.aizhikuresourcebackend.manager.cache.CommonCacheManager;
 import com.yzh.aizhikuresourcebackend.manager.upload.FileAccessService;
 import com.yzh.aizhikuresourcebackend.manager.upload.document.DocumentPreviewService;
@@ -24,6 +25,7 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 
 import java.util.Collections;
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -55,6 +57,11 @@ public class ResourceRouter {
      * 资源信息缓存 TTL（分钟）
      */
     private static final long RESOURCE_INFO_CACHE_TTL_MINUTES = 10;
+
+    /**
+     * AI 系统用户 ID（seed_ai_system_user.sql，Layer 3 AI 以系统用户身份 approve/reject 同源）
+     */
+    private static final long AI_SYSTEM_USER_ID = 1L;
     @Resource
     private PictureService pictureService;
     @Resource
@@ -209,31 +216,104 @@ public class ResourceRouter {
     }
 
     /**
-     * 软删除资源：条件 UPDATE，防覆盖已被人工删除的记录
+     * 恢复违规资源（Layer 0 误判恢复）：reviewStatus REJECT → PASS，清空 AI 审核标记
+     *
+     * <p>⚠️ 2026-08-07 处置语义变更（与 rejectResource 配套）：资源不再软删，恢复 = 状态回置
+     * （重新上架语义）。条件 UPDATE（仅 reviewStatus=REJECT 生效）防误操作把正常资源改坏。
+     *
+     * @param targetType 资源类型（picture / document / video）
+     * @param targetId   资源 ID
      */
-    public void softDeleteResource(String targetType, Long targetId) {
+    public void restoreResource(String targetType, Long targetId) {
+        ResourceTypeEnum type = ResourceTypeEnum.getByValue(targetType);
+        if (type == null) {
+            log.warn("恢复资源时类型无效: {}", targetType);
+            return;
+        }
+        switch (type) {
+            case PICTURE -> {
+                LambdaUpdateWrapper<Picture> uw = new LambdaUpdateWrapper<>();
+                uw.eq(Picture::getId, targetId)
+                        .eq(Picture::getReviewStatus, ReviewStatusEnum.REJECT.getValue())  // 仅违规标记状态可恢复
+                        .set(Picture::getReviewStatus, ReviewStatusEnum.PASS.getValue())
+                        .set(Picture::getReviewMessage, null)
+                        .set(Picture::getReviewerId, null)
+                        .set(Picture::getReviewerName, null)
+                        .set(Picture::getReviewTime, null);
+                pictureService.update(null, uw);
+            }
+            case VIDEO -> {
+                LambdaUpdateWrapper<Video> uw = new LambdaUpdateWrapper<>();
+                uw.eq(Video::getId, targetId)
+                        .eq(Video::getReviewStatus, ReviewStatusEnum.REJECT.getValue())
+                        .set(Video::getReviewStatus, ReviewStatusEnum.PASS.getValue())
+                        .set(Video::getReviewMessage, null)
+                        .set(Video::getReviewerId, null)
+                        .set(Video::getReviewTime, null);
+                videoService.update(null, uw);
+            }
+            case DOCUMENT -> {
+                LambdaUpdateWrapper<Document> uw = new LambdaUpdateWrapper<>();
+                uw.eq(Document::getId, targetId)
+                        .eq(Document::getReviewStatus, ReviewStatusEnum.REJECT.getValue())
+                        .set(Document::getReviewStatus, ReviewStatusEnum.PASS.getValue())
+                        .set(Document::getReviewMessage, null)
+                        .set(Document::getReviewerId, null)
+                        .set(Document::getReviewTime, null);
+                documentService.update(null, uw);
+            }
+            default -> log.warn("暂不支持的类型: {}", targetType);
+        }
+    }
+
+    /**
+     * 违规资源标记"审核不通过"（Layer 0 命中 Block）：条件 UPDATE（仅 isDelete=0 生效）
+     *
+     * <p>⚠️ 2026-08-07 处置语义变更（用户决策）：**不再软删**——isDelete=1 会让管理端列表
+     * （@TableLogic 自动过滤）与用户都看不到违规内容。改为仅置审核状态：
+     * reviewStatus → REJECT(2)、reviewMessage = 违规原因（IMS 标签）、审核人 = AI 系统用户(1)、reviewTime。
+     * 资源保留（管理端可见、空间属主可见含原因；公共图库非 PASS 不对外展示）。
+     * 误判恢复：restoreResource 反向回置 PASS（重新上架语义）。
+     *
+     * @param targetType 资源类型（picture / document / video）
+     * @param targetId   资源 ID
+     * @param reason     违规原因（如"内容安全审核未通过（IMS: Sexy）"），写入 reviewMessage
+     */
+    public void rejectResource(String targetType, Long targetId, String reason) {
         ResourceTypeEnum type = ResourceTypeEnum.getByValue(targetType);
         if (type == null) return;
+        String safeReason = StrUtil.sub(reason, 0, 200);   // 截断兜底（reviewMessage 列宽）
+        Date now = new Date();
         switch (type) {
             case PICTURE -> {
                 LambdaUpdateWrapper<Picture> uw = new LambdaUpdateWrapper<>();
                 uw.eq(Picture::getId, targetId)
                         .eq(Picture::getIsDelete, 0)
-                        .set(Picture::getIsDelete, 1);
+                        .set(Picture::getReviewStatus, ReviewStatusEnum.REJECT.getValue())
+                        .set(Picture::getReviewMessage, safeReason)
+                        .set(Picture::getReviewerId, AI_SYSTEM_USER_ID)
+                        .set(Picture::getReviewerName, "AI 内容安全")
+                        .set(Picture::getReviewTime, now);
                 pictureService.update(null, uw);
             }
             case VIDEO -> {
                 LambdaUpdateWrapper<Video> uw = new LambdaUpdateWrapper<>();
                 uw.eq(Video::getId, targetId)
                         .eq(Video::getIsDelete, 0)
-                        .set(Video::getIsDelete, 1);
+                        .set(Video::getReviewStatus, ReviewStatusEnum.REJECT.getValue())
+                        .set(Video::getReviewMessage, safeReason)
+                        .set(Video::getReviewerId, AI_SYSTEM_USER_ID)
+                        .set(Video::getReviewTime, now);
                 videoService.update(null, uw);
             }
             case DOCUMENT -> {
                 LambdaUpdateWrapper<Document> uw = new LambdaUpdateWrapper<>();
                 uw.eq(Document::getId, targetId)
                         .eq(Document::getIsDelete, 0)
-                        .set(Document::getIsDelete, 1);
+                        .set(Document::getReviewStatus, ReviewStatusEnum.REJECT.getValue())
+                        .set(Document::getReviewMessage, safeReason)
+                        .set(Document::getReviewerId, AI_SYSTEM_USER_ID)
+                        .set(Document::getReviewTime, now);
                 documentService.update(null, uw);
             }
             default -> { log.warn("暂不支持的类型: {}", targetType); }

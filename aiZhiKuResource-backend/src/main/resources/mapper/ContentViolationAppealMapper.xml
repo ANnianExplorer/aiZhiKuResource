@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.yzh.aizhikuresourcebackend.mapper.ContentViolationAppealMapper">
+
+    <resultMap id="BaseResultMap" type="com.yzh.aizhikuresourcebackend.domain.entity.ContentViolationAppeal">
+            <id property="id" column="id" jdbcType="BIGINT"/>
+            <result property="userId" column="userId" jdbcType="BIGINT"/>
+            <result property="targetType" column="targetType" jdbcType="VARCHAR"/>
+            <result property="targetId" column="targetId" jdbcType="BIGINT"/>
+            <result property="violationLogId" column="violationLogId" jdbcType="BIGINT"/>
+            <result property="spaceId" column="spaceId" jdbcType="BIGINT"/>
+            <result property="reason" column="reason" jdbcType="VARCHAR"/>
+            <result property="status" column="status" jdbcType="VARCHAR"/>
+            <result property="handledBy" column="handledBy" jdbcType="BIGINT"/>
+            <result property="handledAt" column="handledAt" jdbcType="TIMESTAMP"/>
+            <result property="remark" column="remark" jdbcType="VARCHAR"/>
+            <result property="createTime" column="createTime" jdbcType="TIMESTAMP"/>
+            <result property="updateTime" column="updateTime" jdbcType="TIMESTAMP"/>
+            <result property="isDelete" column="isDelete" jdbcType="TINYINT"/>
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id,userId,targetType,
+        targetId,violationLogId,spaceId,reason,
+        status,handledBy,handledAt,
+        remark,createTime,updateTime,
+        isDelete
+    </sql>
+</mapper>

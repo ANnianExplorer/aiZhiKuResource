@@ -1,6 +1,7 @@
 package com.yzh.aizhikuresourcebackend.domain.vo.video;
 
 import com.yzh.aizhikuresourcebackend.domain.entity.Video;
+import com.yzh.aizhikuresourcebackend.domain.enums.ReviewStatusEnum;
 import com.yzh.aizhikuresourcebackend.domain.vo.tag.TagVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.user.UserVO;
 import lombok.Data;
@@ -10,6 +11,7 @@ import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 视频 VO（返回给前端）
@@ -39,6 +41,17 @@ public class VideoVO implements Serializable {
     private String transcodeStatus;    // pending / processing / completed / failed
     private Integer reviewStatus;
     private String reviewMessage;      // 审核不通过时告知原因（对齐 Picture 字段）
+
+    /**
+     * AI 系统用户 ID（seed_ai_system_user.sql；内容安全违规标记的审核人，仅内部判定用）
+     */
+    private static final long AI_SYSTEM_USER_ID = 1L;
+
+    /**
+     * ⚠️ 2026-08-07 前端共享申请提示用：内容安全违规标记（AI 系统用户审核拒绝）→ true，禁止申请共享。
+     * 后端判定（不暴露审核人 ID，避免泄露 AI 审核身份）；人工拒绝的资源为 false（允许改后重审）。
+     */
+    private Boolean shareForbidden;
     private String visibility;         // private / shared
     private Date publishTime;          // 审核通过后公开时间（对齐 Picture 字段）
     private Date createTime;
@@ -87,6 +100,10 @@ public class VideoVO implements Serializable {
         if (video == null) return null;
         VideoVO vo = new VideoVO();
         BeanUtils.copyProperties(video, vo);
+        // ⚠️ 2026-08-07：内容安全违规标记（reviewStatus=REJECT 且审核人为 AI 系统用户 1L）→ 禁止申请共享
+        // 只暴露布尔标记，不暴露审核人 ID（ReviewServiceImpl.fillReviewInfo 同源判定）
+        vo.setShareForbidden(Objects.equals(video.getReviewStatus(), ReviewStatusEnum.REJECT.getValue())
+                && Objects.equals(video.getReviewerId(), AI_SYSTEM_USER_ID));
         // transcodeTaskId 即云点播的 fileId，前端 TCPlayer 需要
         vo.setVodFileId(video.getTranscodeTaskId());
         // tags 存在 resource_tag 表，不在实体里，由 Service 负责填充

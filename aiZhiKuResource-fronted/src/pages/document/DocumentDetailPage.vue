@@ -149,7 +149,7 @@
     <ShareModal ref="shareModalRef" title="分享文档" :link="shareLink || ''" />
     <ShareSpaceModal
       :visible="shareSpaceVisible"
-      biz-type="document"
+      :biz-type="RESOURCE_TYPE.DOCUMENT"
       :biz-id="doc.id"
       :source-space-id="doc.spaceId"
       :resource-title="doc.title || ''"
@@ -322,7 +322,7 @@ const doShare = () => {
 const fetchCrossSpaceShareCheck = async () => {
   if (!doc.value.id) return
   try {
-    const res = await checkCrossSpaceShare({ bizType: 'document', bizId: doc.value.id })
+    const res = await checkCrossSpaceShare({ bizType: RESOURCE_TYPE.DOCUMENT, bizId: doc.value.id })
     if (res.data.code === 0 && res.data.data) {
       crossSpaceShareInfo.value = res.data.data
     }

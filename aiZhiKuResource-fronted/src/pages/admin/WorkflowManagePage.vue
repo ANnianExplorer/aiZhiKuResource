@@ -205,6 +205,7 @@ import { useRoute } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { workflowApprovalPage, getWorkflowStats } from '@/api/adminWorkflowController'
 import { WF_ACTION_COLOR_MAP, WF_ACTION_MAP, WF_APPROVER_TYPE_MAP, WF_APPROVER_TYPE_ENUM, WF_STATUS_ENUM } from '@/constants/workflow'
+import { RESOURCE_TYPE } from '@/constants/resource'
 import WorkflowInstanceTable from '@/components/workflow/WorkflowInstanceTable.vue'
 import WorkflowDetailDrawer from '@/components/workflow/WorkflowDetailDrawer.vue'
 import dayjs from 'dayjs'
@@ -218,7 +219,7 @@ onMounted(() => {
   fetchStats()
   const tt = route.query.targetType
   const tid = route.query.targetId
-  if (tt && typeof tt === 'string' && ['picture', 'document', 'video'].includes(tt)) {
+  if (tt && typeof tt === 'string' && [RESOURCE_TYPE.PICTURE, RESOURCE_TYPE.DOCUMENT, RESOURCE_TYPE.VIDEO].includes(tt)) {
     routeQueryTargetType.value = tt
   }
   if (tid && typeof tid === 'string' && tid) {

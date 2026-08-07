@@ -17,6 +17,7 @@ import * as pictureController from './pictureController'
 import * as resourceInteractionController from './resourceInteractionController'
 import * as favoriteFolderController from './favoriteFolderController'
 import * as documentController from './documentController'
+import * as contentViolationLogController from './contentViolationLogController'
 import * as commentLikeController from './commentLikeController'
 import * as commentController from './commentController'
 import * as adminCommentController from './adminCommentController'
@@ -25,6 +26,8 @@ import * as adminWorkflowController from './adminWorkflowController'
 import * as adminUserController from './adminUserController'
 import * as adminSensitiveWordController from './adminSensitiveWordController'
 import * as adminResourceInteractionController from './adminResourceInteractionController'
+import * as adminContentViolationController from './adminContentViolationController'
+import * as adminAiAuditController from './adminAiAuditController'
 export default {
   workflowController,
   wechatController,
@@ -41,6 +44,7 @@ export default {
   resourceInteractionController,
   favoriteFolderController,
   documentController,
+  contentViolationLogController,
   commentLikeController,
   commentController,
   adminCommentController,
@@ -49,4 +53,6 @@ export default {
   adminUserController,
   adminSensitiveWordController,
   adminResourceInteractionController,
+  adminContentViolationController,
+  adminAiAuditController,
 }

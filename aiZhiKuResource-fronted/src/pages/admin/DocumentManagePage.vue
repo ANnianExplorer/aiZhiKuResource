@@ -14,6 +14,10 @@
           <a-form-item label="关键词">
             <a-input v-model:value="searchParams.searchText" placeholder="标题或描述" allow-clear />
           </a-form-item>
+          <!-- 资源 ID 精确筛选：雪花 ID 超 JS 安全整数（2^53），保持字符串传输（Number() 精度丢失） -->
+          <a-form-item label="资源 ID">
+            <a-input v-model:value="searchParams.id" placeholder="资源 ID（精确匹配）" allow-clear />
+          </a-form-item>
           <a-form-item label="格式">
             <a-select v-model:value="searchParams.fileFormat" :options="DOC_FORMAT_OPTIONS" placeholder="全部" allow-clear style="min-width: 120px" />
           </a-form-item>
@@ -35,6 +39,10 @@
         <a-form layout="inline" :model="searchParams" @finish="doSearch">
           <a-form-item label="关键词">
             <a-input v-model:value="searchParams.searchText" placeholder="标题或描述" allow-clear />
+          </a-form-item>
+          <!-- 资源 ID 精确筛选：雪花 ID 超 JS 安全整数（2^53），保持字符串传输 -->
+          <a-form-item label="资源 ID">
+            <a-input v-model:value="searchParams.id" placeholder="资源 ID（精确匹配）" allow-clear />
           </a-form-item>
           <a-form-item label="空间 ID">
             <a-input v-model:value="searchParams.spaceId" placeholder="空间 ID" allow-clear />
@@ -87,7 +95,7 @@
             <a-button
               v-if="record.reviewStatus === DOC_REVIEW_STATUS_ENUM.REVIEWING"
               type="link"
-              @click="goToWorkflowApproval('document', record.id)"
+              @click="goToWorkflowApproval(RESOURCE_TYPE.DOCUMENT, record.id)"
             >
               去审批
             </a-button>
@@ -95,6 +103,7 @@
             <a-popconfirm title="确认删除？" @confirm="handleDelete(record)">
               <a-button type="link" danger>删除</a-button>
             </a-popconfirm>
+            <a-button type="link" @click="goViolationLog(record)">违规记录</a-button>
           </a-space>
         </template>
       </template>
@@ -103,8 +112,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import {
   DOC_FORMAT_OPTIONS,
@@ -112,13 +121,14 @@ import {
   DOC_REVIEW_STATUS_MAP,
   DOC_REVIEW_STATUS_OPTIONS,
 } from '@/constants/document'
-import { RESOURCE_VISIBILITY_MAP } from '@/constants/resource'
+import { RESOURCE_TYPE, RESOURCE_VISIBILITY_MAP } from '@/constants/resource'
 import { deleteDocument, getDocumentList } from '@/api/documentController'
 import { listCategoryTree } from '@/api/categoryController'
 import { listTags } from '@/api/tagController'
 import '@/components/document/document.css'
 
 const router = useRouter()
+const route = useRoute()
 
 const activeTab = ref<'public' | 'space'>('public')
 const dataList = ref<API.Document[]>([])
@@ -199,12 +209,21 @@ const reviewColor = (status?: number) => {
 
 const fetchData = async () => {
   const params: API.DocumentQueryRequest = { ...searchParams }
-  if (activeTab.value === 'public') {
-    params.bePublic = true
+  // id 精确跳转（从 AI 审核记录页）：spaceId 有值 → 限定该空间（tab 已切空间文档）；无值 → 豁免空间范围
+  if (searchParams.id && !searchParams.spaceId) {
+    params.bePublic = false
     params.beSpace = false
-  } else {
+  } else if (searchParams.id) {
     params.bePublic = false
     params.beSpace = true
+  } else {
+    if (activeTab.value === 'public') {
+      params.bePublic = true
+      params.beSpace = false
+    } else {
+      params.bePublic = false
+      params.beSpace = true
+    }
   }
   const res = await getDocumentList(params)
   if (res.data.code === 0 && res.data.data) {
@@ -217,10 +236,17 @@ const fetchData = async () => {
 
 const doTabChange = () => {
   searchParams.current = 1
+  // 退出 id 精确跳转，恢复正常列表浏览
+  searchParams.id = undefined
   fetchData()
 }
 
 const doSearch = () => {
+  // 资源 ID 仅接受纯数字（避免非数字字符串隐式转换查空）
+  if (searchParams.id && !/^\d+$/.test(searchParams.id)) {
+    message.warning('资源 ID 必须为数字')
+    return
+  }
   searchParams.current = 1
   fetchData()
 }
@@ -235,6 +261,14 @@ const goToWorkflowApproval = (bizType: string, bizId?: number) => {
   router.push({
     path: '/admin/workflowManage',
     query: { targetType: bizType, targetId: String(bizId ?? '') },
+  })
+}
+
+// 跳转违规日志页（双向闭环：资源页 → 记录页，按类型+ID 预筛）
+const goViolationLog = (record: API.Document) => {
+  router.push({
+    path: '/admin/contentViolation',
+    query: { targetType: RESOURCE_TYPE.DOCUMENT, targetId: String(record.id) },
   })
 }
 
@@ -259,8 +293,26 @@ const loadTagSuggestions = async () => {
   } catch { /* 降级 */ }
 }
 
+// 支持从违规日志/AI 审核记录跳转预筛：?id=xxx&spaceId=xxx（雪花 ID 字符串直传防精度丢失）
+// ⚠️ 必须 watch 而非 onMounted：组件复用（已挂载后再次跳转，同路由不同 query）时 onMounted 不触发，
+// 预筛失效（tab 不切、ID 不填）。watch immediate 覆盖首次挂载与后续跳转。
+watch(
+  () => route.query,
+  () => {
+    const queryId = route.query.id
+    searchParams.id = typeof queryId === 'string' && /^\d+$/.test(queryId) ? queryId : undefined
+    // 空间资源跳转：切到"空间文档" tab + 预填空间 ID
+    const querySpaceId = route.query.spaceId
+    if (typeof querySpaceId === 'string' && /^\d+$/.test(querySpaceId)) {
+      activeTab.value = 'space'
+      searchParams.spaceId = querySpaceId
+    }
+    fetchData()
+  },
+  { immediate: true },
+)
+
 onMounted(() => {
-  fetchData()
   loadCategoryTree()
   loadCategoryOptions()
   loadTagSuggestions()

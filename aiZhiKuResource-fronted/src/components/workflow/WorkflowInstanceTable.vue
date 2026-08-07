@@ -23,11 +23,8 @@
           placeholder="全部"
           allow-clear
           style="min-width: 100px"
-        >
-          <a-select-option value="picture">图片</a-select-option>
-          <a-select-option value="document">文档</a-select-option>
-          <a-select-option value="video">视频</a-select-option>
-        </a-select>
+          :options="RESOURCE_TYPE_OPTIONS"
+        />
       </a-form-item>
 
       <a-form-item label="关键词" v-if="false">
@@ -126,9 +123,56 @@
           <WorkflowStatusTag :status="record.status || ''" />
         </template>
 
+        <!-- AI 预审（仅系统管理员——AI 预审信息权限门控；悬停弹出详情卡片 + 点击跳转 AI 审核记录页） -->
+        <template v-if="column.dataIndex === 'aiVerdict'">
+          <a-tooltip
+            v-if="record.aiVerdict"
+            placement="top"
+            :mouse-enter-delay="0.15"
+            overlay-class-name="ai-verdict-tooltip"
+          >
+            <template #title>
+              <div class="ai-verdict-tip">
+                <div class="tip-head">
+                  <span class="tip-head-title">AI 预审</span>
+                  <a-tag :color="wfAiVerdictTagType(record.aiVerdict)" size="small">
+                    {{ WF_AI_VERDICT_MAP[record.aiVerdict] || record.aiVerdict }}
+                  </a-tag>
+                </div>
+                <div v-if="record.aiSuggestion" class="tip-row">
+                  <span class="tip-label">建议</span>
+                  <span class="tip-value tip-value-blue">{{ record.aiSuggestion }}</span>
+                </div>
+                <div v-if="record.aiAvgConfidence != null" class="tip-row">
+                  <span class="tip-label">置信度</span>
+                  <span class="tip-value tip-value-purple">{{ record.aiAvgConfidence }}</span>
+                </div>
+                <div v-if="record.aiAuditSummary" class="tip-summary">{{ record.aiAuditSummary }}</div>
+                <div class="tip-footer" @click="goAiAuditRecord(record)">查看审核记录 →</div>
+              </div>
+            </template>
+            <a-tag
+              :color="wfAiVerdictTagType(record.aiVerdict)"
+              size="small"
+              class="ai-verdict-tag"
+              @click="goAiAuditRecord(record)"
+            >
+              {{ WF_AI_VERDICT_MAP[record.aiVerdict] || record.aiVerdict }}
+            </a-tag>
+          </a-tooltip>
+          <a-tooltip v-else placement="top" :mouse-enter-delay="0.15" title="该实例未触发 AI 审核（跨空间共享场景属预期）">
+            <a-tag size="small" color="default">未 AI 审核</a-tag>
+          </a-tooltip>
+        </template>
+
         <!-- 当前步骤 -->
         <template v-if="column.dataIndex === 'currentStepName'">
+          <!-- pending：正常显示当前待审步骤 -->
           <span v-if="record.status === WF_STATUS_ENUM.PENDING && record.currentStepName">
+            {{ record.currentStepName }}
+          </span>
+          <!-- 非 pending：弱化显示最后步骤名（后端按 currentStep 保留的最后序号解析） -->
+          <span v-else-if="record.currentStepName" class="last-step" :title="`最后步骤：${record.currentStepName}`">
             {{ record.currentStepName }}
           </span>
           <span v-else>-</span>
@@ -196,11 +240,12 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref, watch, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { FileOutlined } from '@ant-design/icons-vue'
 import { listWorkflowInstances, approve, cancelPendingWorkflow1 as cancelForceWorkflow } from '@/api/adminWorkflowController'
-import { WF_STATUS_MAP, WF_SPACE_SCOPE_OPTIONS, WF_STATUS_ENUM } from '@/constants/workflow'
-import { RESOURCE_TYPE_LABEL } from '@/constants/resource'
+import { WF_STATUS_MAP, WF_SPACE_SCOPE_OPTIONS, WF_STATUS_ENUM, WF_AI_VERDICT_MAP, wfAiVerdictTagType } from '@/constants/workflow'
+import { RESOURCE_TYPE, RESOURCE_TYPE_LABEL, RESOURCE_TYPE_OPTIONS } from '@/constants/resource'
 import { isBrowserLoadableUrl } from '@/utils/documentCover'
 import { useLoginUserStore } from '@/stores/useLoginUserStore'
 import WorkflowStatusTag from './WorkflowStatusTag.vue'
@@ -209,9 +254,9 @@ import WorkflowDetailDrawer from './WorkflowDetailDrawer.vue'
 import dayjs from 'dayjs'
 
 const WF_BIZ_TYPE_MAP: Record<string, string> = {
-  picture: RESOURCE_TYPE_LABEL['picture'],
-  document: RESOURCE_TYPE_LABEL['document'],
-  video: RESOURCE_TYPE_LABEL['video'],
+  [RESOURCE_TYPE.PICTURE]: RESOURCE_TYPE_LABEL[RESOURCE_TYPE.PICTURE],
+  [RESOURCE_TYPE.DOCUMENT]: RESOURCE_TYPE_LABEL[RESOURCE_TYPE.DOCUMENT],
+  [RESOURCE_TYPE.VIDEO]: RESOURCE_TYPE_LABEL[RESOURCE_TYPE.VIDEO],
 }
 
 const emit = defineEmits<{
@@ -227,6 +272,16 @@ const props = defineProps<{
 }>()
 
 const loginUserStore = useLoginUserStore()
+const router = useRouter()
+
+// AI 预审列点击 → 跳转 AI 审核记录页并按资源预筛（记录页 onMounted 读 query 参数）
+const goAiAuditRecord = (record: API.WorkflowInstanceVO) => {
+  if (!record.bizType || !record.bizId) return
+  router.push({
+    path: '/admin/aiAuditRecord',
+    query: { targetType: record.bizType, targetId: String(record.bizId) },
+  })
+}
 
 // 搜索表单
 const initialStatus = props.defaultStatus
@@ -280,6 +335,8 @@ const tableColumns = computed(() => {
   }
   cols.push(
     { title: '当前状态', dataIndex: 'status', key: 'status', width: 100 },
+    // AI 预审列：仅系统管理员（scope=admin）可见——AI 预审信息权限门控（决策 2026-08-06）
+    ...(props.scope === 'admin' ? [{ title: 'AI 预审', dataIndex: 'aiVerdict', key: 'aiVerdict', width: 110 }] : []),
     { title: '当前步骤', dataIndex: 'currentStepName', key: 'currentStepName', width: 150 },
     { title: '申请时间', dataIndex: 'createTime', key: 'createTime', width: 140 },
     { title: '更新时间', dataIndex: 'updateTime', key: 'updateTime', width: 140 },
@@ -472,5 +529,116 @@ onMounted(() => {
   gap: 8px;
   font-size: 13px;
   color: var(--az-text-primary);
+}
+
+/* 已完成实例的最后步骤名（弱化，悬停 title 提示） */
+.last-step {
+  font-size: 12px;
+  color: var(--az-text-tertiary);
+}
+</style>
+
+<!-- AI 预审列悬停弹出：tooltip 内容 teleport 到 body，scoped 样式不生效，需全局（非 scoped）样式 -->
+<style>
+/* 卡片：白底主题风格（替换 antd 默认黑底），带边框阴影圆角 */
+.ai-verdict-tooltip .ant-tooltip-inner {
+  max-width: 380px;
+  background: #ffffff;
+  border-radius: 12px;
+  padding: 12px 14px;
+  border: 1px solid rgba(95, 127, 109, 0.18);
+  box-shadow: 0 10px 30px rgba(30, 45, 38, 0.18);
+  color: var(--az-text-primary);
+}
+
+/* 箭头与卡片同色（antd 5：--antd-arrow-background-color 变量 + ::before 兜底） */
+.ai-verdict-tooltip .ant-tooltip-arrow {
+  --antd-arrow-background-color: #ffffff;
+}
+.ai-verdict-tooltip .ant-tooltip-arrow::before {
+  background: #ffffff !important;
+}
+
+.ai-verdict-tooltip .ai-verdict-tip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* 头部：标题 + 裁决标签 */
+.ai-verdict-tooltip .tip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(95, 127, 109, 0.14);
+}
+.ai-verdict-tooltip .tip-head-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--az-text-secondary);
+  letter-spacing: 0.08em;
+}
+.ai-verdict-tooltip .tip-head .ant-tag {
+  margin: 0;
+}
+
+.ai-verdict-tooltip .tip-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.ai-verdict-tooltip .tip-label {
+  flex-shrink: 0;
+  font-size: 11.5px;
+  color: var(--az-text-tertiary);
+  letter-spacing: 0.04em;
+}
+.ai-verdict-tooltip .tip-value-blue {
+  color: #1677ff;
+}
+.ai-verdict-tooltip .tip-value-purple {
+  color: #722ed1;
+  font-weight: 600;
+}
+
+/* 摘要：浅绿底块 + 滚动 */
+.ai-verdict-tooltip .tip-summary {
+  padding: 8px 10px;
+  background: rgba(95, 127, 109, 0.08);
+  border-radius: 8px;
+  border: 1px solid rgba(95, 127, 109, 0.14);
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--az-text-secondary);
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 150px;
+  overflow: auto;
+}
+
+/* 尾部：跳转链接 */
+.ai-verdict-tooltip .tip-footer {
+  padding-top: 8px;
+  border-top: 1px dashed rgba(95, 127, 109, 0.25);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--az-accent-strong);
+  text-align: right;
+  cursor: pointer;
+}
+.ai-verdict-tooltip .tip-footer:hover {
+  text-decoration: underline;
+}
+
+/* 列表内裁决标签可点击跳转 */
+.ai-verdict-tag {
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+.ai-verdict-tag:hover {
+  opacity: 0.75;
 }
 </style>

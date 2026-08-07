@@ -70,6 +70,10 @@
           <a-form-item label="关键词">
             <a-input v-model:value="searchParams.searchText" placeholder="从名称和简介搜索" allow-clear />
           </a-form-item>
+          <!-- 资源 ID 精确筛选：雪花 ID 超 JS 安全整数（2^53），保持字符串传输（Number() 精度丢失） -->
+          <a-form-item label="资源 ID">
+            <a-input v-model:value="searchParams.id" placeholder="资源 ID（精确匹配）" allow-clear />
+          </a-form-item>
           <a-form-item label="类型">
             <a-auto-complete v-model:value="searchParams.category" placeholder="请输入分类" allowClear :options="categoryOptions" />
           </a-form-item>
@@ -94,6 +98,10 @@
         <a-form layout="inline" :model="searchParams" @finish="doSearch">
           <a-form-item label="关键词">
             <a-input v-model:value="searchParams.searchText" placeholder="从名称和简介搜索" allow-clear />
+          </a-form-item>
+          <!-- 资源 ID 精确筛选：雪花 ID 超 JS 安全整数（2^53），保持字符串传输 -->
+          <a-form-item label="资源 ID">
+            <a-input v-model:value="searchParams.id" placeholder="资源 ID（精确匹配）" allow-clear />
           </a-form-item>
           <!-- 新增空间维度的搜索 -->
           <a-form-item label="空间 ID">
@@ -213,7 +221,7 @@
               v-if="record.reviewStatus === PIC_REVIEW_STATUS_ENUM.REVIEWING"
               type="link"
               size="small"
-              @click="goToWorkflowApproval('picture', record.id)"
+              @click="goToWorkflowApproval(RESOURCE_TYPE.PICTURE, record.id)"
             >
               去审批
             </a-button>
@@ -228,6 +236,7 @@
             >
               <a-button danger size="small">删除</a-button>
             </a-popconfirm>
+            <a-button type="link" size="small" @click="goViolationLog(record)">违规记录</a-button>
           </a-space>
         </template>
       </template>
@@ -236,7 +245,7 @@
 </template>
 <script lang="ts" setup>
 import { useRoute, useRouter } from 'vue-router'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import {
   deletePicture,
   getPictureList,
@@ -249,7 +258,7 @@ import {
   PIC_REVIEW_STATUS_MAP,
   PIC_REVIEW_STATUS_OPTIONS,
 } from '@/constants/picture'
-import { RESOURCE_VISIBILITY_MAP } from '@/constants/resource'
+import { RESOURCE_TYPE, RESOURCE_VISIBILITY_MAP } from '@/constants/resource'
 import dayjs from 'dayjs'
 
 const route = useRoute()
@@ -423,6 +432,8 @@ const activeTab = ref<'public' | 'space'>('public')
 const doTabChange = (key: string) => {
   // 切换选项卡时重置页码
   searchParams.current = 1
+  // 退出 id 精确跳转，恢复正常列表浏览
+  searchParams.id = undefined
   // 触发刷新
   fetchData()
 }
@@ -434,7 +445,12 @@ const fetchData = async () => {
   // 这里必须要显式地给 nullSpaceId 赋值（或删除），避免缓存残留
   const params: API.PictureQueryRequest = { ...searchParams }
 
-  if (activeTab.value === 'space') {
+  if (searchParams.id) {
+    // id 精确跳转（从 AI 审核记录页等入口）：spaceId 有值 → 限定该空间（tab 已切私有空间）；无值 → 豁免空间范围
+    // 不禁 reviewStatus（跳转目标可能是审核中/被拒资源）
+    params.bePublic = false
+    params.beSpace = !!searchParams.spaceId
+  } else if (activeTab.value === 'space') {
     // 公共图库：必须确保 spaceId 被置空，且带上 nullSpaceId 标识
     params.bePublic = false
     params.beSpace = true
@@ -464,10 +480,26 @@ const fetchData = async () => {
 // }
 
 // 页面加载时获取数据，请求一次
+// 支持从违规日志/AI 审核记录跳转预筛：?id=xxx&spaceId=xxx（雪花 ID 字符串直传防精度丢失）
+// ⚠️ 必须 watch 而非 onMounted：组件复用（已挂载后再次跳转，同路由不同 query）时 onMounted 不触发，
+// 预筛失效（tab 不切、ID 不填）。watch immediate 覆盖首次挂载与后续跳转。
+watch(
+  () => route.query,
+  () => {
+    const queryId = route.query.id
+    searchParams.id = typeof queryId === 'string' && /^\d+$/.test(queryId) ? queryId : undefined
+    // 空间资源跳转：切到"私有空间" tab + 预填空间 ID
+    const querySpaceId = route.query.spaceId
+    if (typeof querySpaceId === 'string' && /^\d+$/.test(querySpaceId)) {
+      activeTab.value = 'space'
+      searchParams.spaceId = querySpaceId
+    }
+    fetchData()
+  },
+  { immediate: true },
+)
+
 onMounted(() => {
-  const queryId = route.query.id
-  if (queryId) searchParams.id = queryId
-  fetchData()
   getTagAndCategoryList()
   loadCategoryTree()
   loadTagSuggestions()
@@ -493,6 +525,11 @@ const doTableChange = (page: any) => {
 
 // 搜索数据
 const doSearch = () => {
+  // 资源 ID 仅接受纯数字（避免非数字字符串隐式转换查空）
+  if (searchParams.id && !/^\d+$/.test(searchParams.id)) {
+    message.warning('资源 ID 必须为数字')
+    return
+  }
   // 重置页码
   searchParams.current = 1
   fetchData()
@@ -518,6 +555,14 @@ const goToWorkflowApproval = (bizType: string, bizId?: number) => {
   router.push({
     path: '/admin/workflowManage',
     query: { targetType: bizType, targetId: String(bizId ?? '') },
+  })
+}
+
+// 跳转违规日志页（双向闭环：资源页 → 记录页，按类型+ID 预筛）
+const goViolationLog = (record: API.Picture) => {
+  router.push({
+    path: '/admin/contentViolation',
+    query: { targetType: RESOURCE_TYPE.PICTURE, targetId: String(record.id) },
   })
 }
 // const reviewerNameMap = reactive<Record<number, string>>({})

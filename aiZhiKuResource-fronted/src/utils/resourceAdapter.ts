@@ -15,7 +15,7 @@ const getPictureMetaText = (picture: API.PictureVO) => {
 export const pictureToResourceCard = (picture: API.PictureVO): ResourceCardModel<API.PictureVO> => {
   return {
     id: picture.id,
-    type: 'picture',
+    type: RESOURCE_TYPE.PICTURE,
     title: picture.name || '未命名资源',
     description: picture.introduction || '暂无简介，后续可在详情页完善资源描述。',
     coverUrl: picture.thumbnailUrl || picture.accessUrl || picture.url || defaultLogo,
@@ -50,7 +50,7 @@ const getDocumentMetaText = (doc: API.DocumentVO): string => {
 
 export const documentToResourceCard = (doc: API.DocumentVO): ResourceCardModel<API.DocumentVO> => ({
   id: doc.id,
-  type: 'document',
+  type: RESOURCE_TYPE.DOCUMENT,
   title: doc.title || '未命名文档',
   description: doc.description || '暂无简介',
   coverUrl: getDocumentCoverUrl(doc),

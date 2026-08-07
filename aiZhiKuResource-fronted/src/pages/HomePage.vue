@@ -51,9 +51,9 @@
       />
       <div class="resource-types">
         <button class="type-item" :class="{ active: activeResourceType === 'all' }" @click="switchResourceType('all')">全部</button>
-        <button class="type-item" :class="{ active: activeResourceType === 'picture' }" @click="switchResourceType('picture')">图片</button>
-        <button class="type-item" :class="{ active: activeResourceType === 'document' }" @click="switchResourceType('document')">文档</button>
-        <button class="type-item" :class="{ active: activeResourceType === 'video' }" @click="switchResourceType('video')">视频</button>
+        <button class="type-item" :class="{ active: activeResourceType === RESOURCE_TYPE.PICTURE }" @click="switchResourceType(RESOURCE_TYPE.PICTURE)">图片</button>
+        <button class="type-item" :class="{ active: activeResourceType === RESOURCE_TYPE.DOCUMENT }" @click="switchResourceType(RESOURCE_TYPE.DOCUMENT)">文档</button>
+        <button class="type-item" :class="{ active: activeResourceType === RESOURCE_TYPE.VIDEO }" @click="switchResourceType(RESOURCE_TYPE.VIDEO)">视频</button>
       </div>
     </section>
 
@@ -137,11 +137,11 @@
         <h2 class="az-section-title">推荐资源</h2>
         <p class="az-muted">
           {{
-            activeResourceType === 'document'
+            activeResourceType === RESOURCE_TYPE.DOCUMENT
               ? '文档资源列表'
-              : activeResourceType === 'video'
+              : activeResourceType === RESOURCE_TYPE.VIDEO
                 ? '视频资源列表'
-                : activeResourceType === 'picture'
+                : activeResourceType === RESOURCE_TYPE.PICTURE
                   ? '图片资源列表'
                   : '图片、文档与视频混合展示（分页为近似）'
           }}
@@ -152,16 +152,16 @@
       </div>
     </section>
 
-    <PictureList v-if="activeResourceType === 'picture'" :dataList="dataList" :loading="loading" :show-op="true" />
+    <PictureList v-if="activeResourceType === RESOURCE_TYPE.PICTURE" :dataList="dataList" :loading="loading" :show-op="true" />
     <DocumentList
-      v-else-if="activeResourceType === 'document'"
+      v-else-if="activeResourceType === RESOURCE_TYPE.DOCUMENT"
       :data-list="documentDataList"
       :loading="loading"
       :show-op="true"
       nav-from="home"
     />
     <VideoList
-      v-else-if="activeResourceType === 'video'"
+      v-else-if="activeResourceType === RESOURCE_TYPE.VIDEO"
       :data-list="videoDataList"
       :loading="loading"
       :show-op="true"
@@ -204,6 +204,7 @@ import TagExplorer from '@/components/tag/TagExplorer.vue'
 import { mergeResourceCards } from '@/utils/resourceAdapter'
 import { getDocumentCoverUrl } from '@/utils/documentCover'
 import { showComingSoon } from '@/utils/featureFlag'
+import { RESOURCE_TYPE } from '@/constants/resource'
 import type { ResourceCardModel } from '@/types/resource'
 import { useRoute } from 'vue-router'
 import defaultLogo from '@/assets/logo.png'
@@ -229,21 +230,21 @@ const loading = ref(true)
 const resourceSectionRef = ref<HTMLElement | null>(null)
 
 const heroTitle = computed(() => {
-  if (activeResourceType.value === 'document') {
+  if (activeResourceType.value === RESOURCE_TYPE.DOCUMENT) {
     return documentDataList.value[0]?.name || '高质量资源封面'
   }
-  if (activeResourceType.value === 'picture') {
+  if (activeResourceType.value === RESOURCE_TYPE.PICTURE) {
     return dataList.value[0]?.name || '高质量资源封面'
   }
   return mixedResourceList.value[0]?.title || '高质量资源封面'
 })
 
 const heroImage = computed(() => {
-  if (activeResourceType.value === 'document') {
+  if (activeResourceType.value === RESOURCE_TYPE.DOCUMENT) {
     const doc = documentDataList.value[0]
     return getDocumentCoverUrl(doc)
   }
-  if (activeResourceType.value === 'picture') {
+  if (activeResourceType.value === RESOURCE_TYPE.PICTURE) {
     return dataList.value[0]?.thumbnailUrl || dataList.value[0]?.url || defaultLogo
   }
   return mixedResourceList.value[0]?.coverUrl || defaultLogo
@@ -323,11 +324,11 @@ const buildDocumentQueryParams = (): API.DocumentQueryRequest => {
 }
 
 const fetchData = async () => {
-  if (activeResourceType.value === 'document') {
+  if (activeResourceType.value === RESOURCE_TYPE.DOCUMENT) {
     await fetchDocumentData()
     return
   }
-  if (activeResourceType.value === 'video') {
+  if (activeResourceType.value === RESOURCE_TYPE.VIDEO) {
     await fetchVideoData()
     return
   }

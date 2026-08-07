@@ -25,6 +25,12 @@ public class AuditContext implements Serializable {
     private String auditPhase;
 
     /**
+     * 关联的工作流实例 ID（share_apply 每次申请一个实例 → 审核历史幂等键；
+     * upload 等无实例路径为 null，幂等退回 auditPhase）
+     */
+    private Long workflowInstanceId;
+
+    /**
      * 资源访问 URL（图片/视频封面/文档封面）
      */
     private String resourceUrl;

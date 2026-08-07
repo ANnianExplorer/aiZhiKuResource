@@ -90,6 +90,8 @@ import {
   TagsOutlined,
   TeamOutlined,
   UserOutlined,
+  WarningOutlined,
+  RollbackOutlined,
 } from '@ant-design/icons-vue'
 import { message } from 'ant-design-vue'
 import { userLogout } from '@/api/userController'
@@ -153,10 +155,19 @@ const menuGroups = [
       { path: '/admin/workflowDefinitionManage', label: '工作流定义', icon: SettingOutlined },
     ],
   },
+  {
+    key: 'aiAudit',
+    label: 'AI 审核',
+    children: [
+      { path: '/admin/aiAuditRecord', label: '审批-审核记录', icon: RobotOutlined },
+      { path: '/admin/aiAudit/stats', label: '审批-审核统计', icon: BarChartOutlined },
+      { path: '/admin/contentViolation', label: '上传违规日志', icon: WarningOutlined },
+      { path: '/admin/contentViolationAppeal', label: '上传复核申请', icon: RollbackOutlined },
+    ],
+  },
 ]
 
 const bottomItems = [
-  { path: '/admin/aiAudit', label: 'AI 审核', icon: RobotOutlined, disabled: true },
   { path: '/admin/systemMonitor', label: '系统监控', icon: SettingOutlined, disabled: true },
 ]
 

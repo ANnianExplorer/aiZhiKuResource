@@ -259,10 +259,12 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
 
         // Layer 0：新文件落库后触发内容安全扫描（覆盖首次上传 + 换文件重传；
         // 编辑元数据不换文件，不再重复扫——见旧 editPicture 的 scanAsync 移除）
+        // ⚠️ 2026-08-07 修复：纯 COS key 转公网访问 URL（resolveAccessUrl：公开→CDN 直链 / 私有→预签名 2h / 外部→直通），
+        //    否则 IMS 云端无法下载图片（ResourceUnavailable.ImageDownloadError 截图复现）
         contentSafetyScanService.scanAsync(
                 ResourceTypeEnum.PICTURE.getValue(),
                 picture.getId(),
-                List.of(picture.getUrl()),
+                List.of(fileAccessService.resolveAccessUrl(picture.getUrl(), reviewService.isResourcePublic(picture))),
                 "image"
         );
 
@@ -810,7 +812,10 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         queryWrapper.eq(ObjectUtil.isNotEmpty(spaceId), "spaceId", spaceId);
         queryWrapper.isNull(isPublic, "spaceId");// 如果是公共图库，则spaceId为null
         queryWrapper.eq(ObjectUtil.isNotEmpty(visibility), "visibility", visibility);
-        queryWrapper.isNull(isSpace, "reviewerName");// 私有图库，不需要审核人，则reviewerName为null
+        // ⚠️ 2026-08-07 修复：原 isNull(isSpace, "reviewerName") 用"无审核人"近似空间图——
+        // 违规图被 AI 标记 reviewerName 后（rejectResource）空间查询被过滤（id+spaceId 组合查不到），
+        // 人工审核过的空间图同样漏查。空间语义 = spaceId 非空，改用 isNotNull
+        queryWrapper.isNotNull(isSpace, "spaceId");// 私有图库：spaceId 非空
         queryWrapper.eq(ObjectUtil.isNotEmpty(picSize), "picSize", picSize);
         queryWrapper.eq(ObjectUtil.isNotEmpty(picWidth), "picWidth", picWidth);
         queryWrapper.eq(ObjectUtil.isNotEmpty(picHeight), "picHeight", picHeight);

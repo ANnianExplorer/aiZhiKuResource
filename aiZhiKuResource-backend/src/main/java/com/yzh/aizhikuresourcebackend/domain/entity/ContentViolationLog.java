@@ -35,6 +35,11 @@ public class ContentViolationLog implements Serializable {
     private Long userId;
 
     /**
+     * 资源所属空间 ID（null = 公共库，2026-08-07 扩表：资源列跳转管理页切私有空间 tab 用）
+     */
+    private Long spaceId;
+
+    /**
      * image / video_cover / video_frame
      */
     private String scanType;
@@ -50,6 +55,16 @@ public class ContentViolationLog implements Serializable {
     private Object riskLabels;
 
     /**
+     * IMS 子标签明细（如 WomenSexyLeg，2026-08-07 扩表：判定原因细节）
+     */
+    private String subLabel;
+
+    /**
+     * IMS 置信度 0~1（如 0.9，2026-08-07 扩表：判定原因细节）
+     */
+    private Double score;
+
+    /**
      * IMS 调用 request_id（对账用）
      */
     private String imsRequestId;
@@ -63,6 +78,12 @@ public class ContentViolationLog implements Serializable {
      * 处置时间
      */
     private Date handledAt;
+
+    /**
+     * Layer 2 复核状态（review 级专用，2026-08-07 消费端）：
+     * pending 待复核 / processing 复核中 / done 已复核；null = 非 review 级
+     */
+    private String recheckStatus;
 
     /**
      * 护回操作人 ID（管理员）

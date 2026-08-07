@@ -21,11 +21,8 @@
               placeholder="全部类型"
               allow-clear
               style="min-width: 130px"
-            >
-              <a-select-option value="picture">图片</a-select-option>
-              <a-select-option value="document">文档</a-select-option>
-              <a-select-option value="video">视频</a-select-option>
-            </a-select>
+              :options="RESOURCE_TYPE_OPTIONS"
+            />
           </a-form-item>
           <a-form-item label="互动类型">
             <a-select
@@ -60,11 +57,8 @@
                 v-model:value="singleStatsParams.targetType"
                 placeholder="选择类型"
                 style="min-width: 120px"
-              >
-                <a-select-option value="picture">图片</a-select-option>
-                <a-select-option value="document">文档</a-select-option>
-                <a-select-option value="video">视频</a-select-option>
-              </a-select>
+                :options="RESOURCE_TYPE_OPTIONS"
+              />
             </a-form-item>
             <a-form-item label="资源ID">
               <a-input v-model:value="singleStatsParams.targetId" placeholder="输入资源ID" allow-clear style="width: 160px" />
@@ -85,11 +79,8 @@
               placeholder="全部类型"
               allow-clear
               style="min-width: 130px"
-            >
-              <a-select-option value="picture">图片</a-select-option>
-              <a-select-option value="document">文档</a-select-option>
-              <a-select-option value="video">视频</a-select-option>
-            </a-select>
+              :options="RESOURCE_TYPE_OPTIONS"
+            />
           </a-form-item>
           <a-form-item>
             <a-button type="primary" html-type="submit">查询列表</a-button>
@@ -106,11 +97,8 @@
               placeholder="全部类型"
               allow-clear
               style="min-width: 130px"
-            >
-              <a-select-option value="picture">图片</a-select-option>
-              <a-select-option value="document">文档</a-select-option>
-              <a-select-option value="video">视频</a-select-option>
-            </a-select>
+              :options="RESOURCE_TYPE_OPTIONS"
+            />
           </a-form-item>
           <a-form-item label="时间范围">
             <a-select v-model:value="topParams.period" style="min-width: 120px">
@@ -137,11 +125,8 @@
               placeholder="全部类型"
               allow-clear
               style="min-width: 130px"
-            >
-              <a-select-option value="picture">图片</a-select-option>
-              <a-select-option value="document">文档</a-select-option>
-              <a-select-option value="video">视频</a-select-option>
-            </a-select>
+              :options="RESOURCE_TYPE_OPTIONS"
+            />
           </a-form-item>
           <a-form-item label="开始日期">
             <a-date-picker v-model:value="trendParams.startDate" format="YYYY-MM-DD" style="width: 150px" />
@@ -174,7 +159,7 @@
             </a-tag>
           </template>
           <template v-if="column.dataIndex === 'targetType'">
-            <a-tag>{{ targetTypeMap[record.targetType] || record.targetType }}</a-tag>
+            <a-tag>{{ RESOURCE_TYPE_LABEL[record.targetType] || record.targetType }}</a-tag>
           </template>
           <template v-if="column.dataIndex === 'createTime'">
             {{ formatTime(record.createTime) }}
@@ -198,7 +183,7 @@
             <span v-else>-</span>
           </template>
           <template v-if="column.dataIndex === 'targetType'">
-            <a-tag>{{ targetTypeMap[record.targetType] || record.targetType }}</a-tag>
+            <a-tag>{{ RESOURCE_TYPE_LABEL[record.targetType] || record.targetType }}</a-tag>
           </template>
           <template v-if="column.dataIndex === 'hotScore'">
             <span class="hot-score">{{ record.hotScore || 0 }}</span>
@@ -226,7 +211,7 @@
             <span v-else>-</span>
           </template>
           <template v-if="column.dataIndex === 'targetType'">
-            <a-tag>{{ targetTypeMap[record.targetType] || record.targetType }}</a-tag>
+            <a-tag>{{ RESOURCE_TYPE_LABEL[record.targetType] || record.targetType }}</a-tag>
           </template>
           <template v-if="column.dataIndex === 'hotScore'">
             <span class="hot-score">{{ record.hotScore || 0 }}</span>
@@ -265,7 +250,7 @@
             <div class="stats-modal-item">
               <span class="stats-modal-label">资源类型</span>
               <span class="stats-modal-value">
-                <a-tag>{{ targetTypeMap[singleStats.targetType] || singleStats.targetType }}</a-tag>
+                <a-tag>{{ RESOURCE_TYPE_LABEL[singleStats.targetType] || singleStats.targetType }}</a-tag>
               </span>
             </div>
             <div class="stats-modal-item">
@@ -343,15 +328,10 @@ import {
   getInteractionTrend,
   syncInteractionCount,
 } from '@/api/adminResourceInteractionController'
+import { RESOURCE_TYPE, RESOURCE_TYPE_LABEL, RESOURCE_TYPE_OPTIONS } from '@/constants/resource'
 
 const activeTab = ref('records')
 const syncLoading = ref(false)
-
-const targetTypeMap: Record<string, string> = {
-  picture: '图片',
-  document: '文档',
-  video: '视频',
-}
 
 const formatTime = (time?: string) => {
   if (!time) return '-'
@@ -410,7 +390,7 @@ const handleRecordTableChange = (page: any) => {
 // 单资源查询
 const showStatsModal = ref(false)
 const singleStatsParams = reactive({
-  targetType: 'picture' as string | undefined,
+  targetType: RESOURCE_TYPE.PICTURE as string | undefined,
   targetId: '' as string,
 })
 const singleStats = ref<API.ResourceInteractionStatsVO | null>(null)

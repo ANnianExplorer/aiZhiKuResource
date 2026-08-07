@@ -2,6 +2,7 @@ package com.yzh.aizhikuresourcebackend.domain.vo.picture;
 
 import cn.hutool.json.JSONUtil;
 import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
+import com.yzh.aizhikuresourcebackend.domain.enums.ReviewStatusEnum;
 import com.yzh.aizhikuresourcebackend.domain.vo.user.UserVO;
 import lombok.Data;
 import org.springframework.beans.BeanUtils;
@@ -10,6 +11,7 @@ import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Objects;
 
 @Data
 public class PictureVO implements Serializable {
@@ -125,6 +127,17 @@ public class PictureVO implements Serializable {
     private Integer reviewStatus;
 
     /**
+     * AI 系统用户 ID（seed_ai_system_user.sql；内容安全违规标记的审核人，仅内部判定用）
+     */
+    private static final long AI_SYSTEM_USER_ID = 1L;
+
+    /**
+     * ⚠️ 2026-08-07 前端共享申请提示用：内容安全违规标记（AI 系统用户审核拒绝）→ true，禁止申请共享。
+     * 后端判定（不暴露审核人 ID，避免泄露 AI 审核身份）；人工拒绝的资源为 false（允许改后重审）。
+     */
+    private Boolean shareForbidden;
+
+    /**
      * 公开时间
      */
     private Date publishTime;          // 审核通过后公开时间（对齐 Picture 字段）
@@ -163,9 +176,13 @@ public class PictureVO implements Serializable {
         if (picture == null) {  
             return null;  
         }  
-        PictureVO pictureVO = new PictureVO();  
-        BeanUtils.copyProperties(picture, pictureVO);  
-        // 类型不同，需要转换  
+        PictureVO pictureVO = new PictureVO();
+        BeanUtils.copyProperties(picture, pictureVO);
+        // ⚠️ 2026-08-07：内容安全违规标记（reviewStatus=REJECT 且审核人为 AI 系统用户 1L）→ 禁止申请共享
+        // 只暴露布尔标记，不暴露审核人 ID（ReviewServiceImpl.fillReviewInfo 同源判定）
+        pictureVO.setShareForbidden(Objects.equals(picture.getReviewStatus(), ReviewStatusEnum.REJECT.getValue())
+                && Objects.equals(picture.getReviewerId(), AI_SYSTEM_USER_ID));
+        // 类型不同，需要转换
         pictureVO.setTags(JSONUtil.toList(picture.getTags(), String.class));  
         return pictureVO;  
     }  

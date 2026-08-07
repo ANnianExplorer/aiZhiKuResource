@@ -522,6 +522,9 @@ public class WorkflowServiceImpl implements WorkflowService {
     }
 
     // ═══════════════════ AI 审核回填 ═══════════════════
+    // aiSuggestion 列宽（VARCHAR(200)，2026-08-07 由 20 扩容）——LLM reason 不可控，统一在此截断兜底
+    private static final int AI_SUGGESTION_MAX_LEN = 200;
+
     /**
      * 回填 AI 审核结果（建议 + 审核摘要）
      *
@@ -537,12 +540,28 @@ public class WorkflowServiceImpl implements WorkflowService {
         LambdaUpdateWrapper<WorkflowInstance> uw = new LambdaUpdateWrapper<>();
         uw.eq(WorkflowInstance::getId, instanceId)
                 .eq(WorkflowInstance::getStatus, WorkFlowInstanceStatusEnum.PENDING.getValue())    // 只回填 pending 实例
-                .set(WorkflowInstance::getAiSuggestion, aiSuggestion)
+                .set(WorkflowInstance::getAiSuggestion, truncateAiSuggestion(aiSuggestion))
                 .set(WorkflowInstance::getAiAuditSummary, aiAuditSummary);
         int updated = instanceMapper.update(null, uw);
         if (updated == 0) {
             log.info("[Workflow] updateAiSummary 无生效行（实例已终态或不存在）: instanceId={}", instanceId);
         }
+    }
+
+    /**
+     * aiSuggestion 超长截断兜底：超 200 字符截断加省略号，避免 Data too long 炸列。
+     * 仅截建议列；reason 全文在 aiAuditSummary（TEXT）中完整保留，管理端详情展示不受影响。
+     */
+    private String truncateAiSuggestion(String s) {
+        if (s == null || s.length() <= AI_SUGGESTION_MAX_LEN) {
+            return s;
+        }
+        String cut = s.substring(0, AI_SUGGESTION_MAX_LEN - 1);
+        // 避免切断代理对（emoji 占 2 个 char）
+        if (Character.isHighSurrogate(cut.charAt(cut.length() - 1))) {
+            cut = cut.substring(0, cut.length() - 1);
+        }
+        return cut + "…";
     }
 
     /**

@@ -49,6 +49,11 @@ public class AiAuditRecord implements Serializable {
     private String auditPhase;
 
     /**
+     * 工作流实例 ID（share_apply 每次申请唯一 → 审核历史幂等键；upload 等无实例路径为 NULL）
+     */
+    private Long workflowInstanceId;
+
+    /**
      * auto_approve/auto_reject/escalate
      */
     private String finalVerdict;

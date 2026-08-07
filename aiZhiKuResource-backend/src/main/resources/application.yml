@@ -10,7 +10,7 @@ server:
 aizhiku:
   ai:
     audit:
-      enabled: false
+      enabled: true
       qwen-vl-model: qwen3-vl-plus             # 视觉降级模型（starter 只支持每 provider 一个默认模型，vl 必须手写 Bean）
       audit-timeout-seconds: 20
       auto-approve-threshold: 0.9

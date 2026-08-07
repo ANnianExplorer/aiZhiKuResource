@@ -272,23 +272,23 @@ public class ResourceTagServiceImpl extends ServiceImpl<ResourceTagMapper, Resou
         }
 
         // 2.2 降级到 SQL GROUP BY HAVING 单标签时 HAVING COUNT = 1 也正确）
-        // HAVING COUNT(DISTINCT tag_id)  的语义是：只返回那些在所有指定标签中都出现的资源id，即资源必须同时拥有所有指定的标签。
+        // HAVING COUNT(DISTINCT tagId)  的语义是：只返回那些在所有指定标签中都出现的资源id，即资源必须同时拥有所有指定的标签。
         /**
-         * 完整sql：
-         * SELECT target_id FROM resource_tag WHERE target_type = ? AND tag_id IN (?, ?, ?) GROUP BY target_id HAVING COUNT(DISTINCT tag_id) = ?
+         * 完整sql（⚠️ resource_tag 列名为驼峰，map-underscore-to-camel-case=false，裸 SQL 不能写下划线）：
+         * SELECT targetId FROM resource_tag WHERE targetType = ? AND tagId IN (?, ?, ?) GROUP BY targetId HAVING COUNT(DISTINCT tagId) = ?
          *
          * 这个资源分组里，出现的“不同标签数量”必须等于你传入的标签数量。
          * 例如你查 1, 2, 3：
-         * 资源 A 有标签 1, 2, 3 → COUNT(DISTINCT tag_id) = 3，符合
+         * 资源 A 有标签 1, 2, 3 → COUNT(DISTINCT tagId) = 3，符合
          * 资源 B 有标签 1, 2 → COUNT = 2，不符合
-         * 资源 C 有标签 1, 2, 3, 4 → 在 WHERE tag_id IN (1,2,3) 后只剩 1,2,3，COUNT = 3，符合
+         * 资源 C 有标签 1, 2, 3, 4 → 在 WHERE tagId IN (1,2,3) 后只剩 1,2,3，COUNT = 3，符合
          */
         List<Long> dbResult = this.list(
                 new LambdaQueryWrapper<ResourceTag>()
                         .eq(targetType != null, ResourceTag::getTargetType, targetType)
                         .in(ResourceTag::getTagId, tagIds)
                         .groupBy(ResourceTag::getTargetId, ResourceTag::getTargetType)
-                        .having("COUNT(DISTINCT tag_id) = ?", tagIds.size())
+                        .having("COUNT(DISTINCT tagId) = ?", tagIds.size())
         ).stream().map(ResourceTag::getTargetId).toList();
         if (limit > 0 && dbResult.size() > limit) {
             dbResult = dbResult.subList(0, limit);

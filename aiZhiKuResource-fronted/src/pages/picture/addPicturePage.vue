@@ -97,6 +97,14 @@
               <TagSelector v-model="selectedTagNames" :max="MAX_TAGS_PER_RESOURCE" :targetType="RESOURCE_TYPE.PICTURE" />
             </a-form-item>
             <a-form-item v-if="showVisibilityField" label="可见性" name="visibility">
+              <!-- ⚠️ 内容安全违规标记：禁止申请共享（后端 shareForbidden 判定，不泄露审核身份） -->
+              <a-alert
+                v-if="picture?.shareForbidden"
+                type="warning"
+                show-icon
+                message="该资源因内容安全审核未通过，无法申请共享，请联系管理员处理"
+                style="margin-bottom: 12px"
+              />
               <!-- 醒目状态提示卡片 -->
               <div class="visibility-status-card" :class="'card-' + pictureForm.visibility">
                 <div class="status-icon">
@@ -208,6 +216,12 @@ const isInitializing = ref(true)
 watch(() => pictureForm.visibility, (newVal, oldVal) => {
   if (isInitializing.value) return
   if (newVal === 'shared' && oldVal !== 'shared') {
+    // ⚠️ 2026-08-07：内容安全违规标记的资源禁止申请共享（后端 fillReviewInfo 同源拦截，403 兜底）
+    if (picture.value?.shareForbidden) {
+      pictureForm.visibility = oldVal
+      message.warning('资源因内容安全审核未通过，无法申请共享，请联系管理员处理')
+      return
+    }
     prevVisibility.value = oldVal
     visibilityConfirmVisible.value = true
   }

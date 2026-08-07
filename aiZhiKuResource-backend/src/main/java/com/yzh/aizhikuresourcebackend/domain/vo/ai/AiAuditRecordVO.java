@@ -40,6 +40,12 @@ public class AiAuditRecordVO implements Serializable {
     private Long spaceId;          // 公共库为 null
 
     /**
+     * 空间名称（富化字段，Service 层批量填充；null = 公共库）
+     * 管理端列表/详情展示空间归属用（对齐 WorkflowInstanceVO.spaceName 模式）
+     */
+    private String spaceName;
+
+    /**
      * 用户 ID
      */
     private Long userId;
