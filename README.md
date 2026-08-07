@@ -8,7 +8,13 @@
   <img src="https://img.shields.io/badge/MySQL-8-4479A1?logo=mysql&logoColor=white" alt="MySQL 8" />
   <img src="https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white" alt="Redis" />
   <img src="https://img.shields.io/badge/Tencent_COS-文件存储-0052CC?logo=tencentqq&logoColor=white" alt="COS" />
+  <img src="https://img.shields.io/badge/Tencent_IMS-内容审核-0052CC?logo=tencentqq&logoColor=white" alt="IMS" />
+  <img src="https://img.shields.io/badge/AI多Agent-审核编排-8A2BE2" alt="Multi Agent" />
+  <img src="https://img.shields.io/badge/Spring_AI-1.1.2-6DB33F?logo=spring&logoColor=white" alt="Spring AI" />
+  <img src="https://img.shields.io/badge/Spring_AI_Alibaba-1.1.2.2-FF6A00?logo=alibabacloud&logoColor=white" alt="SAA" />
 </div>
+
+<br />
 
 <div align="center">
   <img src="https://img.shields.io/badge/类型-图片_+_文档_+_视频-8A2BE2" alt="resource types" />
@@ -17,6 +23,8 @@
   <img src="https://img.shields.io/badge/文档-80_篇-0B8043?logo=readthedocs&logoColor=white" alt="docs" />
   <img src="https://img.shields.io/badge/标签-v9.1-FF6600" alt="version" />
 </div>
+
+<br />
 
 <div align="center">
   <img src="https://img.shields.io/badge/Redisson-分布式锁-DC382D?logo=red&logoColor=white" alt="Redisson" />
@@ -35,6 +43,8 @@
   <img src="https://img.shields.io/badge/责任链-登录策略-FF6600" alt="Chain" />
   <img src="https://img.shields.io/badge/Switch路由-资源中枢-DC382D" alt="Switch Router" />
   <img src="https://img.shields.io/badge/代理模式-缓存门面-4FC08D" alt="Proxy" />
+  <img src="https://img.shields.io/badge/Resilience4j-熔断降级-DC382D" alt="Circuit Breaker" />
+  <img src="https://img.shields.io/badge/违规复核-人工闭环-0B8043" alt="Appeal" />
 </div>
 
 AI 智库资源网站，一个支持图片、文档和视频的**多类型资源管理、共享与治理平台**，面向个人与团队。
