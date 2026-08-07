@@ -74,7 +74,16 @@ public class ContentViolationLogServiceImpl extends ServiceImpl<ContentViolation
     @Async("contentSafetyExecutor")
     public void scanAsync(String targetType, Long targetId, List<String> mediaUrls, String scanType) {
         if (mediaUrls == null || mediaUrls.isEmpty()) return;
-        contentSafetyScanExecutor.executeScan(targetType, targetId, mediaUrls, scanType);  // 跨 Bean → @CircuitBreaker 代理生效
+        try {
+            // 跨 Bean → @CircuitBreaker 代理生效；异常上抛至此（executeScan 不再配 fallback 吞异常）
+            contentSafetyScanExecutor.executeScan(targetType, targetId, mediaUrls, scanType);
+        } catch (Exception e) {
+            // ⚠️ 2026-08-07 首次失败入队（payload 仅 type:id:scanType，URL 由补扫时现场重建——预签名不过期）；
+            // 重试管理（计数/上限/丢弃）在 ContentSafetyRetryScheduler，此处只负责"别丢任务"
+            log.warn("[Layer0] IMS 扫描失败，已入补扫队列: {}#{}, scanType={}, err={}",
+                    targetType, targetId, scanType, e.getMessage());
+            contentSafetyScanExecutor.enqueueRetry(targetType, targetId, scanType);
+        }
     }
 
     /**

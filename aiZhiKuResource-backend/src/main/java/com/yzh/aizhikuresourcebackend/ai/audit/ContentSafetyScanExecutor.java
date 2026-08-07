@@ -74,12 +74,16 @@ public class ContentSafetyScanExecutor {
     /**
      * 扫描并落库违规日志
      *
+     * <p>异常策略（2026-08-07 变更）：不再配置 fallbackMethod——IMS 调用失败/熔断拒绝的异常直接上抛，
+     * 由调用方决定是否入补扫队列（上传路径 scanAsync catch → enqueueRetry；补扫路径 RetryScheduler catch →
+     * 计数重入）。入队只存 type:id:scanType（URL 现场重建，预签名不过期），见 {@link #enqueueRetry}。
+     *
      * @param targetType 资源类型
      * @param targetId   资源 ID
      * @param mediaUrls  违规媒体 URL
      * @param scanType   扫描类型
      */
-    @CircuitBreaker(name = "ims", fallbackMethod = "fallbackOnImsDown")
+    @CircuitBreaker(name = "ims")
     public void executeScan(String targetType, Long targetId, List<String> mediaUrls, String scanType) {
         if (imsEnabled == null || !imsEnabled) {
             log.debug("[Layer0] IMS 未启用，跳过扫描: {}#{}", targetType, targetId);
@@ -165,14 +169,19 @@ public class ContentSafetyScanExecutor {
 
 
     /**
-     * 熔断降级：签名必须与主方法一致 + 末尾追加 Throwable/Exception
-     * 载荷完整可重建（type:id:scanType:urlsJson），由 ContentSafetyRetryScheduler 每 5 分钟出队补扫
+     * 入补扫队列（IMS 调用失败/熔断拒绝后的首次入队，由调用方 catch 后触发）
+     *
+     * <p>⚠️ 2026-08-07 payload 瘦身（预签名 URL 过期死循环修复）：只存 type:id:scanType，
+     * <b>不存 URL 快照</b>——私有资源预签名 URL 仅 2h 有效，入队时生成的快照补扫时大概率已过期，
+     * 导致 IMS 持续 ImageDownloadError 死循环。补扫时由 ContentSafetyRetryScheduler
+     * 查实体 + resolveAccessUrl 现场重建新鲜 URL（永远不过期）。
+     *
+     * @param targetType 资源类型（picture / video）
+     * @param targetId   资源 ID
+     * @param scanType   扫描类型（image / video_cover / video_frame）
      */
-    public void fallbackOnImsDown(String targetType, Long targetId, List<String> mediaUrls, String scanType, Throwable ex) {
-        log.warn("[Layer0] IMS 熔断，扫描降级为重试队列: {}#{}, ex={}",
-                targetType, targetId, ex.getMessage());
-        String payload = targetType + ":" + targetId + ":" + scanType + ":"
-                + JSONUtil.toJsonStr(mediaUrls);   // 完整可重建
+    public void enqueueRetry(String targetType, Long targetId, String scanType) {
+        String payload = targetType + ":" + targetId + ":" + scanType;
         stringRedisTemplate.opsForList().rightPush(ContentSafetyConstant.RETRY_QUEUE_KEY, payload);
     }
 
