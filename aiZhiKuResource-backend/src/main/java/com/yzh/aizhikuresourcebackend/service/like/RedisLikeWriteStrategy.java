@@ -1,24 +1,35 @@
 package com.yzh.aizhikuresourcebackend.service.like;
 
+import com.yzh.aizhikuresourcebackend.config.LikeProperties;
 import com.yzh.aizhikuresourcebackend.domain.enums.LikeWriteMode;
 import com.yzh.aizhikuresourcebackend.domain.event.LikeCommand;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.LikeCommandResultVO;
-import com.yzh.aizhikuresourcebackend.exception.BusinessException;
-import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
+import jakarta.annotation.Resource;
 import org.springframework.stereotype.Component;
 
 /**
- * Redis 计数写入策略（Stage 3 实现）。
+ * Redis 实时计数写入策略（Stage 3）。
  *
- * <p>Stage 1 只保留入口：JMeter 可以提前固定路径和请求体，命中时返回 50001，
- * 明确区分“路径不存在”和“阶段未启用”。Stage 3 替换 submit 实现，复用
- * {@link LikeApplyService} 的关系/状态/回执事务，只把计数改成提交后 HINCRBY。
+ * <p>复用 {@link LikeApplyService} 的回执/版本/关系事务，只把计数落点从
+ * 事务内 MySQL 改成提交后的 Redis delta：
+ * <ul>
+ *   <li>{@code like.count.enabled=true}：事务内不写 {@code resource_like_count}，
+ *       提交后由命令服务追加 delta；</li>
+ *   <li>{@code like.count.enabled=false}：回退为事务内 MySQL 计数，
+ *       与 Stage 1 行为一致，便于一键回滚。</li>
+ * </ul>
  *
  * @author yzh
  * @since 2026/11/17
  */
 @Component
 public class RedisLikeWriteStrategy implements LikeWriteStrategy {
+
+    @Resource
+    private LikeApplyService likeApplyService;
+
+    @Resource
+    private LikeProperties properties;
 
     @Override
     public LikeWriteMode supportMode() {
@@ -27,6 +38,8 @@ public class RedisLikeWriteStrategy implements LikeWriteStrategy {
 
     @Override
     public LikeCommandResultVO submit(LikeCommand command, String ip, String userAgent) {
-        throw new BusinessException(ErrorCode.OPERATION_ERROR, "Redis 计数模式将在 Stage 3 启用");
+        // updateDbCount = 实时计数关闭时回退为事务内 MySQL 累加。
+        boolean updateDbCount = !properties.getCount().isEnabled();
+        return likeApplyService.apply(command, ip, userAgent, updateDbCount);
     }
 }

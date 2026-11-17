@@ -243,6 +243,34 @@ public class LikeStore {
     }
 
     /**
+     * 确保计数检查点行存在，且初始值来自当前关系表。
+     *
+     * <p>Redis 模式不在事务内累加计数，只写 delta。如果检查点行缺失，
+     * 读路径的 base 回源会把“本次关系变更”算进 base，再叠加 delta 就会重复计数。
+     * 因此必须在写关系之前调用本方法，用变更前的关系数初始化检查点。
+     *
+     * <p>并发首次写入由 {@code INSERT IGNORE} 收口：只有一个事务能插入，
+     * 其余事务看到已存在的行直接返回；初始值最多是“同一时刻的关系数”，
+     * 后续变更由 delta 叠加。
+     *
+     * @param targetType 资源类型
+     * @param targetId   资源 ID
+     */
+    public void ensureCount(String targetType, long targetId) {
+        ResourceLikeCount row = countMapper.selectOne(new LambdaQueryWrapper<ResourceLikeCount>()
+                .eq(ResourceLikeCount::getTargetType, targetType)
+                .eq(ResourceLikeCount::getTargetId, targetId));
+        if (row != null) {
+            return;
+        }
+        Long count = interactionMapper.selectCount(new LambdaQueryWrapper<ResourceInteraction>()
+                .eq(ResourceInteraction::getTargetType, targetType)
+                .eq(ResourceInteraction::getTargetId, targetId)
+                .eq(ResourceInteraction::getInteractionType, LIKE));
+        countMapper.insertIgnoreCount(targetType, targetId, count == null ? 0L : count);
+    }
+
+    /**
      * 读取资源点赞计数；行不存在时从关系表初始化。
      *
      * <p>初始化使用 {@code INSERT IGNORE}：并发首读只有一个能插入，

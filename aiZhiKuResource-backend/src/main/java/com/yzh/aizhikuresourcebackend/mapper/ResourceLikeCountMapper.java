@@ -56,4 +56,24 @@ public interface ResourceLikeCountMapper extends BaseMapper<ResourceLikeCount> {
     int insertIgnoreCount(@Param("targetType") String targetType,
                           @Param("targetId") Long targetId,
                           @Param("count") Long count);
+
+    /**
+     * 绝对值覆盖计数；对账使用。
+     *
+     * <p>对账以关系表 COUNT(*) 为事实值，不能用增量累加，否则历史偏差
+     * 会永久保留。行不存在时插入，存在时直接覆盖。
+     *
+     * @param targetType 资源类型
+     * @param targetId   资源 ID
+     * @param count      事实值
+     * @return 受影响行数
+     */
+    @Insert("""
+            INSERT INTO resource_like_count(targetType,targetId,likeCount)
+            VALUES(#{targetType},#{targetId},#{count})
+            ON DUPLICATE KEY UPDATE likeCount=#{count}
+            """)
+    int setCount(@Param("targetType") String targetType,
+                 @Param("targetId") Long targetId,
+                 @Param("count") Long count);
 }

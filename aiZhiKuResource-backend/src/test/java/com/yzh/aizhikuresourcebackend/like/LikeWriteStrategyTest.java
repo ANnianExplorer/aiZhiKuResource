@@ -1,5 +1,6 @@
 package com.yzh.aizhikuresourcebackend.like;
 
+import com.yzh.aizhikuresourcebackend.config.LikeProperties;
 import com.yzh.aizhikuresourcebackend.domain.enums.LikeCommandStatusEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.LikeWriteMode;
 import com.yzh.aizhikuresourcebackend.domain.event.LikeCommand;
@@ -52,12 +53,38 @@ class LikeWriteStrategyTest {
     }
 
     @Test
-    void redisStrategyIsReservedInStage1() {
+    void redisStrategyDelegatesWithoutDbCountWhenRealtimeEnabled() {
+        LikeApplyService applyService = mock(LikeApplyService.class);
+        LikeProperties properties = new LikeProperties();
+        properties.getCount().setEnabled(true);
         RedisLikeWriteStrategy strategy = new RedisLikeWriteStrategy();
-        BusinessException e = assertThrows(BusinessException.class,
-                () -> strategy.submit(command(), "127.0.0.1", "JUnit"));
-        assertEquals(ErrorCode.OPERATION_ERROR.getCode(), e.getCode());
-        assertTrue(e.getMessage().contains("Stage 3"));
+        ReflectionTestUtils.setField(strategy, "likeApplyService", applyService);
+        ReflectionTestUtils.setField(strategy, "properties", properties);
+
+        LikeCommandResultVO expected = new LikeCommandResultVO(
+                RID, LikeCommandStatusEnum.APPLIED, "1", true, true);
+        when(applyService.apply(command(), "127.0.0.1", "JUnit", false)).thenReturn(expected);
+
+        assertSame(expected, strategy.submit(command(), "127.0.0.1", "JUnit"));
+        // 实时计数开启：事务内不写 resource_like_count，提交后写 Redis delta。
+        verify(applyService).apply(command(), "127.0.0.1", "JUnit", false);
+    }
+
+    @Test
+    void redisStrategyFallsBackToDbCountWhenRealtimeDisabled() {
+        LikeApplyService applyService = mock(LikeApplyService.class);
+        LikeProperties properties = new LikeProperties();
+        properties.getCount().setEnabled(false);
+        RedisLikeWriteStrategy strategy = new RedisLikeWriteStrategy();
+        ReflectionTestUtils.setField(strategy, "likeApplyService", applyService);
+        ReflectionTestUtils.setField(strategy, "properties", properties);
+
+        LikeCommandResultVO expected = new LikeCommandResultVO(
+                RID, LikeCommandStatusEnum.APPLIED, "1", true, true);
+        when(applyService.apply(command(), "127.0.0.1", "JUnit", true)).thenReturn(expected);
+
+        assertSame(expected, strategy.submit(command(), "127.0.0.1", "JUnit"));
+        verify(applyService).apply(command(), "127.0.0.1", "JUnit", true);
     }
 
     @Test

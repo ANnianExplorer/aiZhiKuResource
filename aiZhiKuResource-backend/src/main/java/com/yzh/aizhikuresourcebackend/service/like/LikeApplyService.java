@@ -55,6 +55,23 @@ public class LikeApplyService {
      */
     @Transactional(isolation = Isolation.READ_COMMITTED, timeout = 5, rollbackFor = Exception.class)
     public LikeCommandResultVO apply(LikeCommand command, String ip, String userAgent) {
+        // Stage 1/MySQL 模式的默认语义：计数与关系在同一事务内更新。
+        return apply(command, ip, userAgent, true);
+    }
+
+    /**
+     * 在单事务内裁决一条点赞命令，并决定计数是否落在 MySQL。
+     *
+     * @param command       已通过格式校验的不可变命令
+     * @param ip            客户端 IP，仅审计
+     * @param userAgent     客户端 UA，仅审计
+     * @param updateDbCount true=事务内累加 {@code resource_like_count}（MySQL 模式）；
+     *                      false=只写关系/状态/回执，计数由调用方在提交后写 Redis delta
+     * @return 命令终态；调用方必须按 status 分支处理，不能只看 changed
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED, timeout = 5, rollbackFor = Exception.class)
+    public LikeCommandResultVO apply(LikeCommand command, String ip, String userAgent,
+                                     boolean updateDbCount) {
         command.validate();
 
         // ── 1. 回执闸门 ────────────────────────────────────────────────
@@ -123,8 +140,15 @@ public class LikeApplyService {
 
         if (changed) {
             // 只有真正改变状态才动关系和计数；同态命令只推进版本。
+            if (!updateDbCount) {
+                // Redis 模式必须在写关系之前初始化检查点：否则 base 回源会把本次
+                // 关系变更算进 base，提交后再叠 delta 就重复计数。
+                store.ensureCount(command.targetType(), command.targetIdLong());
+            }
             store.writeRelation(command, nextLiked, ip, userAgent);
-            store.addCount(command.targetType(), command.targetIdLong(), nextLiked ? 1 : -1);
+            if (updateDbCount) {
+                store.addCount(command.targetType(), command.targetIdLong(), nextLiked ? 1 : -1);
+            }
         }
 
         LikeCommandResultVO applied = new LikeCommandResultVO(command.requestId(),
