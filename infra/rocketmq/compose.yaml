@@ -1,0 +1,41 @@
+# 本机点赞联调环境。NameServer 和 Broker 仅向宿主机回环地址开放。
+# 已有 Docker MQ 时无需重复启动；保留此文件用于换机/清库后复现。
+name: aizhiku-like-mq
+services:
+  namesrv:
+    image: apache/rocketmq:5.3.2
+    command: ["sh", "mqnamesrv"]
+    ports:
+      - "127.0.0.1:9876:9876"
+    environment:
+      JAVA_OPT_EXT: "-Xms128m -Xmx256m -Xmn64m"
+    logging:
+      options: { max-size: "10m", max-file: "3" }
+  broker:
+    image: apache/rocketmq:5.3.2
+    command: ["sh", "mqbroker", "-c", "/etc/rocketmq/like-broker.conf"]
+    depends_on:
+      namesrv:
+        condition: service_started
+      store-init:
+        condition: service_completed_successfully
+    environment:
+      NAMESRV_ADDR: namesrv:9876
+      JAVA_OPT_EXT: "-Xms256m -Xmx512m -Xmn128m"
+    ports:
+      - "127.0.0.1:10911:10911"
+      - "127.0.0.1:10909:10909"
+    volumes:
+      - ./broker.conf:/etc/rocketmq/like-broker.conf:ro
+      - broker-store:/home/rocketmq/store
+    logging:
+      options: { max-size: "10m", max-file: "3" }
+  store-init:
+    # 新命名卷的根目录默认属于 root，Broker 以镜像中的 rocketmq 用户运行。
+    image: apache/rocketmq:5.3.2
+    user: "0:0"
+    entrypoint: ["sh", "-c", "chown rocketmq:rocketmq /home/rocketmq/store"]
+    volumes:
+      - broker-store:/home/rocketmq/store
+volumes:
+  broker-store:

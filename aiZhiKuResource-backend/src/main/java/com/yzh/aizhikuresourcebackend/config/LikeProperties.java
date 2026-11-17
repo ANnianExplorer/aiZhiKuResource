@@ -28,6 +28,9 @@ public class LikeProperties {
     /** Stage 3 实时计数配置。 */
     private Count count = new Count();
 
+    /** Stage 4 RocketMQ 异步写入配置。 */
+    private Mq mq = new Mq();
+
     /**
      * 缓存参数。
      */
@@ -131,5 +134,60 @@ public class LikeProperties {
 
         /** 对账首次延迟（毫秒）。 */
         private long reconcileInitialDelayMs = 300_000;
+    }
+
+    /**
+     * Stage 4 RocketMQ 异步写入参数。
+     *
+     * <p>三个开关必须独立：入口关闭后消费者仍可继续消化已受理消息；
+     * 消费者关闭时消息留在 Broker 积压，用于故障/积压演练。
+     */
+    @Data
+    public static class Mq {
+
+        /** MQ 入口总开关；false 时 {@code /commands/mq} 返回 50001，不返回 202。 */
+        private boolean enabled = true;
+
+        /** 消费者开关；false 时不启动 RocketMQ 消费线程，消息在 Broker 积压。 */
+        private boolean consumerEnabled = true;
+
+        /** 健康采样开关；false 时管理端状态返回未采样。 */
+        private boolean monitorEnabled = true;
+
+        /** 命令 Topic；与 v1/v2 隔离。 */
+        private String topic = "aizhiku-like-command-v3";
+
+        /** 消费组；每个组独立维护消费位点。 */
+        private String consumerGroup = "aizhiku-like-apply-v3";
+
+        /** 生产组；只用于发送。 */
+        private String producerGroup = "aizhiku-like-producer-v3";
+
+        /** 消息 Tag；协议语义，不是路由必需。 */
+        private String tag = "SET_LIKE";
+
+        /** 同步发送超时（毫秒）；超时返回 UNKNOWN，不返回 202。 */
+        private long sendTimeoutMs = 3000;
+
+        /** 消费线程数。 */
+        private int consumerThreads = 4;
+
+        /** 单批最大消息数；批量事务大小。 */
+        private int batchSize = 32;
+
+        /** 最大重投次数；超过后进入 DLQ。 */
+        private int maxReconsumeTimes = 8;
+
+        /** 消费组积压告警阈值；仅用于健康快照。 */
+        private long maxLag = 10_000;
+
+        /** 健康采样间隔（毫秒）。 */
+        private long sampleIntervalMs = 3000;
+
+        /** 健康采样首次延迟（毫秒）。 */
+        private long sampleInitialDelayMs = 3000;
+
+        /** 健康快照有效期（毫秒）；超时视为不健康。 */
+        private long healthyWindowMs = 10_000;
     }
 }

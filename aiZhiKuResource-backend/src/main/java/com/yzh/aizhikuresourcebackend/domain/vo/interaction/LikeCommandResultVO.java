@@ -14,7 +14,9 @@ import com.yzh.aizhikuresourcebackend.domain.enums.LikeCommandStatusEnum;
  * @param status        终态；ACCEPTED/PROCESSING/UNKNOWN 表示尚未落库
  * @param resultVersion 生效后的关系版本；未落库时为 null
  * @param resultLiked   生效后的目标状态；未落库时为 null
- * @param changed       是否真正改变了关系（同态命令为 false）
+ * @param changed       本次调用是否真正改变了关系：首次生效为 true；
+ *                      同态命令、HTTP 重试、MQ 重复投递的重放均为 false。
+ *                      提交后副作用（Redis delta）只应在 changed=true 时执行一次。
  * @author yzh
  * @since 2026/11/17
  */

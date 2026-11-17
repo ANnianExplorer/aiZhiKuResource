@@ -110,7 +110,12 @@ public final class LikeDatabaseCheck {
 
         // ── 2. 同 requestId 同载荷重放 ──────────────────────────────────
         LikeCommandResultVO replay = service.apply(first, "127.0.0.1", "JUnit");
-        check(replay.equals(r1), "2 重放返回同一结果");
+        // 重放必须返回同终态，但 changed 必须是 false：调用方据此跳过提交后 delta，
+        // 否则 MQ 至少一次投递会把计数加两次。回执表仍保留首次的 changed=true 供审计。
+        check(replay.status() == LikeCommandStatusEnum.APPLIED && !replay.changed()
+                        && r1.resultVersion().equals(replay.resultVersion())
+                        && r1.resultLiked().equals(replay.resultLiked()),
+                "2 重放返回同终态且 changed=false");
         check(stateVersion(jdbc, 10, 20001) == 1 && countRow(jdbc, 20001) == 1,
                 "2 重放不推进版本/计数");
 

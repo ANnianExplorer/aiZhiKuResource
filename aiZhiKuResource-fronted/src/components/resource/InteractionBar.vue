@@ -4,11 +4,22 @@
       <button
         ref="likeBtnRef"
         class="action-btn"
-        :class="{ active: status.liked }"
+        :class="{ active: status.liked, pending: likeBusy }"
+        :disabled="likeBusy"
         @click="handleLike"
       >
-        <LikeOutlined />
+        <LoadingOutlined v-if="likeBusy" />
+        <LikeOutlined v-else />
         <strong>{{ status.likeCount ?? 0 }}</strong>
+      </button>
+      <button
+        v-if="likeAwaitingResult"
+        class="like-pending-chip"
+        :disabled="likeBusy"
+        title="查询上次点赞请求的结果；再次点击点赞按钮可用原请求重试"
+        @click="handleQueryLikePending"
+      >
+        {{ likeBusy ? '查询中…' : '结果待确认' }}
       </button>
       <button v-if="isAuthor" class="liker-peek-btn" @click="openLikersModal" title="查看点赞用户">
         <UserOutlined />
@@ -128,13 +139,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import {
   CheckCircleFilled,
   CommentOutlined,
   FolderOutlined,
   InboxOutlined,
   LikeOutlined,
+  LoadingOutlined,
   ShareAltOutlined,
   StarOutlined,
   UserOutlined,
@@ -143,6 +155,7 @@ import { message } from 'ant-design-vue'
 import { getStatus, toggleLike, toggleFavorite, getLikers } from '@/api/resourceInteractionController'
 import { listFolders, addFolder } from '@/api/favoriteFolderController'
 import { useLoginUserStore } from '@/stores/useLoginUserStore'
+import { useLikeCommand } from '@/utils/useLikeCommand'
 
 const props = defineProps<{
   targetType: string
@@ -198,6 +211,29 @@ const status = reactive<API.InteractionStatusVO>({
   favoriteCount: 0,
 })
 
+/** 统一提取异常文案，避免 catch 参数退化为 any */
+const errorText = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error)
+
+// Stage 4 新点赞协议：managed 资源走 命令 → pending → 回执轮询；
+// managed=false（未接入新计数表）时回退下面的旧 toggleLike。
+const {
+  isManaged: likeManaged,
+  isBusy: likeBusy,
+  awaitingResult: likeAwaitingResult,
+  initialize: initLikeCommand,
+  submit: submitLikeCommand,
+  queryPending: queryPendingLike,
+} = useLikeCommand({
+  targetType: () => props.targetType,
+  targetId: () => props.targetId,
+  userId: () => loginUserStore.loginUser.id,
+  onSync: (snapshot) => {
+    status.liked = snapshot.liked
+    status.likeCount = snapshot.likeCount
+  },
+})
+
 // 收藏夹相关
 const showFolderModal = ref(false)
 const folderList = ref<API.FavoriteFolderVO[]>([])
@@ -245,7 +281,15 @@ const fetchStatus = async () => {
   try {
     const res = await getStatus({ targetType: props.targetType, targetId: props.targetId })
     if (res.data.code === 0 && res.data.data) {
-      Object.assign(status, res.data.data)
+      const data = res.data.data
+      // 收藏状态只有旧接口提供
+      status.favorited = data.favorited ?? false
+      status.favoriteCount = data.favoriteCount ?? 0
+      // 点赞字段以 /like/state 为准；initialize 返回前先用旧接口兜底
+      if (!likeManaged.value) {
+        status.liked = data.liked ?? false
+        status.likeCount = data.likeCount ?? 0
+      }
     }
   } catch {
     // ignore
@@ -257,7 +301,20 @@ const handleLike = async () => {
     message.warning('请先登录')
     return
   }
-  // 乐观更新：立即响应 UI，失败时回滚
+  // 新协议：202 只代表 Broker 受理，按钮保持 pending 直到回执终态
+  if (likeManaged.value) {
+    if (likeBusy.value) {
+      message.info('点赞结果确认中，请稍候')
+      return
+    }
+    // 结果未知时点击 = 原请求重试，不产生新的 requestId
+    if (!likeAwaitingResult.value) {
+      triggerSparkle(likeBtnRef.value)
+    }
+    await submitLikeCommand()
+    return
+  }
+  // 旧协议回退：未托管资源仍走同步 toggle
   const prevLiked = status.liked
   const prevCount = status.likeCount ?? 0
   status.liked = !prevLiked
@@ -270,11 +327,16 @@ const handleLike = async () => {
       status.likeCount = prevCount
       message.error(res.data.message || '操作失败')
     }
-  } catch (e: any) {
+  } catch (e) {
     status.liked = prevLiked
     status.likeCount = prevCount
-    message.error('操作失败：' + e.message)
+    message.error('操作失败：' + errorText(e))
   }
+}
+
+const handleQueryLikePending = async () => {
+  if (likeBusy.value) return
+  await queryPendingLike()
 }
 
 // 点击收藏按钮
@@ -343,10 +405,10 @@ const doToggleFavorite = async (folderId?: number) => {
       status.favoriteCount = prevCount
       message.error(res.data.message || '操作失败')
     }
-  } catch (e: any) {
+  } catch (e) {
     status.favorited = prevFavorited
     status.favoriteCount = prevCount
-    message.error('操作失败：' + e.message)
+    message.error('操作失败：' + errorText(e))
   } finally {
     favoriteLoading.value = false
   }
@@ -372,8 +434,8 @@ const handleCreateAndSelect = async () => {
     } else {
       message.error('创建失败，' + res.data.message)
     }
-  } catch (e: any) {
-    message.error('创建失败：' + e.message)
+  } catch (e) {
+    message.error('创建失败：' + errorText(e))
   } finally {
     createLoading.value = false
   }
@@ -395,7 +457,20 @@ const handleShare = () => {
 
 onMounted(() => {
   fetchStatus()
+  // 读取 managed 判定，并恢复刷新前的 pending 命令
+  initLikeCommand()
 })
+
+// 组件可能先于登录用户信息挂载；拿到用户 ID 后重新判定 managed
+watch(
+  () => loginUserStore.loginUser.id,
+  (id, oldId) => {
+    if (id && id !== oldId) {
+      fetchStatus()
+      initLikeCommand()
+    }
+  },
+)
 </script>
 
 <style scoped>
@@ -435,6 +510,34 @@ onMounted(() => {
   color: var(--az-accent-strong);
   background: rgba(127, 155, 138, 0.12);
   border-color: var(--az-accent);
+}
+
+.action-btn.pending,
+.action-btn:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+/* 结果待确认：查询入口与点赞按钮分离，避免误产生新命令 */
+.like-pending-chip {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px dashed var(--az-border-subtle);
+  border-radius: var(--az-radius-pill);
+  background: rgba(255, 210, 140, 0.18);
+  color: #a46b00;
+  font-size: 11px;
+  cursor: pointer;
+  transition: all var(--az-duration-base) var(--az-ease-soft);
+}
+
+.like-pending-chip:hover:not(:disabled) {
+  background: rgba(255, 210, 140, 0.32);
+}
+
+.like-pending-chip:disabled {
+  cursor: wait;
+  opacity: 0.6;
 }
 
 /* 持续浮动动效 */

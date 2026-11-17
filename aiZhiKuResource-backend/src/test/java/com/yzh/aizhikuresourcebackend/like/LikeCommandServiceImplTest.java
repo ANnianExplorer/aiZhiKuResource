@@ -4,17 +4,18 @@ import com.yzh.aizhikuresourcebackend.config.LikeProperties;
 import com.yzh.aizhikuresourcebackend.domain.dto.interaction.LikeCommandRequest;
 import com.yzh.aizhikuresourcebackend.domain.enums.LikeCommandStatusEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.LikeWriteMode;
+import com.yzh.aizhikuresourcebackend.domain.event.LikeCommand;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.LikeCommandResultVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.LikeStateVO;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
-import com.yzh.aizhikuresourcebackend.manager.cache.CommonCacheManager;
 import com.yzh.aizhikuresourcebackend.manager.like.LikeAdmission;
 import com.yzh.aizhikuresourcebackend.manager.like.LikeCacheStore;
 import com.yzh.aizhikuresourcebackend.manager.like.LikeMetrics;
 import com.yzh.aizhikuresourcebackend.manager.like.LikeStore;
 import com.yzh.aizhikuresourcebackend.service.LikeCountService;
 import com.yzh.aizhikuresourcebackend.service.impl.LikeCommandServiceImpl;
+import com.yzh.aizhikuresourcebackend.service.like.LikePostCommitMaintainer;
 import com.yzh.aizhikuresourcebackend.service.like.LikeWriteStrategy;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,9 +29,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -54,6 +55,7 @@ class LikeCommandServiceImplTest {
     private LikeAdmission admission;
     private LikeMetrics metrics;
     private LikeCountService countService;
+    private LikePostCommitMaintainer maintainer;
     private LikeProperties properties;
     private LikeCommandServiceImpl service;
 
@@ -64,6 +66,7 @@ class LikeCommandServiceImplTest {
         admission = mock(LikeAdmission.class);
         metrics = mock(LikeMetrics.class);
         countService = mock(LikeCountService.class);
+        maintainer = mock(LikePostCommitMaintainer.class);
         properties = new LikeProperties();
         // 默认先关闭实时计数，让 Stage 2 的原有读缓存用例保持原语义；
         // 实时计数用例在方法内单独打开。
@@ -76,7 +79,7 @@ class LikeCommandServiceImplTest {
         ReflectionTestUtils.setField(service, "metrics", metrics);
         ReflectionTestUtils.setField(service, "likeCountService", countService);
         ReflectionTestUtils.setField(service, "properties", properties);
-        ReflectionTestUtils.setField(service, "commonCacheManager", mock(CommonCacheManager.class));
+        ReflectionTestUtils.setField(service, "postCommitMaintainer", maintainer);
         ReflectionTestUtils.setField(service, "likeWriteStrategies", List.of());
     }
 
@@ -143,8 +146,8 @@ class LikeCommandServiceImplTest {
 
         assertEquals(LikeCommandStatusEnum.APPLIED, result.status());
         verify(admission).check(10L, "1.1.1.1");
-        verify(cache).putState(10L, "picture", 20001L, 1L, true);
-        verify(cache).deleteCount("picture", 20001L);
+        // 提交后缓存/计数维护已抽到共享组件；服务只负责把原始命令和结果交给它。
+        verify(maintainer).maintain(any(LikeCommand.class), eq(LikeWriteMode.MYSQL), eq(result));
         verify(metrics).command(LikeWriteMode.MYSQL, LikeCommandStatusEnum.APPLIED);
     }
 
@@ -158,10 +161,9 @@ class LikeCommandServiceImplTest {
 
         LikeCommandRequest request = new LikeCommandRequest(
                 REQUEST_ID, "picture", "20001", true, "0");
-        service.submit(10L, request, LikeWriteMode.MYSQL, "1.1.1.1", "JUnit");
+        LikeCommandResultVO result = service.submit(10L, request, LikeWriteMode.MYSQL, "1.1.1.1", "JUnit");
 
-        verify(cache).putState(10L, "picture", 20001L, 5L, false);
-        verify(cache, never()).deleteCount(anyString(), anyLong());
+        verify(maintainer).maintain(any(LikeCommand.class), eq(LikeWriteMode.MYSQL), eq(result));
     }
 
     @Test
@@ -206,7 +208,8 @@ class LikeCommandServiceImplTest {
         assertTrue(result.resultLiked());
         // 抽取 execute 后旧接口不能重复扣一次限流额度。
         verify(admission, times(1)).check(10L, "1.1.1.1");
-        verify(cache).putState(10L, "picture", 20001L, 1L, true);
+        verify(maintainer, times(1))
+                .maintain(any(LikeCommand.class), eq(LikeWriteMode.MYSQL), eq(result));
     }
 
     @Test
@@ -223,61 +226,4 @@ class LikeCommandServiceImplTest {
         verify(cache, never()).getCount(anyString(), anyLong());
     }
 
-    @Test
-    void submit_redisChanged_appendsDelta() {
-        properties.getCount().setEnabled(true);
-        installStrategy(LikeWriteMode.REDIS,
-                new LikeCommandResultVO(REQUEST_ID, LikeCommandStatusEnum.APPLIED, "1", true, true));
-
-        LikeCommandRequest request = new LikeCommandRequest(
-                REQUEST_ID, "picture", "20001", true, "0");
-        service.submit(10L, request, LikeWriteMode.REDIS, "1.1.1.1", "JUnit");
-
-        // Redis 模式计数在事务提交后追加，且符号来自命令目标状态。
-        verify(countService).addDelta("picture", 20001L, 1);
-        verify(countService, never()).deleteBase(anyString(), anyLong());
-    }
-
-    @Test
-    void submit_mysqlChanged_deletesBaseInsteadOfDelta() {
-        properties.getCount().setEnabled(true);
-        installStrategy(LikeWriteMode.MYSQL,
-                new LikeCommandResultVO(REQUEST_ID, LikeCommandStatusEnum.APPLIED, "1", true, true));
-
-        LikeCommandRequest request = new LikeCommandRequest(
-                REQUEST_ID, "picture", "20001", true, "0");
-        service.submit(10L, request, LikeWriteMode.MYSQL, "1.1.1.1", "JUnit");
-
-        // MySQL 模式检查点已在事务内变化，base 必须失效。
-        verify(countService).deleteBase("picture", 20001L);
-        verify(countService, never()).addDelta(anyString(), anyLong(), anyInt());
-    }
-
-    @Test
-    void submit_redisCountDisabled_fallsBackToBaseInvalidation() {
-        properties.getCount().setEnabled(false);
-        installStrategy(LikeWriteMode.REDIS,
-                new LikeCommandResultVO(REQUEST_ID, LikeCommandStatusEnum.APPLIED, "1", true, true));
-
-        LikeCommandRequest request = new LikeCommandRequest(
-                REQUEST_ID, "picture", "20001", true, "0");
-        service.submit(10L, request, LikeWriteMode.REDIS, "1.1.1.1", "JUnit");
-
-        // 回退开关打开时，Redis 策略在事务内写 DB 计数，这里只需要失效 base。
-        verify(countService).deleteBase("picture", 20001L);
-        verify(countService, never()).addDelta(anyString(), anyLong(), anyInt());
-    }
-
-    /**
-     * 安装单个写策略替身。
-     *
-     * @param mode   策略模式
-     * @param result 策略返回值
-     */
-    private void installStrategy(LikeWriteMode mode, LikeCommandResultVO result) {
-        LikeWriteStrategy strategy = mock(LikeWriteStrategy.class);
-        when(strategy.supportMode()).thenReturn(mode);
-        when(strategy.submit(any(), anyString(), anyString())).thenReturn(result);
-        ReflectionTestUtils.setField(service, "likeWriteStrategies", List.of(strategy));
-    }
 }

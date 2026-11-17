@@ -3,9 +3,15 @@ package com.yzh.aizhikuresourcebackend.manager.like;
 import com.yzh.aizhikuresourcebackend.domain.enums.LikeCommandStatusEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.LikeWriteMode;
 import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.DistributionSummary;
+import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Component;
+
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 点赞模块指标出口。
@@ -21,6 +27,12 @@ public class LikeMetrics {
 
     @Resource
     private MeterRegistry meterRegistry;
+
+    /** 最近一次采样的消费组积压；Gauge 持有稳定引用，避免每次采样新建仪表。 */
+    private final AtomicLong mqLagHolder = new AtomicLong();
+
+    /** 懒注册的积压 Gauge；Micrometer 的 register 幂等，但显式缓存可避免每 3 秒构造一次 Builder。 */
+    private volatile Gauge mqLagGauge;
 
     /**
      * 记录一条写命令的终态。
@@ -104,5 +116,69 @@ public class LikeMetrics {
                 .tag("result", result)
                 .register(meterRegistry)
                 .increment();
+    }
+
+    /**
+     * 记录一次 MQ 发送结果。
+     *
+     * @param result ok / unknown / unavailable
+     */
+    public void mqSend(String result) {
+        Counter.builder("like.mq.send")
+                .description("点赞 MQ 发送结果")
+                .tag("result", result)
+                .register(meterRegistry)
+                .increment();
+    }
+
+    /**
+     * 记录一次消息消费结果。
+     *
+     * @param result success / invalid / retry
+     */
+    public void mqConsume(String result) {
+        Counter.builder("like.mq.consume")
+                .description("点赞 MQ 消费结果")
+                .tag("result", result)
+                .register(meterRegistry)
+                .increment();
+    }
+
+    /**
+     * 记录一批消费的大小与耗时。
+     *
+     * <p>不把 batchSize 作为标签：批次大小是连续值，做成标签会膨胀时间序列。
+     *
+     * @param size       本批合法消息数
+     * @param durationMs 消费与落库耗时（毫秒）
+     */
+    public void mqBatch(int size, long durationMs) {
+        DistributionSummary.builder("like.mq.batch")
+                .description("点赞 MQ 单批消息数")
+                .register(meterRegistry)
+                .record(size);
+        Timer.builder("like.mq.batch.duration")
+                .description("点赞 MQ 单批处理耗时")
+                .register(meterRegistry)
+                .record(durationMs, TimeUnit.MILLISECONDS);
+    }
+
+    /**
+     * 更新消费组积压 Gauge。
+     *
+     * @param lag 主队列 + 重试队列积压；负数按 0 处理
+     */
+    public void mqLag(long lag) {
+        mqLagHolder.set(Math.max(0L, lag));
+        if (mqLagGauge == null) {
+            synchronized (this) {
+                if (mqLagGauge == null) {
+                    mqLagGauge = Gauge.builder("like.mq.lag", mqLagHolder,
+                                    AtomicLong::doubleValue)
+                            .description("点赞消费组积压消息数")
+                            .register(meterRegistry);
+                }
+            }
+        }
     }
 }

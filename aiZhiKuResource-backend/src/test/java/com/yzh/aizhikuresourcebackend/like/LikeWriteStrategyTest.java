@@ -8,6 +8,8 @@ import com.yzh.aizhikuresourcebackend.domain.vo.interaction.LikeCommandResultVO;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.service.like.LikeApplyService;
+import com.yzh.aizhikuresourcebackend.service.like.LikeCommandProducer;
+import com.yzh.aizhikuresourcebackend.service.like.LikeMqUnavailableException;
 import com.yzh.aizhikuresourcebackend.service.like.MqLikeWriteStrategy;
 import com.yzh.aizhikuresourcebackend.service.like.MysqlLikeWriteStrategy;
 import com.yzh.aizhikuresourcebackend.service.like.RedisLikeWriteStrategy;
@@ -15,6 +17,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -23,7 +27,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 三路写入策略的 Stage 1 契约：MySQL 委托事务服务，Redis/MQ 明确报“未启用”。
+ * 三路写入策略契约：MySQL 委托事务服务，Redis 委托实时计数分支，
+ * MQ 只做“发送结果 → 命令状态”的映射，不复制事务裁决。
  *
  * @author yzh
  * @since 2026/11/17
@@ -88,11 +93,59 @@ class LikeWriteStrategyTest {
     }
 
     @Test
-    void mqStrategyIsReservedInStage1() {
+    void mqStrategyMapsSendOkToAccepted() {
+        LikeCommandProducer producer = mock(LikeCommandProducer.class);
         MqLikeWriteStrategy strategy = new MqLikeWriteStrategy();
+        ReflectionTestUtils.setField(strategy, "producer", producer);
+        when(producer.send(command())).thenReturn(LikeCommandProducer.SendOutcome.ACCEPTED);
+
+        LikeCommandResultVO result = strategy.submit(command(), "127.0.0.1", "JUnit");
+
+        // ACCEPTED 只表示 Broker 已确认，尚未落库：版本/点赞状态必须为 null。
+        assertEquals(LikeCommandStatusEnum.ACCEPTED, result.status());
+        assertNull(result.resultVersion());
+        assertNull(result.resultLiked());
+        assertFalse(result.changed());
+        verify(producer).send(command());
+    }
+
+    @Test
+    void mqStrategyMapsSendUnknownToUnknown() {
+        LikeCommandProducer producer = mock(LikeCommandProducer.class);
+        MqLikeWriteStrategy strategy = new MqLikeWriteStrategy();
+        ReflectionTestUtils.setField(strategy, "producer", producer);
+        when(producer.send(command())).thenReturn(LikeCommandProducer.SendOutcome.UNKNOWN);
+
+        LikeCommandResultVO result = strategy.submit(command(), "127.0.0.1", "JUnit");
+
+        // 结果未知不是失败：调用方保留 requestId 轮询回执。
+        assertEquals(LikeCommandStatusEnum.UNKNOWN, result.status());
+        assertNull(result.resultVersion());
+        assertFalse(result.changed());
+    }
+
+    @Test
+    void mqStrategyPropagatesUnavailable() {
+        LikeCommandProducer producer = mock(LikeCommandProducer.class);
+        MqLikeWriteStrategy strategy = new MqLikeWriteStrategy();
+        ReflectionTestUtils.setField(strategy, "producer", producer);
+        when(producer.send(command())).thenThrow(new LikeMqUnavailableException("broker down"));
+
+        assertThrows(LikeMqUnavailableException.class,
+                () -> strategy.submit(command(), "127.0.0.1", "JUnit"));
+    }
+
+    @Test
+    void mqStrategyPropagatesDisabledSwitch() {
+        LikeCommandProducer producer = mock(LikeCommandProducer.class);
+        MqLikeWriteStrategy strategy = new MqLikeWriteStrategy();
+        ReflectionTestUtils.setField(strategy, "producer", producer);
+        when(producer.send(command())).thenThrow(
+                new BusinessException(ErrorCode.OPERATION_ERROR, "MQ 异步模式未启用"));
+
         BusinessException e = assertThrows(BusinessException.class,
                 () -> strategy.submit(command(), "127.0.0.1", "JUnit"));
         assertEquals(ErrorCode.OPERATION_ERROR.getCode(), e.getCode());
-        assertTrue(e.getMessage().contains("Stage 4"));
+        assertTrue(e.getMessage().contains("未启用"));
     }
 }

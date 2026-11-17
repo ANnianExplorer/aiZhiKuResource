@@ -25,9 +25,11 @@ import * as categoryController from './categoryController'
 import * as adminWorkflowController from './adminWorkflowController'
 import * as adminUserController from './adminUserController'
 import * as adminSensitiveWordController from './adminSensitiveWordController'
+import * as adminLikeCountController from './adminLikeCountController'
 import * as adminResourceInteractionController from './adminResourceInteractionController'
 import * as adminContentViolationController from './adminContentViolationController'
 import * as adminAiAuditController from './adminAiAuditController'
+import * as adminLikeMqController from './adminLikeMqController'
 export default {
   workflowController,
   wechatController,
@@ -52,7 +54,9 @@ export default {
   adminWorkflowController,
   adminUserController,
   adminSensitiveWordController,
+  adminLikeCountController,
   adminResourceInteractionController,
   adminContentViolationController,
   adminAiAuditController,
+  adminLikeMqController,
 }

@@ -5,6 +5,7 @@ import com.yzh.aizhikuresourcebackend.common.BaseResponse;
 import com.yzh.aizhikuresourcebackend.common.ResultUtils;
 import com.yzh.aizhikuresourcebackend.config.auth.UserContext;
 import com.yzh.aizhikuresourcebackend.domain.dto.interaction.*;
+import com.yzh.aizhikuresourcebackend.domain.enums.LikeCommandStatusEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.LikeWriteMode;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.InteractionStatusVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.LikeCommandResultVO;
@@ -17,9 +18,11 @@ import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.service.LikeCommandService;
 import com.yzh.aizhikuresourcebackend.service.ResourceInteractionService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
+import com.yzh.aizhikuresourcebackend.service.like.LikeMqUnavailableException;
 import com.yzh.aizhikuresourcebackend.utils.IpUtils;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -33,6 +36,7 @@ import org.springframework.web.bind.annotation.*;
  */
 @RestController
 @RequestMapping("/interaction")
+@Slf4j
 public class ResourceInteractionController {
 
     @Resource
@@ -112,18 +116,31 @@ public class ResourceInteractionController {
     /**
      * 压测对照入口：MQ 异步路径。
      *
-     * <p>异步路径受理成功返回 202，调用方必须用 {@code GET /like/commands/{requestId}} 轮询终态；
-     * Stage 4 接入前返回 OPERATION_ERROR。
+     * <p>只有 Broker 返回 {@code SEND_OK} 才返回 HTTP 202 + ACCEPTED；
+     * 发送结果未知返回 200 + UNKNOWN（消息可能已到达，不能当失败）；
+     * Broker 不可用返回 503，绝不谎报受理。
+     * 调用方必须用 {@code GET /like/commands/{requestId}} 轮询终态。
      *
      * @param request     点赞命令
      * @param httpRequest HTTP 请求
-     * @return 202 + 受理回执（ACCEPTED / PROCESSING）
+     * @return 202/200 + 受理回执（ACCEPTED / UNKNOWN），或 503 不可用
      */
     @PostMapping("/like/commands/mq")
     public ResponseEntity<BaseResponse<LikeCommandResultVO>> submitLikeCommandMq(
             @RequestBody LikeCommandRequest request, HttpServletRequest httpRequest) {
-        LikeCommandResultVO result = doSubmitLikeCommand(request, httpRequest, LikeWriteMode.MQ);
-        return ResponseEntity.status(HttpStatus.ACCEPTED).body(ResultUtils.success(result));
+        try {
+            LikeCommandResultVO result = doSubmitLikeCommand(request, httpRequest, LikeWriteMode.MQ);
+            HttpStatus httpStatus = result != null
+                    && result.status() == LikeCommandStatusEnum.ACCEPTED
+                    ? HttpStatus.ACCEPTED : HttpStatus.OK;
+            return ResponseEntity.status(httpStatus).body(ResultUtils.success(result));
+        } catch (LikeMqUnavailableException e) {
+            // 503 是入口不可用，不是业务失败：压测脚本据此区分“未受理”和“被限流/冲突”。
+            log.warn("点赞 MQ 入口不可用: {}", e.getMessage());
+            BaseResponse<LikeCommandResultVO> body = new BaseResponse<>(
+                    ErrorCode.OPERATION_ERROR.getCode(), null, e.getMessage());
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(body);
+        }
     }
 
     /**

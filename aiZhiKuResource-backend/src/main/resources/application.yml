@@ -22,7 +22,7 @@ aizhiku:
       region: ap-shanghai
 spring:
   profiles:
-    active: local # 激活开发环境配置
+    active: local # 激活开发环境配置,loadtest
   application:
     name: aiZhiKuResource-backend
     version: 1.0.0
@@ -209,6 +209,35 @@ like:
     reconcile-enabled: true
     reconcile-interval-ms: 3600000
     reconcile-initial-delay-ms: 300000
+
+  # Stage 4：RocketMQ 异步写路径。
+  # 三个开关独立回滚：enabled=入口、consumer-enabled=消费、monitor-enabled=健康采样。
+  # Topic/Group 使用 -v3 隔离：v1 有历史数据，v2 被旧 fixture 占用。
+  mq:
+    enabled: true
+    consumer-enabled: true
+    monitor-enabled: true
+    topic: aizhiku-like-command-v3
+    consumer-group: aizhiku-like-apply-v3
+    producer-group: aizhiku-like-producer-v3
+    tag: SET_LIKE
+    send-timeout-ms: 3000
+    consumer-threads: 4
+    batch-size: 32
+    max-reconsume-times: 8
+    max-lag: 10000
+    sample-interval-ms: 3000
+    sample-initial-delay-ms: 3000
+    healthy-window-ms: 10000
+
+# Stage 4：RocketMQ 客户端。producer.group 只用于发送，不参与订阅。
+rocketmq:
+  name-server: ${ROCKETMQ_NAMESERVER:127.0.0.1:9876}
+  producer:
+    group: aizhiku-like-producer-v3
+    send-message-timeout: 3000
+    retry-times-when-send-failed: 0
+    retry-times-when-send-async-failed: 0
 
 # 原生 Resilience4j 配置（不加 spring.cloud 前缀，直接顶层 resilience4j）
 resilience4j:

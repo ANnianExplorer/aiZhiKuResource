@@ -203,6 +203,36 @@ declare namespace API {
     message?: string
   }
 
+  type BaseResponseLikeCommandResultVO = {
+    code?: number
+    data?: LikeCommandResultVO
+    message?: string
+  }
+
+  type BaseResponseLikeCountReconcileVO = {
+    code?: number
+    data?: LikeCountReconcileVO
+    message?: string
+  }
+
+  type BaseResponseLikeCountStatusVO = {
+    code?: number
+    data?: LikeCountStatusVO
+    message?: string
+  }
+
+  type BaseResponseLikeMqStatusVO = {
+    code?: number
+    data?: LikeMqStatusVO
+    message?: string
+  }
+
+  type BaseResponseLikeStateVO = {
+    code?: number
+    data?: LikeStateVO
+    message?: string
+  }
+
   type BaseResponseListAdminRITrendVO = {
     code?: number
     data?: AdminRITrendVO[]
@@ -929,6 +959,7 @@ declare namespace API {
     restoredBy?: number
     restoredAt?: string
     restored?: boolean
+    recheckStatus?: string
     appealStatus?: string
     appealRemark?: string
     createTime?: string
@@ -1172,6 +1203,15 @@ declare namespace API {
     id: number
   }
 
+  type getLikeCommandResultParams = {
+    requestId: string
+  }
+
+  type getLikeStateParams = {
+    targetType: string
+    targetId: string
+  }
+
   type GetOutPaintingTaskResponse = {
     requestId?: string
     output?: Output
@@ -1284,6 +1324,63 @@ declare namespace API {
     endDate: string
   }
 
+  type LikeCommandRequest = {
+    requestId?: string
+    targetType?: string
+    targetId?: string
+    liked?: boolean
+    expectedVersion?: string
+  }
+
+  type LikeCommandResultVO = {
+    requestId?: string
+    status?:
+      | 'PROCESSING'
+      | 'ACCEPTED'
+      | 'UNKNOWN'
+      | 'APPLIED'
+      | 'CONFLICT'
+      | 'REJECTED'
+      | 'KEY_REUSED'
+    resultVersion?: string
+    resultLiked?: boolean
+    changed?: boolean
+  }
+
+  type LikeCountReconcileVO = {
+    status?: string
+    scanned?: number
+    mismatched?: number
+    updated?: number
+    skippedPending?: number
+    diffAbsSum?: number
+    durationMs?: number
+    startedAt?: string
+    finishedAt?: string
+  }
+
+  type LikeCountStatusVO = {
+    enabled?: boolean
+    drainEnabled?: boolean
+    reconcileEnabled?: boolean
+    pendingFields?: number
+    walPending?: boolean
+  }
+
+  type LikeMqStatusVO = {
+    enabled?: boolean
+    consumerEnabled?: boolean
+    monitorEnabled?: boolean
+    topic?: string
+    consumerGroup?: string
+    online?: boolean
+    healthy?: boolean
+    lag?: number
+    retryLag?: number
+    maxLag?: number
+    sampledAt?: number
+  }
+
   type LikerQueryRequest = {
     current?: number
     pageSize?: number
@@ -1299,6 +1396,13 @@ declare namespace API {
     userName?: string
     userAvatar?: string
     createTime?: string
+  }
+
+  type LikeStateVO = {
+    managed?: boolean
+    liked?: boolean
+    version?: string
+    likeCount?: string
   }
 
   type listTagsParams = {
@@ -1824,8 +1928,8 @@ declare namespace API {
     picColor?: string
     visibility?: string
     publishTime?: string
-    targetType?: 'PICTURE' | 'DOCUMENT' | 'VIDEO'
     title?: string
+    targetType?: 'PICTURE' | 'DOCUMENT' | 'VIDEO'
     targetId?: number
   }
 

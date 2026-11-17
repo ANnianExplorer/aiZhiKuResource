@@ -12,6 +12,7 @@ import com.yzh.aizhikuresourcebackend.exception.GlobalExceptionHandler;
 import com.yzh.aizhikuresourcebackend.service.LikeCommandService;
 import com.yzh.aizhikuresourcebackend.service.ResourceInteractionService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
+import com.yzh.aizhikuresourcebackend.service.like.LikeMqUnavailableException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,7 +37,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <p>只验证 controller 层的三件事：
  * <ol>
  *   <li>路径 → {@link LikeWriteMode} 的路由是否正确；</li>
- *   <li>HTTP 语义：MySQL/Redis 是 200 终态，MQ 是 202 受理；</li>
+ *   <li>HTTP 语义：MySQL/Redis 是 200 终态；MQ 成功受理是 202，
+ *       发送结果未知是 200，Broker 不可用是 503；</li>
  *   <li>IP / User-Agent 是否原样透传给服务层（写关系审计字段要用）。</li>
  * </ol>
  *
@@ -163,6 +165,37 @@ class LikeHttpContractTest {
 
         verify(likeCommandService).submit(eq(10L), any(LikeCommandRequest.class),
                 eq(LikeWriteMode.MQ), eq(CLIENT_IP), eq(USER_AGENT));
+    }
+
+    @Test
+    void mqEntryReturns200ForUnknownSendResult() throws Exception {
+        when(likeCommandService.submit(eq(10L), any(LikeCommandRequest.class),
+                eq(LikeWriteMode.MQ), eq(CLIENT_IP), eq(USER_AGENT)))
+                .thenReturn(new LikeCommandResultVO(REQUEST_ID,
+                        LikeCommandStatusEnum.UNKNOWN, null, null, false));
+
+        mvc.perform(post("/interaction/like/commands/mq")
+                        .header("User-Agent", USER_AGENT)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(REQUEST_BODY))
+                // 发送结果未知：消息可能已到达，HTTP 200 让客户端保留 requestId 轮询。
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("UNKNOWN"));
+    }
+
+    @Test
+    void mqEntryReturns503WhenBrokerUnavailable() throws Exception {
+        when(likeCommandService.submit(eq(10L), any(LikeCommandRequest.class),
+                eq(LikeWriteMode.MQ), eq(CLIENT_IP), eq(USER_AGENT)))
+                .thenThrow(new LikeMqUnavailableException("broker down"));
+
+        mvc.perform(post("/interaction/like/commands/mq")
+                        .header("User-Agent", USER_AGENT)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(REQUEST_BODY))
+                // 入口不可用必须 503：不能返回 202 谎报受理，也不能返回 200 让脚本误判。
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value(ErrorCode.OPERATION_ERROR.getCode()));
     }
 
     @Test
