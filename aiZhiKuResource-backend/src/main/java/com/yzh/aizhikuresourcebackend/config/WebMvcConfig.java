@@ -29,6 +29,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         "/doc.html",
                         "/swagger-resources/**",
                         "/webjars/**",
+                        // Actuator / Prometheus 抓取端点（开发期匿名；生产由网络/认证层保护）
+                        "/actuator/**",
                         // 用户认证相关：无需登录
                         "/user/login",
                         "/user/login/**",

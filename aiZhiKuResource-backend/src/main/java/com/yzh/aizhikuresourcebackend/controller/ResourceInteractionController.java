@@ -5,17 +5,23 @@ import com.yzh.aizhikuresourcebackend.common.BaseResponse;
 import com.yzh.aizhikuresourcebackend.common.ResultUtils;
 import com.yzh.aizhikuresourcebackend.config.auth.UserContext;
 import com.yzh.aizhikuresourcebackend.domain.dto.interaction.*;
+import com.yzh.aizhikuresourcebackend.domain.enums.LikeWriteMode;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.InteractionStatusVO;
+import com.yzh.aizhikuresourcebackend.domain.vo.interaction.LikeCommandResultVO;
+import com.yzh.aizhikuresourcebackend.domain.vo.interaction.LikeStateVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.LikerVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.MyFavoriteVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.MyLikeVO;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
+import com.yzh.aizhikuresourcebackend.service.LikeCommandService;
 import com.yzh.aizhikuresourcebackend.service.ResourceInteractionService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
 import com.yzh.aizhikuresourcebackend.utils.IpUtils;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 /**
@@ -35,6 +41,9 @@ public class ResourceInteractionController {
     @Resource
     private UserService userService;
 
+    @Resource
+    private LikeCommandService likeCommandService;
+
     /**
      * 点赞/取消点赞
      *
@@ -50,6 +59,115 @@ public class ResourceInteractionController {
         String userAgent = httpRequest.getHeader("User-Agent");
         boolean result = resourceInteractionService.toggleLike(userId, request, ip, userAgent);
         return ResultUtils.success(result);
+    }
+
+    /**
+     * 提交点赞命令（默认 MySQL 同步路径）。
+     *
+     * <p>请求体显式携带目标状态与期望版本，服务端不再猜“下一状态”；
+     * 同一 body 可安全重试（requestId 幂等）。
+     *
+     * @param request     点赞命令
+     * @param httpRequest 用于提取 IP / User-Agent，写入关系审计字段
+     * @return 命令回执；MySQL 路径为终态 APPLIED / CONFLICT / REJECTED
+     */
+    @PostMapping("/like/commands")
+    public BaseResponse<LikeCommandResultVO> submitLikeCommand(
+            @RequestBody LikeCommandRequest request, HttpServletRequest httpRequest) {
+        return ResultUtils.success(doSubmitLikeCommand(request, httpRequest, LikeWriteMode.MYSQL));
+    }
+
+    /**
+     * 压测对照入口：MySQL 同步写入（Stage 1 基线）。
+     *
+     * <p>与 {@code /commands} 完全等价，单独暴露是为了让压测脚本显式标注路径，
+     * 避免后续切换默认模式后历史报告口径漂移。
+     *
+     * @param request     点赞命令
+     * @param httpRequest HTTP 请求
+     * @return 命令回执
+     */
+    @PostMapping("/like/commands/mysql")
+    public BaseResponse<LikeCommandResultVO> submitLikeCommandMysql(
+            @RequestBody LikeCommandRequest request, HttpServletRequest httpRequest) {
+        return ResultUtils.success(doSubmitLikeCommand(request, httpRequest, LikeWriteMode.MYSQL));
+    }
+
+    /**
+     * 压测对照入口：Redis 计数路径。
+     *
+     * <p>Stage 1 尚未实现，显式返回 OPERATION_ERROR，让压测脚本可以提前接入；
+     * Stage 3 接入后复用同一请求体与回执契约。
+     *
+     * @param request     点赞命令
+     * @param httpRequest HTTP 请求
+     * @return 命令回执
+     */
+    @PostMapping("/like/commands/redis")
+    public BaseResponse<LikeCommandResultVO> submitLikeCommandRedis(
+            @RequestBody LikeCommandRequest request, HttpServletRequest httpRequest) {
+        return ResultUtils.success(doSubmitLikeCommand(request, httpRequest, LikeWriteMode.REDIS));
+    }
+
+    /**
+     * 压测对照入口：MQ 异步路径。
+     *
+     * <p>异步路径受理成功返回 202，调用方必须用 {@code GET /like/commands/{requestId}} 轮询终态；
+     * Stage 4 接入前返回 OPERATION_ERROR。
+     *
+     * @param request     点赞命令
+     * @param httpRequest HTTP 请求
+     * @return 202 + 受理回执（ACCEPTED / PROCESSING）
+     */
+    @PostMapping("/like/commands/mq")
+    public ResponseEntity<BaseResponse<LikeCommandResultVO>> submitLikeCommandMq(
+            @RequestBody LikeCommandRequest request, HttpServletRequest httpRequest) {
+        LikeCommandResultVO result = doSubmitLikeCommand(request, httpRequest, LikeWriteMode.MQ);
+        return ResponseEntity.status(HttpStatus.ACCEPTED).body(ResultUtils.success(result));
+    }
+
+    /**
+     * 查询自己提交过的点赞命令回执；查不到返回 UNKNOWN，不表示未受理。
+     *
+     * @param requestId 客户端生成的命令 ID
+     * @return 回执；未找到时 status=UNKNOWN
+     */
+    @GetMapping("/like/commands/{requestId}")
+    public BaseResponse<LikeCommandResultVO> getLikeCommandResult(@PathVariable String requestId) {
+        Long userId = UserContext.getUserId();
+        return ResultUtils.success(likeCommandService.findResult(userId, requestId));
+    }
+
+    /**
+     * 查询当前用户对资源的点赞状态、版本和计数。
+     *
+     * @param targetType 资源类型（picture / document / video）
+     * @param targetId   资源 ID（字符串 BIGINT）
+     * @return 状态快照
+     */
+    @GetMapping("/like/state")
+    public BaseResponse<LikeStateVO> getLikeState(@RequestParam String targetType,
+                                                  @RequestParam String targetId) {
+        Long userId = UserContext.getUserId();
+        return ResultUtils.success(likeCommandService.findState(userId, targetType, targetId));
+    }
+
+    /**
+     * 三个对照入口共用的参数提取与校验，避免复制粘贴导致 IP/UA 口径不一致。
+     *
+     * @param request     点赞命令
+     * @param httpRequest HTTP 请求
+     * @param mode        写入模式
+     * @return 命令回执
+     */
+    private LikeCommandResultVO doSubmitLikeCommand(LikeCommandRequest request,
+                                                    HttpServletRequest httpRequest,
+                                                    LikeWriteMode mode) {
+        ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
+        Long userId = UserContext.getUserId();
+        String ip = IpUtils.getClientIp(httpRequest);
+        String userAgent = httpRequest.getHeader("User-Agent");
+        return likeCommandService.submit(userId, request, mode, ip, userAgent);
     }
 
     /**

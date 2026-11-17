@@ -14,6 +14,8 @@ import com.yzh.aizhikuresourcebackend.domain.entity.ResourceInfo;
 import com.yzh.aizhikuresourcebackend.domain.entity.ResourceInteraction;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.enums.InteractionTypeEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.LikeCommandStatusEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.*;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.folder.LikerInfoFromUser;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
@@ -23,6 +25,7 @@ import com.yzh.aizhikuresourcebackend.manager.ResourceRouter;
 import com.yzh.aizhikuresourcebackend.manager.cache.CommonCacheManager;
 import com.yzh.aizhikuresourcebackend.mapper.ResourceInteractionMapper;
 import com.yzh.aizhikuresourcebackend.service.FavoriteFolderService;
+import com.yzh.aizhikuresourcebackend.service.LikeCommandService;
 import com.yzh.aizhikuresourcebackend.service.PictureService;
 import com.yzh.aizhikuresourcebackend.service.ResourceInteractionService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
@@ -70,61 +73,40 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
     @Resource
     private ResourceRouter resourceRouter;
 
+    @Resource
+    private LikeCommandService likeCommandService;
+
     // TTL 常量
     private static final long LIKE_COUNT_CACHE_HOURS = 2L;   // 2 小时快照
     private static final Duration INTERACTION_DELTA_TTL = Duration.ofHours(2);
 
     /**
-     * 点赞/取消点赞
+     * 点赞/取消点赞（旧 Boolean 协议，内部适配新命令服务）。
      *
-     * @param userId      用户ID
-     * @param request     点赞请求参数
-     * @param ip          用户IP地址
-     * @param userAgent   用户浏览器信息
-     * @return 返回操作是否成功
+     * <p>旧接口没有版本入参，无法表达“我期望的状态”；这里先读当前状态，
+     * 再以相反目标状态生成一条新命令。事务、幂等、版本裁决都在
+     * {@code LikeApplyService}，本方法只做协议转换和错误语义映射。
+     *
+     * @param userId    用户 ID
+     * @param request   点赞请求参数
+     * @param ip        用户 IP 地址
+     * @param userAgent 用户浏览器信息
+     * @return true=点赞，false=取消点赞
      */
     @Override
-    @Transactional
     public boolean toggleLike(Long userId, InteractionLikeRequest request, String ip, String userAgent) {
-        // 1. 校验参数
-        Long targetId = request.getTargetId();// 资源ID
-        String targetType = request.getTargetType(); // 资源类型
+        ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
+        Long targetId = request.getTargetId();
+        String targetType = request.getTargetType();
         ThrowUtils.throwIf(targetId == null || targetType == null, ErrorCode.PARAMS_ERROR);
-        // 添加资源有效性校验
-        ThrowUtils.throwIf(!resourceRouter.isResourceValid(targetType, targetId), ErrorCode.NOT_FOUND_ERROR, "资源不存在");
 
-        // 2. 判断是否已点赞
-        ResourceInteraction existing = getInteraction(userId, targetType, targetId, InteractionTypeEnum.LIKE);
-        if (existing != null) {
-            // 已经点赞了，那么就是取消点赞操作
-            boolean b = removeById(existing.getId());
-            ThrowUtils.throwIf(!b, ErrorCode.SYSTEM_ERROR, "取消点赞失败");
-            // 取消点赞成功，那就减去 redis 记录的点赞数
-            decrementCount(targetType, targetId, InteractionTypeEnum.LIKE.getValue());
-            return false;
+        LikeCommandResultVO result = likeCommandService.toggleSync(userId, targetType, targetId,
+                ip, userAgent);
+        if (result.status() == LikeCommandStatusEnum.REJECTED) {
+            ThrowUtils.throwIf(true, ErrorCode.NOT_FOUND_ERROR, "资源不存在");
         }
-
-        // 3. 点赞操作
-        ResourceInteraction interaction = new ResourceInteraction();
-        BeanUtils.copyProperties(request, interaction);
-        interaction.setUserId(userId);
-        interaction.setInteractionType(InteractionTypeEnum.LIKE.getValue());
-        // 目前 默认 web
-        // todo 后续再扩展为 app，而且这里 和 登录验证的 deviceId  一致
-        interaction.setSource("web");
-        interaction.setIp(ip);
-        interaction.setUserAgent(userAgent);
-        try {
-            this.save(interaction);
-        } catch (DuplicateKeyException e) {
-            // 并发场景：另一个请求已插入，忽略
-            log.warn("并发点赞冲突，忽略: userId={}, target={}:{}", userId, targetType, targetId);
-            return true;
-        }
-        // 点赞成功，计数，添加 redis 缓存
-        incrementCount(targetType, targetId, InteractionTypeEnum.LIKE.getValue());
-        log.info("点赞: userId={}, target={}:{}", userId, targetType, targetId);
-        return true;
+        ThrowUtils.throwIf(result.resultLiked() == null, ErrorCode.OPERATION_ERROR, "点赞状态未知");
+        return result.resultLiked();
     }
 
     /**
@@ -213,12 +195,20 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
 
         // 2. 查询互动状态
         InteractionStatusVO status = new InteractionStatusVO();
-        status.setLiked(getInteraction(userId, targetType, targetId, InteractionTypeEnum.LIKE) != null);
+        // 点赞状态与计数改读新命令体系（状态版本 + 计数检查点）；
+        // 收藏仍走旧关系表和快照缓存，本次改造不碰收藏链路。
+        if (ResourceTypeEnum.getByValue(targetType) != null) {
+            LikeStateVO likeState = likeCommandService.findState(userId, targetType,
+                    Long.toString(targetId));
+            status.setLiked(likeState.liked());
+            status.setLikeCount(Math.toIntExact(Long.parseLong(likeState.likeCount())));
+        } else {
+            status.setLiked(getInteraction(userId, targetType, targetId,
+                    InteractionTypeEnum.LIKE) != null);
+            status.setLikeCount(getCountFromRedisOrDb(targetType, targetId,
+                    InteractionTypeEnum.LIKE.getValue(), 0).total);
+        }
         status.setFavorited(getInteraction(userId, targetType, targetId, InteractionTypeEnum.FAVORITE) != null);
-
-        // 3. 获取 总计数 情况，需要注意的是，这里的计数是一个热点数据，直接从 Redis 读取，如果 Redis 无值，则回源 DB，并且写回 Redis，避免每次都访问 DB
-        // 计数从 Redis 读取，Redis 无值时回源 DB
-        status.setLikeCount(getCountFromRedisOrDb(targetType, targetId, InteractionTypeEnum.LIKE.getValue(), 0).total);
         status.setFavoriteCount(getCountFromRedisOrDb(targetType, targetId, InteractionTypeEnum.FAVORITE.getValue(), 0).total);
 
         return status;

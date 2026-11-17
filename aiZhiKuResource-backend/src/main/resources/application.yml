@@ -190,3 +190,18 @@ resilience4j:
         wait-duration-in-open-state: 30s  # 熔断 30s 后进 half-open
         permitted-number-of-calls-in-half-open-state: 2
         automatic-transition-from-open-to-half-open-enabled: true
+
+# Stage 0: 观测端点。context-path=/api，因此实际地址为 /api/actuator/**
+# 注意：当前为开发期匿名暴露；生产需加认证或独立管理端口（Stage 6 处理）
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      # 不通过匿名端点暴露数据库/Redis 细节
+      show-details: never
+  metrics:
+    tags:
+      application: aiZhiKuResource-backend

@@ -337,6 +337,16 @@
             <version>3.1.1450</version>
         </dependency>
 
+        <!-- Stage 0：观测骨架；版本由 spring-boot-starter-parent 3.5.8 管理 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
+
     </dependencies>
 
     <build>
