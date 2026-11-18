@@ -102,8 +102,13 @@ public class LikeCommandServiceImpl implements LikeCommandService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.PARAMS_ERROR,
                         "不支持的点赞写入模式: " + mode));
 
+        long startNanos = System.nanoTime();
         LikeCommandResultVO result = strategy.submit(command, ip, userAgent);
         recordCommandMetric(mode, result);
+        if (result != null && result.status() != null) {
+            metrics.commandDuration(mode, result.status(),
+                    (System.nanoTime() - startNanos) / 1_000_000L);
+        }
         // 提交后副作用统一交给维护器：MQ 消费者走同一个组件，避免两套缓存/计数规则。
         postCommitMaintainer.maintain(command, mode, result);
         return result;

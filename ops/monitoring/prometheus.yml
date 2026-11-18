@@ -1,0 +1,43 @@
+# Prometheus 抓取配置（对应《点赞.md》第 9 节 4、Prometheus 配置）
+#
+# 与教程的差异：
+#   - 业务 job 的 metrics_path 是 /api/actuator/prometheus（项目 context-path=/api）
+#   - 端口 9527（教程示例为 9199）
+#   - Redis Exporter 走 compose 服务名 redis-exporter:9121（教程用宿主机 9121）
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    monitor: aizhiku-like
+
+rule_files:
+  - /etc/prometheus/alert-rules.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  - job_name: prometheus
+    scrape_interval: 15s
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # Spring Boot Actuator + Micrometer
+  - job_name: aizhiku-backend
+    scrape_interval: 5s
+    metrics_path: /api/actuator/prometheus
+    static_configs:
+      - targets: ["host.docker.internal:9527"]
+        labels:
+          group: aizhiku
+
+  # Redis Exporter：缓存命中率、命令延迟、内存、连接数
+  - job_name: redis
+    scrape_interval: 5s
+    static_configs:
+      - targets: ["redis-exporter:9121"]
+        labels:
+          group: aizhiku

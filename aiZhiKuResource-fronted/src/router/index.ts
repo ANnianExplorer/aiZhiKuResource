@@ -22,6 +22,8 @@ import SpaceAnalyzePage from '@/pages/analyze/SpaceAnalyzePage.vue'
 import SpaceUserManagePage from '@/pages/admin/SpaceUserManagePage.vue'
 import AdminLoginPage from '@/pages/admin/AdminLoginPage.vue'
 import AdminDashboardPage from '@/pages/admin/AdminDashboardPage.vue'
+// 9 - 架构优化：系统可观测性优化
+import SystemMonitorPage from '@/pages/admin/SystemMonitorPage.vue'
 import CategoryManagePage from '@/pages/admin/CategoryManagePage.vue'
 import TagManagePage from '@/pages/admin/TagManagePage.vue'
 import MyLikesPage from '@/pages/interaction/MyLikesPage.vue'
@@ -313,6 +315,15 @@ const router = createRouter({
       meta: {
         access: ACCESS_ENUM.ADMIN,
         title: '批量创建图片',
+      },
+    },
+    {
+      path: '/admin/systemMonitor',
+      name: '系统监控',
+      component: SystemMonitorPage,
+      meta: {
+        access: ACCESS_ENUM.ADMIN,
+        title: '系统监控',
       },
     },
     {

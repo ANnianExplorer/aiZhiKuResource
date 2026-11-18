@@ -1,0 +1,13 @@
+# Grafana 仪表盘自动加载：like-system.json 会被挂载到 /var/lib/grafana/dashboards
+apiVersion: 1
+
+providers:
+  - name: aizhiku
+    orgId: 1
+    folder: aiZhiKu
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards

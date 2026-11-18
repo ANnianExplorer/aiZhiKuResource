@@ -31,7 +31,7 @@
           v-for="item in bottomItems"
           :key="item.path"
           class="menu-item"
-          :class="{ disabled: item.disabled }"
+          :class="{ active: isActive(item.path), disabled: item.disabled }"
           @click="handleMenuClick(item)"
         >
           <component :is="item.icon" />
@@ -168,7 +168,7 @@ const menuGroups = [
 ]
 
 const bottomItems = [
-  { path: '/admin/systemMonitor', label: '系统监控', icon: SettingOutlined, disabled: true },
+  { path: '/admin/systemMonitor', label: '系统监控', icon: SettingOutlined },
 ]
 
 const currentTitle = computed(() => (route.meta?.title as string) || '后台管理')

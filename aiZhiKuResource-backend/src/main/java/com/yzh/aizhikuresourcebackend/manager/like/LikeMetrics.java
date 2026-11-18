@@ -50,6 +50,22 @@ public class LikeMetrics {
     }
 
     /**
+     * 记录一条写命令的端到端耗时（只含策略执行，不含提交后的缓存/计数维护）。
+     *
+     * @param mode       写入模式
+     * @param status     命令终态
+     * @param durationMs 耗时（毫秒）
+     */
+    public void commandDuration(LikeWriteMode mode, LikeCommandStatusEnum status, long durationMs) {
+        Timer.builder("like.command.duration")
+                .description("点赞写命令耗时")
+                .tag("mode", mode.name())
+                .tag("status", status.name())
+                .register(meterRegistry)
+                .record(Math.max(0L, durationMs), TimeUnit.MILLISECONDS);
+    }
+
+    /**
      * 记录一次缓存访问事件。
      *
      * @param kind  缓存类型：state / count

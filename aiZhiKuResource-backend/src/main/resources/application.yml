@@ -266,3 +266,13 @@ management:
   metrics:
     tags:
       application: aiZhiKuResource-backend
+    distribution:
+      # Prometheus + Grafana 标准栈分位值（2026-11-17 实测结论）：
+      # 1) HTTP 自动指标只输出 bucket，客户端 quantile 序列不出现 → 用 histogram_quantile；
+      # 2) 自建 like.command.duration 输出客户端 quantile（0.5/0.95/0.99）→ 面板直接取。
+      percentiles:
+        # 点赞写命令按 mode/status 分组的耗时分位值（标签低基数，可安全开启）
+        like.command.duration: 0.5, 0.95, 0.99
+      percentiles-histogram:
+        # HTTP bucket，供 histogram_quantile 计算 P50/P95/P99 并支持多实例聚合
+        http.server.requests: true

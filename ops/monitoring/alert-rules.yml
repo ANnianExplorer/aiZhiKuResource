@@ -1,0 +1,207 @@
+# 点赞链路 Prometheus 告警规则（2026-11-17）
+#
+# 由 prometheus.yml 的 rule_files 加载；校验：promtool check rules ops/monitoring/alert-rules.yml
+# 阈值来自本机压测基线（docs/likes/evidence/stage-4-loadtest-comparison.md），
+# 生产必须按真实容量重新标定。
+#
+# 指标来源：
+#   - /api/actuator/prometheus（LikeMetrics + Spring Boot 默认指标）
+#   - redis_exporter（redis_keyspace_*、redis_connected_clients 等）
+groups:
+  - name: aizhiku-http
+    rules:
+      - alert: LikeEntryP95High
+        expr: >-
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_server_requests_seconds_bucket{job="aizhiku-backend",uri=~".*like.*"}[5m]))
+          ) > 1
+        for: 10m
+        labels:
+          severity: warning
+          component: like-command
+        annotations:
+          summary: "点赞接口 P95 超过 1s"
+          description: >-
+            当前 P95 {{ $value }}s。阈值来自本机基线（分散写 P95 1.5s、热点写 1.5~2.4s），
+            生产需按真实容量重标定。先看 DB 事务、Hikari 等待与 MQ 积压。
+
+      - alert: LikeEntryErrorRatio
+        expr: >-
+          sum(rate(http_server_requests_seconds_count{job="aizhiku-backend",uri=~".*like.*",status=~"5.."}[5m]))
+          /
+          sum(rate(http_server_requests_seconds_count{job="aizhiku-backend",uri=~".*like.*"}[5m]))
+          > 0.01
+        for: 5m
+        labels:
+          severity: critical
+          component: like-command
+        annotations:
+          summary: "点赞接口 5xx 比例超过 1%"
+          description: >-
+            当前比例 {{ $value | humanizePercentage }}。查看异常日志、
+            hikaricp_connections_pending 与 MySQL 锁等待。
+
+  - name: aizhiku-like-command
+    rules:
+      - alert: LikeCommandUnknownSurge
+        expr: sum(rate(like_command_total{job="aizhiku-backend",status="UNKNOWN"}[5m])) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+          component: like-command
+        annotations:
+          summary: "点赞命令 UNKNOWN 突增"
+          description: "大于 6 条/分钟；多为 MQ 发送超时，确认 Broker 状态。"
+
+      - alert: LikeRateLimitSurge
+        expr: sum(rate(like_admission_total{job="aizhiku-backend",result="block_user"}[5m])) > 5
+        for: 10m
+        labels:
+          severity: info
+          component: like-command
+        annotations:
+          summary: "点赞限流拦截持续升高"
+          description: >-
+            当前 {{ $value }}/s 被用户维度限流。正常用户 20/10s 不应触发，
+            检查客户端重试风暴或异常流量。
+
+  - name: aizhiku-like-mq
+    rules:
+      - alert: LikeMqLagHigh
+        expr: like_mq_lag{job="aizhiku-backend"} > 1000
+        for: 10m
+        labels:
+          severity: warning
+          component: like-mq
+        annotations:
+          summary: "点赞 MQ 积压超过 1000（实例 {{ $labels.instance }}）"
+          description: >-
+            当前积压 {{ $value }} 条。本机基线消费能力约 140 条/s，
+            发送峰值 786 条/s，持续灌入必然积压。
+            见 docs/likes/2026-11-17-监控与运行手册.md §6.1。
+
+      - alert: LikeMqLagCritical
+        expr: like_mq_lag{job="aizhiku-backend"} > 10000
+        for: 5m
+        labels:
+          severity: critical
+          component: like-mq
+        annotations:
+          summary: "点赞 MQ 积压超过 10000，写入延迟已不可接受"
+          description: >-
+            当前积压 {{ $value }} 条。优先扩容消费者；仍追不上则
+            like.mq.enabled=false 止血并导回同步入口，不要删除消息。
+
+      - alert: LikeMqConsumeRetry
+        expr: sum(rate(like_mq_consume_total{job="aizhiku-backend",result="retry"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          component: like-mq
+        annotations:
+          summary: "点赞 MQ 消费持续重试"
+          description: >-
+            消费重试速率 {{ $value }}/s。检查 MySQL 慢查询/锁等待与非法消息；
+            重试消息会进入 %RETRY%aizhiku-like-apply-v3，耗尽后进 %DLQ%。
+
+      - alert: LikeMqConsumeInvalid
+        expr: sum(rate(like_mq_consume_total{job="aizhiku-backend",result="invalid"}[10m])) > 0.01
+        for: 10m
+        labels:
+          severity: warning
+          component: like-mq
+        annotations:
+          summary: "点赞 MQ 非法消息比例异常"
+          description: "非法消息速率 {{ $value }}/s，通常是上游生产/序列化 bug。"
+
+      - alert: LikeMqSendFailure
+        expr: sum(rate(like_mq_send_total{job="aizhiku-backend",result!="ok"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          component: like-mq
+        annotations:
+          summary: "点赞 MQ 发送失败（unknown/unavailable）"
+          description: >-
+            `unknown` 表示发送超时（命令返回 UNKNOWN，前端凭 requestId 轮询）；
+            `unavailable` 表示 Broker 不可用（接口返回 503）。检查 Broker 与网络。
+
+  - name: aizhiku-like-count
+    rules:
+      - alert: LikeCountPendingHigh
+        expr: like_count_pending{job="aizhiku-backend"} > 500
+        for: 10m
+        labels:
+          severity: warning
+          component: like-count
+        annotations:
+          summary: "点赞计数待排水字段过多（{{ $value }}）"
+          description: >-
+            delta 在 Redis 累积但未写回 MySQL。检查排水任务、WAL 与 DB 可用性；
+            先尝试 POST /admin/like/count/drain。见运行手册 §6.3。
+
+      - alert: LikeCountDrainFailed
+        expr: sum(rate(like_count_drain_total{job="aizhiku-backend",result="failed"}[10m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+          component: like-count
+        annotations:
+          summary: "点赞计数排水批次失败"
+          description: "排水失败速率 {{ $value }}/s；WAL 保留 24h，恢复后自动重放。"
+
+      - alert: LikeCountReconcileMismatch
+        expr: sum(increase(like_count_reconcile_total{job="aizhiku-backend",result="fixed"}[25h])) > 0
+        for: 0m
+        labels:
+          severity: warning
+          component: like-count
+        annotations:
+          summary: "点赞计数发生漂移并由对账修复"
+          description: >-
+            过去 25h 内至少一次对账返回 FIXED。若反复出现，排查是否有绕过
+            命令入口直接写 resource_like_count 的路径，或 Redis 是否发生 key 淘汰。
+
+      - alert: LikeCountReconcileSkipped
+        expr: sum(increase(like_count_reconcile_total{job="aizhiku-backend",result="skipped"}[3h])) > 2
+        for: 0m
+        labels:
+          severity: info
+          component: like-count
+        annotations:
+          summary: "点赞对账连续因 WAL/在途 delta 被跳过"
+          description: "对账在 3h 内被跳过 {{ $value }} 次；先确认排水是否收敛。"
+
+      - alert: LikeCacheError
+        expr: sum(rate(like_cache_access_total{job="aizhiku-backend",event="error"}[10m])) > 0
+        for: 10m
+        labels:
+          severity: warning
+          component: like-cache
+        annotations:
+          summary: "点赞缓存访问报错（已在回源 DB）"
+          description: "缓存错误不影响正确性但会放大 DB 压力；检查 Redis 可用性。"
+
+  - name: aizhiku-redis
+    rules:
+      - alert: RedisDown
+        expr: redis_up{job="redis"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          component: redis
+        annotations:
+          summary: "Redis 不可达"
+          description: "点赞限流会 fail-open、缓存回源，写入仍可用但 DB 压力上升。"
+
+      - alert: RedisEvictedKeys
+        expr: increase(redis_evicted_keys_total{job="redis"}[10m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+          component: redis
+        annotations:
+          summary: "Redis 发生 key 淘汰"
+          description: >-
+            delta/base key 被淘汰会造成点赞计数漂移；对账会收敛，
+            但应尽快设置 maxmemory-policy / 扩容。
