@@ -1210,6 +1210,7 @@ declare namespace API {
   type getLikeStateParams = {
     targetType: string
     targetId: string
+    freshCount?: boolean
   }
 
   type GetOutPaintingTaskResponse = {
@@ -1365,6 +1366,9 @@ declare namespace API {
     reconcileEnabled?: boolean
     pendingFields?: number
     walPending?: boolean
+    batchEnabled?: boolean
+    pendingReceipts?: number
+    oldestPendingSeconds?: number
   }
 
   type LikeMqStatusVO = {

@@ -2,6 +2,7 @@ package com.yzh.aizhikuresourcebackend.manager.like;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.yzh.aizhikuresourcebackend.config.LikeProperties;
 import com.yzh.aizhikuresourcebackend.domain.entity.LikeCommandReceipt;
 import com.yzh.aizhikuresourcebackend.domain.entity.LikeRelationState;
 import com.yzh.aizhikuresourcebackend.domain.entity.ResourceInteraction;
@@ -45,6 +46,9 @@ public class LikeStore {
 
     @Resource
     private ResourceLikeCountMapper countMapper;
+
+    @Resource
+    private LikeProperties properties;
 
     @Resource
     private ResourceInteractionMapper interactionMapper;
@@ -360,7 +364,10 @@ public class LikeStore {
         update.setResultLiked(result.resultLiked() == null
                 ? null : (result.resultLiked() ? 1 : 0));
         update.setChanged(result.changed() ? 1 : 0);
-        update.setCountPending(countPending ? 1 : 0);
+        // 未开启批量模式时不碰 countPending，允许 Phase A 库在没有 B1 迁移时继续运行。
+        if (properties != null && properties.getCount().isBatchEnabled()) {
+            update.setCountPending(countPending ? 1 : 0);
+        }
         receiptMapper.updateById(update);
     }
 

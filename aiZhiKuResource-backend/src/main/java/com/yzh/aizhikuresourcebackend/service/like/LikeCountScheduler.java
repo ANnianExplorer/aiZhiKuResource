@@ -122,6 +122,10 @@ public class LikeCountScheduler {
             initialDelayString = "${like.receipt.cleanup-initial-delay-ms:300000}")
     @DistributedScheduledLock(key = RECEIPT_CLEANUP_LOCK, leaseSeconds = 300)
     public void cleanupReceiptsScheduled() {
+        if (!properties.getCount().isBatchEnabled()) {
+            // B1 迁移前没有 countPending 列；批量模式开启后才执行清理。
+            return;
+        }
         LikeProperties.Receipt cfg = properties.getReceipt();
         Date before = Date.from(Instant.now().minus(Math.max(1, cfg.getRetentionDays()),
                 ChronoUnit.DAYS));
