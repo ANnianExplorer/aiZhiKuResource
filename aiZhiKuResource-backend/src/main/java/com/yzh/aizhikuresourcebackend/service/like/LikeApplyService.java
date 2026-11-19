@@ -75,7 +75,7 @@ public class LikeApplyService {
     @Transactional(isolation = Isolation.READ_COMMITTED, timeout = 5, rollbackFor = Exception.class)
     public LikeCommandResultVO apply(LikeCommand command, String ip, String userAgent) {
         // Stage 1/MySQL 模式的默认语义：计数与关系在同一事务内更新。
-        return applyInternal(command, ip, userAgent, true);
+        return applyInternal(command, ip, userAgent, true, false);
     }
 
     /**
@@ -85,13 +85,29 @@ public class LikeApplyService {
      * @param ip            客户端 IP，仅审计
      * @param userAgent     客户端 UA，仅审计
      * @param updateDbCount true=事务内累加 {@code resource_like_count}（MySQL 模式）；
-     *                      false=只写关系/状态/回执，计数由调用方在提交后写 Redis delta
+     *                      false=只写关系/状态/回执，计数由调用方在提交后处理
      * @return 命令终态；调用方必须按 status 分支处理，不能只看 changed
      */
     @Transactional(isolation = Isolation.READ_COMMITTED, timeout = 5, rollbackFor = Exception.class)
     public LikeCommandResultVO apply(LikeCommand command, String ip, String userAgent,
                                      boolean updateDbCount) {
-        return applyInternal(command, ip, userAgent, updateDbCount);
+        return applyInternal(command, ip, userAgent, updateDbCount, false);
+    }
+
+    /**
+     * 在单事务内裁决一条点赞命令，并区分旧 Redis 增量与 Phase B1 批量事件。
+     *
+     * @param command       已通过格式校验的不可变命令
+     * @param ip            客户端 IP，仅审计
+     * @param userAgent     客户端 UA，仅审计
+     * @param updateDbCount true=事务内累加 {@code resource_like_count}
+     * @param batchCount    true=回执 countPending 由批量 worker 应用
+     * @return 命令终态
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED, timeout = 5, rollbackFor = Exception.class)
+    public LikeCommandResultVO apply(LikeCommand command, String ip, String userAgent,
+                                     boolean updateDbCount, boolean batchCount) {
+        return applyInternal(command, ip, userAgent, updateDbCount, batchCount);
     }
 
     /**
@@ -115,6 +131,23 @@ public class LikeApplyService {
     @Transactional(isolation = Isolation.READ_COMMITTED, timeout = 10, rollbackFor = Exception.class)
     public List<LikeCommandResultVO> applyBatch(List<LikeCommand> commands, String ip,
                                                 String userAgent, boolean updateDbCount) {
+        return applyBatch(commands, ip, userAgent, updateDbCount, false);
+    }
+
+    /**
+     * 在单事务内批量裁决一组 MQ 命令，并区分旧 Redis 增量与 Phase B1 批量事件。
+     *
+     * @param commands      已通过格式校验的命令列表，允许空
+     * @param ip            客户端 IP，仅审计
+     * @param userAgent     客户端 UA，仅审计
+     * @param updateDbCount true=事务内写 MySQL 计数
+     * @param batchCount    true=回执 countPending 由批量 worker 应用
+     * @return 与入参同序的终态列表
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED, timeout = 10, rollbackFor = Exception.class)
+    public List<LikeCommandResultVO> applyBatch(List<LikeCommand> commands, String ip,
+                                                String userAgent, boolean updateDbCount,
+                                                boolean batchCount) {
         if (commands == null || commands.isEmpty()) {
             return List.of();
         }
@@ -130,7 +163,8 @@ public class LikeApplyService {
 
         LikeCommandResultVO[] results = new LikeCommandResultVO[commands.size()];
         for (IndexedCommand item : ordered) {
-            results[item.index()] = applyInternal(item.command(), ip, userAgent, updateDbCount);
+            results[item.index()] = applyInternal(item.command(), ip, userAgent,
+                    updateDbCount, batchCount);
         }
         return Arrays.asList(results);
     }
@@ -145,7 +179,7 @@ public class LikeApplyService {
      * @return 命令终态
      */
     private LikeCommandResultVO applyInternal(LikeCommand command, String ip, String userAgent,
-                                              boolean updateDbCount) {
+                                              boolean updateDbCount, boolean batchCount) {
         command.validate();
 
         // ── 1. 回执闸门 ────────────────────────────────────────────────
@@ -213,9 +247,13 @@ public class LikeApplyService {
         if (changed) {
             // 只有真正改变状态才动关系和计数；同态命令只推进版本。
             if (!updateDbCount) {
-                // Redis / MQ 模式必须在写关系之前初始化检查点：否则 base 回源会把本次
-                // 关系变更算进 base，提交后再叠 delta 就重复计数。
-                store.ensureCount(command.targetType(), command.targetIdLong());
+                // 事务内未写检查点时，必须在写关系之前建立基线；批量模式还要
+                // 拒绝“已有待计数事件却缺检查点”的不一致状态，否则会双计。
+                if (batchCount) {
+                    store.ensureBatchCount(command.targetType(), command.targetIdLong());
+                } else {
+                    store.ensureCount(command.targetType(), command.targetIdLong());
+                }
             }
             store.writeRelation(command, nextLiked, ip, userAgent);
             if (updateDbCount) {
@@ -225,7 +263,8 @@ public class LikeApplyService {
 
         LikeCommandResultVO applied = new LikeCommandResultVO(command.requestId(),
                 LikeCommandStatusEnum.APPLIED, Long.toString(nextVersion), nextLiked, changed);
-        store.finishReceipt(receipt.id(), applied);
+        // 只有“未写检查点 + 批量模式”才生成待计数事件；旧 Redis 模式仍走提交后 delta。
+        store.finishReceipt(receipt.id(), applied, changed && !updateDbCount && batchCount);
         return applied;
     }
 

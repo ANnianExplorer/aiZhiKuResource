@@ -44,17 +44,37 @@ class LikeWriteStrategyTest {
     @Test
     void mysqlStrategyDelegatesToApplyServiceInTransaction() {
         LikeApplyService applyService = mock(LikeApplyService.class);
+        LikeProperties properties = new LikeProperties();
         MysqlLikeWriteStrategy strategy = new MysqlLikeWriteStrategy();
         ReflectionTestUtils.setField(strategy, "likeApplyService", applyService);
+        ReflectionTestUtils.setField(strategy, "properties", properties);
 
         LikeCommandResultVO expected = new LikeCommandResultVO(
                 RID, LikeCommandStatusEnum.APPLIED, "1", true, true);
-        when(applyService.apply(command(), "127.0.0.1", "JUnit")).thenReturn(expected);
+        when(applyService.apply(command(), "127.0.0.1", "JUnit", true, false))
+                .thenReturn(expected);
 
         assertSame(expected, strategy.submit(command(), "127.0.0.1", "JUnit"));
-        // 策略本身不写库：只验证它把审计参数原样传给事务服务。
-        verify(applyService).apply(command(), "127.0.0.1", "JUnit");
+        // 策略本身不写库：只验证它把审计参数和批量标记原样传给事务服务。
+        verify(applyService).apply(command(), "127.0.0.1", "JUnit", true, false);
         assertEquals(LikeWriteMode.MYSQL, strategy.supportMode());
+    }
+
+    @Test
+    void mysqlStrategyUsesPendingCountInBatchMode() {
+        LikeApplyService applyService = mock(LikeApplyService.class);
+        LikeProperties properties = new LikeProperties();
+        properties.getCount().setBatchEnabled(true);
+        MysqlLikeWriteStrategy strategy = new MysqlLikeWriteStrategy();
+        ReflectionTestUtils.setField(strategy, "likeApplyService", applyService);
+        ReflectionTestUtils.setField(strategy, "properties", properties);
+        when(applyService.apply(command(), "127.0.0.1", "JUnit", false, true))
+                .thenReturn(new LikeCommandResultVO(
+                        RID, LikeCommandStatusEnum.APPLIED, "1", true, true));
+
+        strategy.submit(command(), "127.0.0.1", "JUnit");
+
+        verify(applyService).apply(command(), "127.0.0.1", "JUnit", false, true);
     }
 
     @Test
@@ -68,11 +88,12 @@ class LikeWriteStrategyTest {
 
         LikeCommandResultVO expected = new LikeCommandResultVO(
                 RID, LikeCommandStatusEnum.APPLIED, "1", true, true);
-        when(applyService.apply(command(), "127.0.0.1", "JUnit", false)).thenReturn(expected);
+        when(applyService.apply(command(), "127.0.0.1", "JUnit", false, false))
+                .thenReturn(expected);
 
         assertSame(expected, strategy.submit(command(), "127.0.0.1", "JUnit"));
         // 实时计数开启：事务内不写 resource_like_count，提交后写 Redis delta。
-        verify(applyService).apply(command(), "127.0.0.1", "JUnit", false);
+        verify(applyService).apply(command(), "127.0.0.1", "JUnit", false, false);
     }
 
     @Test
@@ -86,10 +107,11 @@ class LikeWriteStrategyTest {
 
         LikeCommandResultVO expected = new LikeCommandResultVO(
                 RID, LikeCommandStatusEnum.APPLIED, "1", true, true);
-        when(applyService.apply(command(), "127.0.0.1", "JUnit", true)).thenReturn(expected);
+        when(applyService.apply(command(), "127.0.0.1", "JUnit", true, false))
+                .thenReturn(expected);
 
         assertSame(expected, strategy.submit(command(), "127.0.0.1", "JUnit"));
-        verify(applyService).apply(command(), "127.0.0.1", "JUnit", true);
+        verify(applyService).apply(command(), "127.0.0.1", "JUnit", true, false);
     }
 
     @Test

@@ -4,6 +4,7 @@ import com.yzh.aizhikuresourcebackend.domain.entity.ResourceInteraction;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.LikeCountAggregateVO;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
 import java.util.List;
@@ -33,6 +34,21 @@ public interface ResourceInteractionMapper extends BaseMapper<ResourceInteractio
             GROUP BY targetType, targetId
             """)
     List<LikeCountAggregateVO> aggregateLikeCounts();
+
+    /**
+     * 统计单个资源的点赞关系数；检查点缺行时的回源值。
+     *
+     * @param targetType 资源类型
+     * @param targetId   资源 ID
+     * @return 关系事实值
+     */
+    @Select("""
+            SELECT COUNT(*) FROM resource_interaction
+            WHERE targetType = #{targetType} AND targetId = #{targetId}
+              AND interactionType = 'like'
+            """)
+    long countLikes(@Param("targetType") String targetType,
+                    @Param("targetId") long targetId);
 }
 
 

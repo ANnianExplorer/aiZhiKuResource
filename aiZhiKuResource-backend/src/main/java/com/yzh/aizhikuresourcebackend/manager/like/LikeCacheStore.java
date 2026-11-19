@@ -172,12 +172,26 @@ public class LikeCacheStore {
      * @param count      计数
      */
     public void putCount(String targetType, long targetId, long count) {
+        LikeProperties.Cache cfg = properties.getCache();
+        putCount(targetType, targetId, count, cfg.getCountTtlSeconds(), cfg.getCountJitterSeconds());
+    }
+
+    /**
+     * 按指定 TTL 回填计数快照；批量模式的有效计数使用更短 TTL。
+     *
+     * @param targetType   资源类型
+     * @param targetId     资源 ID
+     * @param count        计数
+     * @param ttlSeconds   基础 TTL 秒
+     * @param jitterSeconds 抖动秒
+     */
+    public void putCount(String targetType, long targetId, long count,
+                         int ttlSeconds, int jitterSeconds) {
         if (!properties.getCache().isEnabled()) {
             return;
         }
-        LikeProperties.Cache cfg = properties.getCache();
         String key = LikeCacheKeys.count(targetType, targetId);
-        int ttl = withJitter(cfg.getCountTtlSeconds(), cfg.getCountJitterSeconds());
+        int ttl = withJitter(ttlSeconds, jitterSeconds);
         try {
             stringRedisTemplate.opsForValue()
                     .set(key, Long.toString(count), Duration.ofSeconds(ttl));

@@ -282,6 +282,17 @@ public final class LikeDatabaseCheck {
                 jdbc.execute(statement);
             }
         }
+        addCountPendingColumn(jdbc);
+    }
+
+    /**
+     * Phase B1 列：测试库的 v1 SQL 是历史基准，这里补上 countPending。
+     *
+     * @param jdbc SQL 执行器
+     */
+    static void addCountPendingColumn(JdbcTemplate jdbc) {
+        jdbc.execute("ALTER TABLE like_command_receipt "
+                + "ADD COLUMN countPending TINYINT NOT NULL DEFAULT 0");
     }
 
     /** 为独立 MySQL 检查建最小权限夹具，库名限制由各自 main 入口负责。 */

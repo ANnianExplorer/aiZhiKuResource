@@ -107,6 +107,18 @@ public class LikeProperties {
         /** 实时计数总开关。 */
         private boolean enabled;
 
+        /**
+         * 批量计数开关：true 时事务内不写检查点，改由回执 countPending
+         * 批量应用到 resource_like_count。
+         */
+        private boolean batchEnabled;
+
+        /** 批量模式有效计数缓存 TTL（秒）；只缓存可丢弃的展示值。 */
+        private int effectiveTtlSeconds = 5;
+
+        /** 批量模式有效计数缓存抖动（秒）。 */
+        private int effectiveJitterSeconds = 1;
+
         /** 检查点 base 的基础 TTL（秒）。 */
         private int baseTtlSeconds = 60;
 

@@ -170,8 +170,8 @@ public class LikeCommandServiceImpl implements LikeCommandService {
         }
 
         long count;
-        if (properties.getCount().isEnabled()) {
-            // Stage 3：base + delta，写后立即可见；base miss 由计数服务回源检查点。
+        if (properties.getCount().isBatchEnabled() || properties.getCount().isEnabled()) {
+            // Stage 3 / Phase B1：计数服务按开关选择 base+delta 或检查点+pending。
             count = likeCountService.getCount(targetType, id);
         } else {
             // 回退路径：Stage 2 的 30 秒快照 + 回源租约。

@@ -4,6 +4,7 @@ import com.yzh.aizhikuresourcebackend.config.LikeProperties;
 import com.yzh.aizhikuresourcebackend.domain.entity.ResourceLikeCount;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.LikeCountAggregateVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.LikeCountReconcileVO;
+import com.yzh.aizhikuresourcebackend.manager.like.LikeCacheStore;
 import com.yzh.aizhikuresourcebackend.manager.like.LikeCountStore;
 import com.yzh.aizhikuresourcebackend.manager.like.LikeMetrics;
 import com.yzh.aizhikuresourcebackend.manager.like.LikeStore;
@@ -46,6 +47,7 @@ import static org.mockito.Mockito.when;
 class LikeCountServiceImplTest {
 
     private LikeCountStore countStore;
+    private LikeCacheStore cacheStore;
     private LikeStore likeStore;
     private LikeCountBatchApplier batchApplier;
     private ResourceLikeCountMapper countMapper;
@@ -56,6 +58,7 @@ class LikeCountServiceImplTest {
     @BeforeEach
     void setUp() {
         countStore = mock(LikeCountStore.class);
+        cacheStore = mock(LikeCacheStore.class);
         likeStore = mock(LikeStore.class);
         batchApplier = mock(LikeCountBatchApplier.class);
         countMapper = mock(ResourceLikeCountMapper.class);
@@ -67,6 +70,7 @@ class LikeCountServiceImplTest {
 
         service = new LikeCountServiceImpl();
         ReflectionTestUtils.setField(service, "countStore", countStore);
+        ReflectionTestUtils.setField(service, "cacheStore", cacheStore);
         ReflectionTestUtils.setField(service, "likeStore", likeStore);
         ReflectionTestUtils.setField(service, "properties", properties);
         ReflectionTestUtils.setField(service, "batchApplier", batchApplier);
@@ -103,6 +107,20 @@ class LikeCountServiceImplTest {
 
         assertEquals(3L, service.getCount("picture", 1L));
         verifyNoInteractions(countStore);
+    }
+
+    @Test
+    void getCount_batchEnabled_readsEffectiveSnapshotAndFillsCache() {
+        properties.getCount().setBatchEnabled(true);
+        when(cacheStore.getCount("picture", 1L)).thenReturn(OptionalLong.empty());
+        when(cacheStore.tryAcquireCountLease("picture", 1L)).thenReturn(true);
+        when(countMapper.selectEffectiveCount("picture", 1L)).thenReturn(5L);
+
+        assertEquals(5L, service.getCount("picture", 1L));
+
+        verify(cacheStore).putCount("picture", 1L, 5L,
+                properties.getCount().getEffectiveTtlSeconds(),
+                properties.getCount().getEffectiveJitterSeconds());
     }
 
     @Test

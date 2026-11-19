@@ -38,8 +38,10 @@ public class RedisLikeWriteStrategy implements LikeWriteStrategy {
 
     @Override
     public LikeCommandResultVO submit(LikeCommand command, String ip, String userAgent) {
-        // updateDbCount = 实时计数关闭时回退为事务内 MySQL 累加。
-        boolean updateDbCount = !properties.getCount().isEnabled();
-        return likeApplyService.apply(command, ip, userAgent, updateDbCount);
+        // 批量模式：事务内不写检查点，由 countPending worker 应用。
+        // 旧实时计数模式：count.enabled 关闭时才回退事务内 MySQL 累加。
+        boolean batch = properties.getCount().isBatchEnabled();
+        boolean updateDbCount = !batch && !properties.getCount().isEnabled();
+        return likeApplyService.apply(command, ip, userAgent, updateDbCount, batch);
     }
 }

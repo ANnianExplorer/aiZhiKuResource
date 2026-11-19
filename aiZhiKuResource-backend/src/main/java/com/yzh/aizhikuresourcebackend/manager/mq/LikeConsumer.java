@@ -154,10 +154,11 @@ public class LikeConsumer implements MessageListenerConcurrently {
         }
 
         try {
-            // 实时计数关闭时回退为事务内 MySQL 计数，与 Redis 策略的开关语义一致。
-            boolean updateDbCount = !properties.getCount().isEnabled();
+            // 批量模式只记录 countPending；旧实时计数关闭时才回退事务内 MySQL 计数。
+            boolean batch = properties.getCount().isBatchEnabled();
+            boolean updateDbCount = !batch && !properties.getCount().isEnabled();
             List<LikeCommandResultVO> results = likeApplyService.applyBatch(
-                    valid, null, null, updateDbCount);
+                    valid, null, null, updateDbCount, batch);
 
             // applyBatch 返回时事务代理已经提交。提交后副作用单独 try/catch：
             // 缓存/计数失败不能让 Broker 重投已经落库的命令。

@@ -19,8 +19,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -99,6 +101,17 @@ class LikeApplyBatchTest {
         assertFalse(result.changed());
         verify(store, never()).insertProcessingReceipt(any(LikeCommand.class));
         verifyNoInteractions(targetChecker);
+    }
+
+    @Test
+    void batchModeMarksCountPendingInsteadOfWritingDbCount() {
+        stubSuccessfulApply();
+
+        service.applyBatch(List.of(command(REQUEST_A, "20001")), null, null, false, true);
+
+        verify(store).ensureBatchCount("picture", 20001L);
+        verify(store, never()).addCount(anyString(), anyLong(), anyInt());
+        verify(store).finishReceipt(anyLong(), any(LikeCommandResultVO.class), eq(true));
     }
 
     /**

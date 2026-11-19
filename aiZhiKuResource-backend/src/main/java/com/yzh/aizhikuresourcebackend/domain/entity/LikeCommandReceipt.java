@@ -85,6 +85,14 @@ public class LikeCommandReceipt implements Serializable {
     private Integer changed;
 
     /**
+     * 是否需要批量应用计数：0=否，1=是
+     *
+     * <p>仅当 APPLIED + changed + 事务内未写检查点时置 1；批量应用成功后在同一
+     * 事务清 0。该字段是计数事件 outbox，不参与用户状态版本。
+     */
+    private Integer countPending;
+
+    /**
      * 创建时间（数据库维护）
      */
     private Date createTime;

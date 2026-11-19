@@ -271,6 +271,36 @@ public class LikeStore {
     }
 
     /**
+     * 批量模式的检查点初始化：缺行且已有待计数事件时拒绝建立基线。
+     *
+     * <p>此时关系事实可能已经包含待计数事件对应的变更，再用 COUNT(*) 建基线，
+     * worker 再应用一次 pending 就会双计。该状态属于迁移/故障残留，应停写修复。
+     *
+     * @param targetType 资源类型
+     * @param targetId   资源 ID
+     */
+    public void ensureBatchCount(String targetType, long targetId) {
+        ResourceLikeCount row = countMapper.selectOne(new LambdaQueryWrapper<ResourceLikeCount>()
+                .eq(ResourceLikeCount::getTargetType, targetType)
+                .eq(ResourceLikeCount::getTargetId, targetId));
+        if (row != null) {
+            return;
+        }
+        // 先取关系事实，再检查 pending：若 pending 在两步之间提交，检查能看到并中止；
+        // 若 pending 在检查后才提交，COUNT 已排除该变更，基线不会双计。
+        Long count = interactionMapper.selectCount(new LambdaQueryWrapper<ResourceInteraction>()
+                .eq(ResourceInteraction::getTargetType, targetType)
+                .eq(ResourceInteraction::getTargetId, targetId)
+                .eq(ResourceInteraction::getInteractionType, LIKE));
+        long pending = receiptMapper.countPendingForTarget(targetType, targetId);
+        if (pending > 0) {
+            throw new IllegalStateException("计数检查点缺行但存在待计数事件，需停写修复: "
+                    + targetType + ":" + targetId + " pending=" + pending);
+        }
+        countMapper.insertIgnoreCount(targetType, targetId, count == null ? 0L : count);
+    }
+
+    /**
      * 读取资源点赞计数；行不存在时从关系表初始化。
      *
      * <p>初始化使用 {@code INSERT IGNORE}：并发首读只有一个能插入，
@@ -311,6 +341,17 @@ public class LikeStore {
      * @param result    终态结果
      */
     public void finishReceipt(long receiptId, LikeCommandResultVO result) {
+        finishReceipt(receiptId, result, false);
+    }
+
+    /**
+     * 写入回执终态，并标记是否需要批量应用计数。
+     *
+     * @param receiptId    回执行主键
+     * @param result       终态结果
+     * @param countPending true=APPLIED+changed 且事务内未写检查点
+     */
+    public void finishReceipt(long receiptId, LikeCommandResultVO result, boolean countPending) {
         LikeCommandReceipt update = new LikeCommandReceipt();
         update.setId(receiptId);
         update.setOutcome(result.status().name());
@@ -319,6 +360,7 @@ public class LikeStore {
         update.setResultLiked(result.resultLiked() == null
                 ? null : (result.resultLiked() ? 1 : 0));
         update.setChanged(result.changed() ? 1 : 0);
+        update.setCountPending(countPending ? 1 : 0);
         receiptMapper.updateById(update);
     }
 

@@ -96,6 +96,10 @@ public class LikePostCommitMaintainer {
      * @param mode    写入模式
      */
     private void maintainRealtimeCount(LikeCommand command, LikeWriteMode mode) {
+        // 批量模式的计数事件已经和关系/回执同事务落库，提交后不再写 Redis delta。
+        if (properties.getCount().isBatchEnabled()) {
+            return;
+        }
         String targetType = command.targetType();
         long targetId = command.targetIdLong();
         boolean realtimeMode = mode == LikeWriteMode.REDIS || mode == LikeWriteMode.MQ;

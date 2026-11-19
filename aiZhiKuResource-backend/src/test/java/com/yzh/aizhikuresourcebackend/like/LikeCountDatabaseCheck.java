@@ -241,6 +241,7 @@ public final class LikeCountDatabaseCheck {
 
         executeSqlFile(jdbc, migrationPath);
         executeSqlFile(jdbc, stage3SqlPath);
+        LikeDatabaseCheck.addCountPendingColumn(jdbc);
     }
 
     /**

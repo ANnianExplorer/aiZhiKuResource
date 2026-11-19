@@ -1,5 +1,6 @@
 package com.yzh.aizhikuresourcebackend.service.like;
 
+import com.yzh.aizhikuresourcebackend.config.LikeProperties;
 import com.yzh.aizhikuresourcebackend.domain.enums.LikeWriteMode;
 import com.yzh.aizhikuresourcebackend.domain.event.LikeCommand;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.LikeCommandResultVO;
@@ -21,6 +22,9 @@ public class MysqlLikeWriteStrategy implements LikeWriteStrategy {
     @Resource
     private LikeApplyService likeApplyService;
 
+    @Resource
+    private LikeProperties properties;
+
     @Override
     public LikeWriteMode supportMode() {
         return LikeWriteMode.MYSQL;
@@ -28,6 +32,8 @@ public class MysqlLikeWriteStrategy implements LikeWriteStrategy {
 
     @Override
     public LikeCommandResultVO submit(LikeCommand command, String ip, String userAgent) {
-        return likeApplyService.apply(command, ip, userAgent);
+        // 批量模式下 MySQL 入口也只记录 countPending，由统一 worker 应用计数。
+        boolean batch = properties.getCount().isBatchEnabled();
+        return likeApplyService.apply(command, ip, userAgent, !batch, batch);
     }
 }

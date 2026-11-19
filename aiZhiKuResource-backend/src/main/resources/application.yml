@@ -206,14 +206,19 @@ like:
     trusted-proxy-regex: ${LIKE_TRUSTED_PROXY_REGEX:}
   count:
     enabled: false
+    # Phase B1：回执作为计数事件 outbox；生产切换前保持 false。
+    batch-enabled: false
+    effective-ttl-seconds: 5
+    effective-jitter-seconds: 1
     base-ttl-seconds: 60
     base-jitter-seconds: 15
     base-lease-millis: 2000
     drain-enabled: false
     drain-interval-ms: 10000
     drain-initial-delay-ms: 15000
-    drain-batch-size: 200
-    drain-max-batches: 10
+    # 批量模式单轮可消化 500 × 20 = 10,000 条/10s；旧 Redis 排水同样使用这两个值。
+    drain-batch-size: 500
+    drain-max-batches: 20
     wal-ttl-hours: 24
     applied-batch-retention-days: 7
     reconcile-enabled: false

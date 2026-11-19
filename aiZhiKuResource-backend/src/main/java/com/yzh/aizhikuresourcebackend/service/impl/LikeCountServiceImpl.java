@@ -6,10 +6,12 @@ import com.yzh.aizhikuresourcebackend.domain.entity.ResourceLikeCount;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.LikeCountAggregateVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.LikeCountReconcileVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.LikeCountStatusVO;
+import com.yzh.aizhikuresourcebackend.manager.like.LikeCacheStore;
 import com.yzh.aizhikuresourcebackend.manager.like.LikeCountField;
 import com.yzh.aizhikuresourcebackend.manager.like.LikeCountStore;
 import com.yzh.aizhikuresourcebackend.manager.like.LikeMetrics;
 import com.yzh.aizhikuresourcebackend.manager.like.LikeStore;
+import com.yzh.aizhikuresourcebackend.mapper.LikeCommandReceiptMapper;
 import com.yzh.aizhikuresourcebackend.mapper.ResourceInteractionMapper;
 import com.yzh.aizhikuresourcebackend.mapper.ResourceLikeCountMapper;
 import com.yzh.aizhikuresourcebackend.service.LikeCountService;
@@ -60,7 +62,13 @@ public class LikeCountServiceImpl implements LikeCountService {
     private LikeCountStore countStore;
 
     @Resource
+    private LikeCacheStore cacheStore;
+
+    @Resource
     private LikeStore likeStore;
+
+    @Resource
+    private LikeCommandReceiptMapper receiptMapper;
 
     @Resource
     private LikeProperties properties;
@@ -93,6 +101,9 @@ public class LikeCountServiceImpl implements LikeCountService {
     @Override
     public long getCount(String targetType, long targetId) {
         LikeProperties.Count cfg = properties.getCount();
+        if (cfg.isBatchEnabled()) {
+            return getEffectiveCount(targetType, targetId, cfg);
+        }
         if (!cfg.isEnabled()) {
             // 回退路径：实时计数关闭时直读 MySQL 检查点，行为与 Stage 1 一致。
             return likeStore.count(targetType, targetId);
@@ -102,8 +113,49 @@ public class LikeCountServiceImpl implements LikeCountService {
         return Math.max(0L, base + delta);
     }
 
+    /**
+     * 批量模式有效计数：检查点 + countPending 的同一快照，短 TTL 缓存。
+     *
+     * <p>检查点缺行时回源关系事实并记录异常；不在这里创建检查点，
+     * 避免把尚待 worker 应用的增量重复计入基线。
+     *
+     * @param targetType 资源类型
+     * @param targetId   资源 ID
+     * @param cfg        计数配置
+     * @return 非负有效计数
+     */
+    private long getEffectiveCount(String targetType, long targetId, LikeProperties.Count cfg) {
+        OptionalLong cached = cacheStore.getCount(targetType, targetId);
+        if (cached.isPresent()) {
+            metrics.cache("count", "hit");
+            return Math.max(0L, cached.getAsLong());
+        }
+        metrics.cache("count", "miss");
+        boolean leased = cacheStore.tryAcquireCountLease(targetType, targetId);
+        Long effective = countMapper.selectEffectiveCount(targetType, targetId);
+        if (effective == null) {
+            long facts = interactionMapper.countLikes(targetType, targetId);
+            long pending = receiptMapper.countPendingForTarget(targetType, targetId);
+            if (facts > 0 || pending > 0) {
+                log.error("批量计数检查点缺行，已回源关系事实: target={}:{} facts={} pending={}",
+                        targetType, targetId, facts, pending);
+            }
+            effective = facts;
+        }
+        long value = Math.max(0L, effective);
+        if (leased) {
+            cacheStore.putCount(targetType, targetId, value,
+                    cfg.getEffectiveTtlSeconds(), cfg.getEffectiveJitterSeconds());
+        }
+        return value;
+    }
+
     @Override
     public void addDelta(String targetType, long targetId, int delta) {
+        if (properties.getCount().isBatchEnabled()) {
+            // 批量模式的增量已经在回执 countPending 中，禁止再写旧 Redis delta。
+            return;
+        }
         if (!properties.getCount().isEnabled()) {
             return;
         }
@@ -147,6 +199,10 @@ public class LikeCountServiceImpl implements LikeCountService {
     @Override
     public boolean drainOnce() {
         LikeProperties.Count cfg = properties.getCount();
+        if (cfg.isBatchEnabled()) {
+            // 批量模式的 drain 由 LikeCountScheduler 直接调用 countPending worker。
+            return receiptMapper.countPendingAll() == 0;
+        }
         if (!cfg.isEnabled() || !cfg.isDrainEnabled()) {
             return true;
         }
@@ -287,6 +343,11 @@ public class LikeCountServiceImpl implements LikeCountService {
         LikeProperties.Count cfg = properties.getCount();
         long startMs = System.currentTimeMillis();
         String startedAt = LocalDateTime.now().toString();
+        if (cfg.isBatchEnabled()) {
+            // 批量模式的绝对值修复必须在停写维护窗口执行；在线不覆盖检查点。
+            metrics.countReconcile("disabled");
+            return LikeCountReconcileVO.disabled();
+        }
         if (!cfg.isEnabled() || !cfg.isReconcileEnabled()) {
             metrics.countReconcile("disabled");
             return LikeCountReconcileVO.disabled();
@@ -385,7 +446,8 @@ public class LikeCountServiceImpl implements LikeCountService {
     public LikeCountStatusVO status() {
         LikeProperties.Count cfg = properties.getCount();
         return new LikeCountStatusVO(cfg.isEnabled(), cfg.isDrainEnabled(),
-                cfg.isReconcileEnabled(), countStore.pendingFields(), countStore.hasWal());
+                cfg.isReconcileEnabled(), countStore.pendingFields(), countStore.hasWal(),
+                cfg.isBatchEnabled());
     }
 
     /**

@@ -27,4 +27,7 @@ public class LikeCountStatusVO {
 
     /** 是否有未确认 WAL */
     private boolean walPending;
+
+    /** 是否启用 Phase B1 批量计数 */
+    private boolean batchEnabled;
 }

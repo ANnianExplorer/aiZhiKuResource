@@ -3,16 +3,82 @@ package com.yzh.aizhikuresourcebackend.mapper;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.yzh.aizhikuresourcebackend.domain.entity.LikeCommandReceipt;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+import org.apache.ibatis.annotations.Update;
+
+import java.util.List;
 
 /**
  * 点赞命令回执 Mapper。
  *
- * <p>全部查询/更新都用 MyBatis-Plus 的 Lambda 条件构造器完成；
- * 幂等冲突由 {@code uk_receipt_user_request} 唯一键兜底。
+ * <p>普通查询/更新使用 MyBatis-Plus；批量计数的领取和清标记用显式 SQL，
+ * 保证 {@code FOR UPDATE SKIP LOCKED} 与单事务语义可控。
  *
  * @author yzh
  * @since 2026/11/17
  */
 @Mapper
 public interface LikeCommandReceiptMapper extends BaseMapper<LikeCommandReceipt> {
+
+    /**
+     * 领取一批待计数回执。
+     *
+     * <p>只领取 APPLIED + changed + countPending 的行；按 id 排序让多实例
+     * 按相同顺序竞争，SKIP LOCKED 避免互相等待。调用方必须在事务内执行。
+     *
+     * @param limit 单批上限
+     * @return 待计数回执
+     */
+    @Select("""
+            SELECT * FROM like_command_receipt
+            WHERE countPending = 1
+              AND outcome = 'APPLIED'
+              AND changed = 1
+            ORDER BY id
+            LIMIT #{limit}
+            FOR UPDATE SKIP LOCKED
+            """)
+    List<LikeCommandReceipt> selectPendingCountsForUpdate(@Param("limit") int limit);
+
+    /**
+     * 清除本批回执的待计数标记；必须与检查点更新在同一事务。
+     *
+     * @param ids 回执主键
+     * @return 更新行数
+     */
+    @Update("""
+            <script>
+            UPDATE like_command_receipt
+            SET countPending = 0
+            WHERE id IN
+            <foreach collection="ids" item="id" open="(" separator="," close=")">
+              #{id}
+            </foreach>
+            </script>
+            """)
+    int clearPending(@Param("ids") List<Long> ids);
+
+    /**
+     * 统计全局待计数回执数。
+     *
+     * @return 待计数行数
+     */
+    @Select("SELECT COUNT(*) FROM like_command_receipt WHERE countPending = 1")
+    long countPendingAll();
+
+    /**
+     * 统计指定目标的待计数回执数；检查点缺行时用于判定异常。
+     *
+     * @param targetType 资源类型
+     * @param targetId   资源 ID
+     * @return 待计数行数
+     */
+    @Select("""
+            SELECT COUNT(*) FROM like_command_receipt
+            WHERE targetType = #{targetType} AND targetId = #{targetId}
+              AND countPending = 1
+            """)
+    long countPendingForTarget(@Param("targetType") String targetType,
+                               @Param("targetId") long targetId);
 }
