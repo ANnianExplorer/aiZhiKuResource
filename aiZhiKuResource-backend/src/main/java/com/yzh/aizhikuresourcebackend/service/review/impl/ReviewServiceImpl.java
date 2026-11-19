@@ -220,13 +220,7 @@ public class ReviewServiceImpl implements ReviewService {
      */
     @Override
     public boolean isResourcePublic(AuditableResource resource) {
-        if (resource == null) return false;
-        if (!Objects.equals(resource.getReviewStatus(), ReviewStatusEnum.PASS.getValue())) {
-            return false;
-        }
-        if (resource.getVisibility() == null) {
-            return resource.getSpaceId() == null; // 存量兼容
-        }
-        return ResourceVisibilityEnum.SHARED.getValue().equals(resource.getVisibility());
+        return resource != null && ReviewService.isResourcePublic(
+                resource.getReviewStatus(), resource.getVisibility(), resource.getSpaceId());
     }
 }

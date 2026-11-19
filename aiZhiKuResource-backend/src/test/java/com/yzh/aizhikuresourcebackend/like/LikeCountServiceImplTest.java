@@ -61,6 +61,9 @@ class LikeCountServiceImplTest {
         countMapper = mock(ResourceLikeCountMapper.class);
         interactionMapper = mock(ResourceInteractionMapper.class);
         properties = new LikeProperties();
+        properties.getCount().setEnabled(true);
+        properties.getCount().setDrainEnabled(true);
+        properties.getCount().setReconcileEnabled(true);
 
         service = new LikeCountServiceImpl();
         ReflectionTestUtils.setField(service, "countStore", countStore);

@@ -40,6 +40,7 @@ class LikeCacheStoreTest {
         valueOps = mock(ValueOperations.class);
         when(template.opsForValue()).thenReturn(valueOps);
         properties = new LikeProperties();
+        properties.getCache().setEnabled(true);
         store = new LikeCacheStore();
         ReflectionTestUtils.setField(store, "stringRedisTemplate", template);
         ReflectionTestUtils.setField(store, "properties", properties);

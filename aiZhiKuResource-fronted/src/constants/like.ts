@@ -44,15 +44,21 @@ export const LIKE_TERMINAL_STATUSES: LikeCommandStatus[] = [
   LIKE_COMMAND_STATUS.KEY_REUSED,
 ]
 
-/** 三个压测对照入口（D35：回滚时只改 LIKE_WRITE_ENDPOINT） */
-export const LIKE_WRITE_ENDPOINTS = {
-  MQ: '/interaction/like/commands/mq',
-  MYSQL: '/interaction/like/commands/mysql',
-  REDIS: '/interaction/like/commands/redis',
-} as const
-
-/** 当前写入口；MQ 故障回滚时改成 LIKE_WRITE_ENDPOINTS.MYSQL */
-export const LIKE_WRITE_ENDPOINT: string = LIKE_WRITE_ENDPOINTS.MQ
+/**
+ * 服务端明确未受理的业务错误码。
+ *
+ * <p>收到这些 code 说明命令没有进入裁决，必须回滚本地乐观状态；
+ * 网络超时、5xx、无业务标记的 503 才保留 pending 继续查询。
+ */
+export const LIKE_REJECTION_ERROR_CODES = new Set<number>([
+  40000, // PARAMS_ERROR
+  40100, // NOT_LOGIN_ERROR
+  40101, // NO_AUTH_ERROR
+  40300, // FORBIDDEN_ERROR
+  40301, // CREDENTIAL_NOT_FOUND
+  40400, // NOT_FOUND_ERROR
+  50001, // OPERATION_ERROR（含限流）
+])
 
 /** 回执轮询参数：300ms 起步，退避到 2s，最长 30s */
 export const LIKE_POLLING = {

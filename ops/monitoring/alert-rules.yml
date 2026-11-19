@@ -5,7 +5,7 @@
 # 生产必须按真实容量重新标定。
 #
 # 指标来源：
-#   - /api/actuator/prometheus（LikeMetrics + Spring Boot 默认指标）
+#   - 管理端口的 /actuator/prometheus（LikeMetrics + Spring Boot 默认指标）
 #   - redis_exporter（redis_keyspace_*、redis_connected_clients 等）
 groups:
   - name: aizhiku-http

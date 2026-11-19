@@ -14,6 +14,7 @@ import com.yzh.aizhikuresourcebackend.manager.like.LikeAdmission;
 import com.yzh.aizhikuresourcebackend.manager.like.LikeCacheStore;
 import com.yzh.aizhikuresourcebackend.manager.like.LikeMetrics;
 import com.yzh.aizhikuresourcebackend.manager.like.LikeStore;
+import com.yzh.aizhikuresourcebackend.manager.like.LikeTargetChecker;
 import com.yzh.aizhikuresourcebackend.service.LikeCommandService;
 import com.yzh.aizhikuresourcebackend.service.LikeCountService;
 import com.yzh.aizhikuresourcebackend.service.like.LikePostCommitMaintainer;
@@ -51,6 +52,9 @@ public class LikeCommandServiceImpl implements LikeCommandService {
 
     @Resource
     private LikeStore store;
+
+    @Resource
+    private LikeTargetChecker targetChecker;
 
     @Resource
     private LikeAdmission admission;
@@ -104,28 +108,26 @@ public class LikeCommandServiceImpl implements LikeCommandService {
 
         long startNanos = System.nanoTime();
         LikeCommandResultVO result = strategy.submit(command, ip, userAgent);
-        recordCommandMetric(mode, result);
-        if (result != null && result.status() != null) {
-            metrics.commandDuration(mode, result.status(),
-                    (System.nanoTime() - startNanos) / 1_000_000L);
-        }
         // 提交后副作用统一交给维护器：MQ 消费者走同一个组件，避免两套缓存/计数规则。
         postCommitMaintainer.maintain(command, mode, result);
+        recordCommandMetric(mode, result, (System.nanoTime() - startNanos) / 1_000_000L);
         return result;
     }
 
     /**
      * 记录命令指标；指标异常不能改变已经成功的业务结果。
      *
-     * @param mode   写入模式
-     * @param result 命令结果
+     * @param mode          写入模式
+     * @param result        命令结果
+     * @param elapsedMillis 策略与提交后维护的总耗时
      */
-    private void recordCommandMetric(LikeWriteMode mode, LikeCommandResultVO result) {
+    private void recordCommandMetric(LikeWriteMode mode, LikeCommandResultVO result, long elapsedMillis) {
         if (result == null || result.status() == null) {
             return;
         }
         try {
             metrics.command(mode, result.status());
+            metrics.commandDuration(mode, result.status(), elapsedMillis);
         } catch (Exception e) {
             log.warn("记录点赞命令指标失败: mode={}, status={}", mode, result.status(), e);
         }
@@ -141,11 +143,9 @@ public class LikeCommandServiceImpl implements LikeCommandService {
     }
 
     /**
-     * 查询点赞状态；缓存优先，未命中回源 MySQL。
+     * 查询点赞状态，先校验访问权限，再按配置读取缓存或 MySQL。
      *
-     * <p>状态缓存命中时不校验 DB：状态是“展示 + 下次命令的期望版本”，
-     * 真正写入仍由 {@code LikeApplyService} 的版本 CAS 裁决；缓存陈旧最多
-     * 让下一条命令收到一次 CONFLICT，旧 toggle 已在该分支回读最新状态。
+     * <p>缓存用于展示和提供期望版本，真正写入由版本 CAS 裁决。
      *
      * @param userId     用户 ID
      * @param targetType 资源类型
@@ -154,8 +154,9 @@ public class LikeCommandServiceImpl implements LikeCommandService {
      */
     @Override
     public LikeStateVO findState(long userId, String targetType, String targetId) {
-        LikeCommandValidator.table(targetType);
         long id = LikeCommandValidator.positive(targetId);
+        ThrowUtils.throwIf(!targetChecker.canInteract(userId, targetType, id, false),
+                ErrorCode.FORBIDDEN_ERROR, "无权限查看该资源的点赞状态");
 
         LikeStore.Relation relation;
         Optional<LikeCacheStore.CachedState> cached = cacheStore.getState(userId, targetType, id);
@@ -201,6 +202,8 @@ public class LikeCommandServiceImpl implements LikeCommandService {
         // 旧 toggle 没有 version 入参，必须先读当前状态；但限流要放在读 DB 之前，
         // 否则旧接口洪峰会先打一次 MySQL 才被挡。execute 不再重复做 admission。
         admission.check(userId, ip);
+        ThrowUtils.throwIf(!targetChecker.canInteract(userId, targetType, targetId, false),
+                ErrorCode.NOT_FOUND_ERROR, "资源不存在或不可访问");
 
         // 先读当前状态，再生成“相反目标状态”的命令。
         // 并发点击可能命中 CONFLICT；下面用最新状态兜底，保证旧接口仍返回 boolean。

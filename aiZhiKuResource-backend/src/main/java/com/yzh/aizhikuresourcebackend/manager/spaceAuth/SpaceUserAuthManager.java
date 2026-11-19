@@ -52,6 +52,16 @@ public class SpaceUserAuthManager {
      * @return 权限列表
      */
     public List<String> getPermissionsByRole(String spaceUserRole) {
+        return permissionsForRole(spaceUserRole);
+    }
+
+    /**
+     * 根据权限配置解析角色，可用于异步消费等没有 Sa-Token 会话的场景。
+     *
+     * @param spaceUserRole 空间成员角色
+     * @return 权限列表
+     */
+    public static List<String> permissionsForRole(String spaceUserRole) {
         if (StrUtil.isBlank(spaceUserRole)) {
             return List.of();
         }

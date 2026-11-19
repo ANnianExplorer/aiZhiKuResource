@@ -1,6 +1,7 @@
 package com.yzh.aizhikuresourcebackend.like;
 
 import com.yzh.aizhikuresourcebackend.config.auth.UserContext;
+import com.yzh.aizhikuresourcebackend.config.LikeProperties;
 import com.yzh.aizhikuresourcebackend.controller.ResourceInteractionController;
 import com.yzh.aizhikuresourcebackend.domain.dto.interaction.LikeCommandRequest;
 import com.yzh.aizhikuresourcebackend.domain.enums.LikeCommandStatusEnum;
@@ -9,6 +10,7 @@ import com.yzh.aizhikuresourcebackend.domain.vo.interaction.LikeCommandResultVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.LikeStateVO;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.GlobalExceptionHandler;
+import com.yzh.aizhikuresourcebackend.manager.like.LikeClientIpResolver;
 import com.yzh.aizhikuresourcebackend.service.LikeCommandService;
 import com.yzh.aizhikuresourcebackend.service.ResourceInteractionService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
@@ -17,6 +19,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -25,6 +28,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -58,7 +62,7 @@ class LikeHttpContractTest {
 
     private static final String USER_AGENT = "JUnit-Agent";
 
-    /** 与 IpUtils 在 MockMvc 下的 getRemoteAddr() 结果一致。 */
+    /** 默认不信任转发头，MockMvc 的 remoteAddr 即客户端地址。 */
     private static final String CLIENT_IP = "127.0.0.1";
 
     private static final String REQUEST_BODY = """
@@ -70,10 +74,51 @@ class LikeHttpContractTest {
 
     private LikeCommandService likeCommandService;
 
+    @Test
+    void comparisonEndpointsAreUnavailableInProduction() throws Exception {
+        assertComparisonEndpointsClosed(true, new MockEnvironment());
+    }
+
+    @Test
+    void comparisonEndpointsRequireExplicitOptInInLoadtest() throws Exception {
+        MockEnvironment environment = new MockEnvironment();
+        environment.setActiveProfiles("loadtest");
+        assertComparisonEndpointsClosed(false, environment);
+    }
+
+    private void assertComparisonEndpointsClosed(boolean enabled, MockEnvironment environment) throws Exception {
+        ResourceInteractionController controller = new ResourceInteractionController();
+        LikeProperties properties = new LikeProperties();
+        properties.setComparisonEndpointsEnabled(enabled);
+        ReflectionTestUtils.setField(controller, "likeCommandService", likeCommandService);
+        ReflectionTestUtils.setField(controller, "likeProperties", properties);
+        ReflectionTestUtils.setField(controller, "clientIpResolver", ipResolver(properties));
+        ReflectionTestUtils.setField(controller, "environment", environment);
+        MockMvc closed = MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
+        for (String mode : new String[]{"mysql", "redis", "mq"}) {
+            closed.perform(post("/interaction/like/commands/" + mode)
+                            .contentType(MediaType.APPLICATION_JSON).content(REQUEST_BODY))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value(ErrorCode.NOT_FOUND_ERROR.getCode()))
+                    .andExpect(jsonPath("$.data").isEmpty())
+                    .andExpect(jsonPath("$.message").value("点赞对照入口未开放"));
+        }
+        verifyNoInteractions(likeCommandService);
+    }
+
     @BeforeEach
     void setUp() {
         likeCommandService = mock(LikeCommandService.class);
         ResourceInteractionController controller = new ResourceInteractionController();
+        LikeProperties properties = new LikeProperties();
+        properties.setComparisonEndpointsEnabled(true);
+        MockEnvironment environment = new MockEnvironment();
+        environment.setActiveProfiles("loadtest");
+        ReflectionTestUtils.setField(controller, "likeProperties", properties);
+        ReflectionTestUtils.setField(controller, "clientIpResolver", ipResolver(properties));
+        ReflectionTestUtils.setField(controller, "environment", environment);
         // controller 用 @Resource 字段注入，standalone 场景通过反射补齐依赖。
         ReflectionTestUtils.setField(controller, "likeCommandService", likeCommandService);
         ReflectionTestUtils.setField(controller, "resourceInteractionService",
@@ -100,6 +145,7 @@ class LikeHttpContractTest {
 
         mvc.perform(post("/interaction/like/commands")
                         .header("User-Agent", USER_AGENT)
+                        .header("X-Forwarded-For", "192.0.2.1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(REQUEST_BODY))
                 .andExpect(status().isOk())
@@ -239,6 +285,18 @@ class LikeHttpContractTest {
                         .content(REQUEST_BODY))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(ErrorCode.NOT_LOGIN_ERROR.getCode()));
+    }
+
+    /**
+     * 构造 controller 的客户端地址解析依赖。
+     *
+     * @param properties 点赞配置
+     * @return 解析器
+     */
+    private static LikeClientIpResolver ipResolver(LikeProperties properties) {
+        LikeClientIpResolver resolver = new LikeClientIpResolver();
+        ReflectionTestUtils.setField(resolver, "properties", properties);
+        return resolver;
     }
 
     /**

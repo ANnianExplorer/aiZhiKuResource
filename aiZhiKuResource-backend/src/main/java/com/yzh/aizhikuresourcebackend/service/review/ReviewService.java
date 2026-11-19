@@ -1,6 +1,10 @@
 package com.yzh.aizhikuresourcebackend.service.review;
 
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
+import com.yzh.aizhikuresourcebackend.domain.enums.ResourceVisibilityEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.ReviewStatusEnum;
+
+import java.util.Objects;
 
 /**
  * 统一审核接口
@@ -67,4 +71,15 @@ public interface ReviewService {
      * @return boolean 表示是否对游客公开
      */
     boolean isResourcePublic(AuditableResource resource);
+
+    /**
+     * 根据数据库投影判断资源是否公开，兼容公共库中尚未回填可见性的存量资源。
+     */
+    static boolean isResourcePublic(Integer reviewStatus, String visibility, Long spaceId) {
+        if (!Objects.equals(reviewStatus, ReviewStatusEnum.PASS.getValue())) {
+            return false;
+        }
+        return visibility == null ? spaceId == null
+                : ResourceVisibilityEnum.SHARED.getValue().equals(visibility);
+    }
 }

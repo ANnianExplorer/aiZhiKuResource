@@ -23,6 +23,7 @@ import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.manager.ResourceRouter;
 import com.yzh.aizhikuresourcebackend.manager.cache.CommonCacheManager;
+import com.yzh.aizhikuresourcebackend.manager.like.LikeTargetChecker;
 import com.yzh.aizhikuresourcebackend.mapper.ResourceInteractionMapper;
 import com.yzh.aizhikuresourcebackend.service.FavoriteFolderService;
 import com.yzh.aizhikuresourcebackend.service.LikeCommandService;
@@ -76,6 +77,9 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
     @Resource
     private LikeCommandService likeCommandService;
 
+    @Resource
+    private LikeTargetChecker likeTargetChecker;
+
     // TTL 常量
     private static final long LIKE_COUNT_CACHE_HOURS = 2L;   // 2 小时快照
     private static final Duration INTERACTION_DELTA_TTL = Duration.ofHours(2);
@@ -102,9 +106,8 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
 
         LikeCommandResultVO result = likeCommandService.toggleSync(userId, targetType, targetId,
                 ip, userAgent);
-        if (result.status() == LikeCommandStatusEnum.REJECTED) {
-            ThrowUtils.throwIf(true, ErrorCode.NOT_FOUND_ERROR, "资源不存在");
-        }
+        ThrowUtils.throwIf(result.status() == LikeCommandStatusEnum.REJECTED,
+                ErrorCode.NOT_FOUND_ERROR, "资源不存在或不可访问");
         ThrowUtils.throwIf(result.resultLiked() == null, ErrorCode.OPERATION_ERROR, "点赞状态未知");
         return result.resultLiked();
     }
@@ -340,7 +343,9 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
                             ResourceInfo info = infoMap
                                     .getOrDefault(ri.getTargetType(), Collections.emptyMap())
                                     .get(ri.getTargetId());
-                            if (info != null) {
+                            if (info != null && (!(vo instanceof MyLikeVO)
+                                    || likeTargetChecker.canInteract(ri.getUserId(),
+                                            ri.getTargetType(), ri.getTargetId(), false))) {
                                 vo.setTargetTitle(info.getTitle());
                                 vo.setTargetThumbnail(info.getThumbnail());
                                 vo.setTargetFileFormat(info.getFileFormat());
@@ -369,11 +374,8 @@ public class ResourceInteractionServiceImpl extends ServiceImpl<ResourceInteract
         ThrowUtils.throwIf(targetType == null || targetId == null, ErrorCode.PARAMS_ERROR);
 
         // 1.2 查询者必须是资源所属用户，才能查看谁赞了某资源
-        ResourceInfo resourceInfo = resourceRouter.getResourceInfo(targetType, targetId);
-        if (resourceInfo == null || ObjectUtil.notEqual(resourceInfo.getAuthorId(), userId)) {
-            throw new BusinessException(ErrorCode.FORBIDDEN_ERROR, "无权限查看谁赞了某资源");
-        }
-        // 拿到了资源信息 resourceInfo，说明资源存在且有效
+        ThrowUtils.throwIf(!likeTargetChecker.canViewLikers(userId, targetType, targetId),
+                ErrorCode.FORBIDDEN_ERROR, "无权限查看谁赞了某资源");
         // 2. 构建查询条件
         LambdaQueryWrapper<ResourceInteraction> queryWrapper = new LambdaQueryWrapper<>();
         queryWrapper.eq(ResourceInteraction::getTargetType, targetType)

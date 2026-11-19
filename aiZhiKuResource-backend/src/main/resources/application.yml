@@ -1,6 +1,13 @@
 # server
 server:
   port: 9527
+  # 代理模式二选一：推荐应用层 like.rate-limit.trusted-proxy-regex；
+  # 若改用 Tomcat native，再配置 AIZHIKU_TRUSTED_PROXY_REGEX（不要两套同时信任）。
+  forward-headers-strategy: ${AIZHIKU_FORWARD_HEADERS_STRATEGY:none}
+  tomcat:
+    remoteip:
+      internal-proxies: ${AIZHIKU_TRUSTED_PROXY_REGEX:}
+      remote-ip-header: x-forwarded-for
   servlet:
     context-path: /api # 编码路径
     # cookie
@@ -181,8 +188,9 @@ cookie:
 # 点赞读路径缓存与写命令限流（Stage 2）
 # 任一 enabled=false 即可退回 Stage 1 行为；默认值同时写在 LikeProperties 中。
 like:
+  comparison-endpoints-enabled: false
   cache:
-    enabled: true
+    enabled: false
     state-ttl-seconds: 300
     state-jitter-seconds: 60
     count-ttl-seconds: 30
@@ -194,19 +202,21 @@ like:
     user-limit: 20
     ip-limit: 100
     window-seconds: 10
+    # 可信网关的 remoteAddr 正则；命中才读取 X-Forwarded-For，空=只信任 TCP 来源
+    trusted-proxy-regex: ${LIKE_TRUSTED_PROXY_REGEX:}
   count:
-    enabled: true
+    enabled: false
     base-ttl-seconds: 60
     base-jitter-seconds: 15
     base-lease-millis: 2000
-    drain-enabled: true
+    drain-enabled: false
     drain-interval-ms: 10000
     drain-initial-delay-ms: 15000
     drain-batch-size: 200
     drain-max-batches: 10
     wal-ttl-hours: 24
     applied-batch-retention-days: 7
-    reconcile-enabled: true
+    reconcile-enabled: false
     reconcile-interval-ms: 3600000
     reconcile-initial-delay-ms: 300000
 
@@ -214,9 +224,9 @@ like:
   # 三个开关独立回滚：enabled=入口、consumer-enabled=消费、monitor-enabled=健康采样。
   # Topic/Group 使用 -v3 隔离：v1 有历史数据，v2 被旧 fixture 占用。
   mq:
-    enabled: true
-    consumer-enabled: true
-    monitor-enabled: true
+    enabled: false
+    consumer-enabled: false
+    monitor-enabled: false
     topic: aizhiku-like-command-v3
     consumer-group: aizhiku-like-apply-v3
     producer-group: aizhiku-like-producer-v3
@@ -255,6 +265,9 @@ resilience4j:
 # Stage 0: 观测端点。context-path=/api，因此实际地址为 /api/actuator/**
 # 注意：当前为开发期匿名暴露；生产需加认证或独立管理端口（Stage 6 处理）
 management:
+  server:
+    port: ${AIZHIKU_MANAGEMENT_PORT:9528}
+    address: ${AIZHIKU_MANAGEMENT_ADDRESS:127.0.0.1}
   endpoints:
     web:
       exposure:

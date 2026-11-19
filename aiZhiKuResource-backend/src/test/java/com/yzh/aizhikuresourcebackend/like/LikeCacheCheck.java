@@ -39,6 +39,7 @@ public class LikeCacheCheck {
             StringRedisTemplate template = new StringRedisTemplate(factory);
             template.afterPropertiesSet();
             LikeProperties properties = new LikeProperties();
+            properties.getCache().setEnabled(true);
             properties.getCache().setStateJitterSeconds(0);
             properties.getCache().setCountJitterSeconds(0);
             LikeCacheStore store = new LikeCacheStore();

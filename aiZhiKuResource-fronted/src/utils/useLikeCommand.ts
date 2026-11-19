@@ -3,18 +3,15 @@ import { message } from 'ant-design-vue'
 import {
   getLikeCommandResult,
   getLikeState,
-  submitLikeCommandMq,
-  submitLikeCommandMysql,
-  submitLikeCommandRedis,
+  submitLikeCommand,
 } from '@/api/resourceInteractionController'
 import {
   LIKE_COMMAND_STATUS,
   LIKE_PENDING_STORAGE_PREFIX,
   LIKE_PENDING_TTL_MS,
   LIKE_POLLING,
+  LIKE_REJECTION_ERROR_CODES,
   LIKE_TERMINAL_STATUSES,
-  LIKE_WRITE_ENDPOINT,
-  LIKE_WRITE_ENDPOINTS,
 } from '@/constants/like'
 
 /** 同步给调用方的点赞快照 */
@@ -41,7 +38,7 @@ interface HttpErrorLike {
   message?: string
   response?: {
     status?: number
-    data?: { message?: string }
+    data?: { code?: number; message?: string }
   }
 }
 
@@ -109,6 +106,7 @@ export function useLikeCommand(options: UseLikeCommandOptions) {
   const state = reactive({
     /** 资源是否由新点赞体系托管；false 时组件走旧 toggle */
     managed: false,
+    canUseLegacy: false,
     liked: false,
     likeCount: 0,
     /** 关系版本（十进制字符串，空状态为 '0'） */
@@ -128,6 +126,7 @@ export function useLikeCommand(options: UseLikeCommandOptions) {
   let disposed = false
 
   const isManaged = computed(() => state.managed)
+  const canUseLegacy = computed(() => state.canUseLegacy)
   const isBusy = computed(() => state.pending)
   const awaitingResult = computed(() => state.awaitingResult)
 
@@ -181,15 +180,6 @@ export function useLikeCommand(options: UseLikeCommandOptions) {
     state.version = previous.previousVersion ?? state.version
     notify()
     return true
-  }
-
-  /** 回滚乐观更新；恢复的 pending 没有本地快照时改为拉取服务端状态 */
-  const rollbackPending = () => {
-    const previous = pendingCommand
-    clearPending()
-    if (!applyPrevious(previous)) {
-      void refreshState()
-    }
   }
 
   /**
@@ -276,7 +266,7 @@ export function useLikeCommand(options: UseLikeCommandOptions) {
 
   const pollUntilTerminal = async (run: number) => {
     const deadline = Date.now() + LIKE_POLLING.TIMEOUT_MS
-    let delay = LIKE_POLLING.INITIAL_DELAY_MS
+    let delay: number = LIKE_POLLING.INITIAL_DELAY_MS
     while (run === generation && !disposed && Date.now() < deadline) {
       await sleep(Math.min(delay, Math.max(0, deadline - Date.now())))
       if (run !== generation || disposed) return
@@ -295,27 +285,35 @@ export function useLikeCommand(options: UseLikeCommandOptions) {
     message.warning('点赞结果待确认，可点击「结果待确认」查询，或再次点击点赞重试')
   }
 
-  const isDefinitiveRejection = (error: unknown): boolean => {
-    const status = (error as HttpErrorLike)?.response?.status
-    if (typeof status !== 'number') return false
-    // 503 = Broker 不可用（后端契约：绝不谎报受理）；4xx = 参数/鉴权拒绝
-    return status === 503 || (status >= 400 && status < 500)
-  }
-
   const errorMessage = (error: unknown): string => {
     const typed = error as HttpErrorLike
     return typed?.response?.data?.message || typed?.message || ''
   }
 
-  const submitByConfiguredEndpoint = (body: API.LikeCommandRequest) => {
-    switch (LIKE_WRITE_ENDPOINT) {
-      case LIKE_WRITE_ENDPOINTS.MYSQL:
-        return submitLikeCommandMysql(body)
-      case LIKE_WRITE_ENDPOINTS.REDIS:
-        return submitLikeCommandRedis(body)
-      default:
-        return submitLikeCommandMq(body)
+  /** 当前尝试结果未知时保留请求号，直到查询到同一命令的终态。 */
+  const keepPending = (reason?: string) => {
+    state.pending = false
+    state.awaitingResult = true
+    message.warning(reason ? `${reason}，可查询点赞结果或重试` : '点赞结果待确认，可查询或重试')
+  }
+
+  /** 服务端明确拒绝时回滚乐观状态，不能让用户一直停在“结果待确认”。 */
+  const rejectPending = async (reason?: string) => {
+    const previous = pendingCommand
+    clearPending()
+    if (!(await refreshState())) applyPrevious(previous)
+    message.error(reason || '点赞失败')
+  }
+
+  /** 4xx 或带业务标记的 503 是明确拒绝；其他 5xx/网络错误可能已提交，保留 pending。 */
+  const isDefinitiveHttpRejection = (error: unknown): boolean => {
+    const response = (error as HttpErrorLike)?.response
+    const status = response?.status
+    if (typeof status === 'number' && status >= 400 && status < 500) {
+      return true
     }
+    const code = response?.data?.code
+    return status === 503 && typeof code === 'number' && LIKE_REJECTION_ERROR_CODES.has(code)
   }
 
   const send = async (command: API.LikeCommandRequest) => {
@@ -323,12 +321,16 @@ export function useLikeCommand(options: UseLikeCommandOptions) {
     state.pending = true
     state.awaitingResult = false
     try {
-      const res = await submitByConfiguredEndpoint(command)
+      const res = await submitLikeCommand(command)
       if (run !== generation || disposed) return
       if (res.data.code !== 0) {
-        // 参数/鉴权/限流发生在发送之前，可以确认未受理
-        rollbackPending()
-        message.error(res.data.message || '点赞失败')
+        if (typeof res.data.code === 'number' && LIKE_REJECTION_ERROR_CODES.has(res.data.code)) {
+          // 参数/鉴权/限流等明确未受理，必须回滚。
+          await rejectPending(res.data.message)
+        } else {
+          // 50000 等结果未知，命令可能已经落库，保留请求号继续查询。
+          keepPending(res.data.message)
+        }
         return
       }
       const result = res.data.data
@@ -340,15 +342,11 @@ export function useLikeCommand(options: UseLikeCommandOptions) {
       await pollUntilTerminal(run)
     } catch (error) {
       if (run !== generation || disposed) return
-      if (isDefinitiveRejection(error)) {
-        rollbackPending()
-        message.error(errorMessage(error) || '点赞服务暂不可用')
-        return
+      if (isDefinitiveHttpRejection(error)) {
+        await rejectPending(errorMessage(error))
+      } else {
+        keepPending(errorMessage(error))
       }
-      // 网络中断/超时/5xx：消息可能已经到达 Broker，不能回滚也不能当成功
-      state.pending = false
-      state.awaitingResult = true
-      message.warning('点赞结果待确认，请点击「结果待确认」查询或再次点击点赞重试')
     }
   }
 
@@ -438,6 +436,8 @@ export function useLikeCommand(options: UseLikeCommandOptions) {
     const seq = ++stateSeq
     // 新一轮初始化：终止旧轮询，避免旧回执覆盖新目标
     generation++
+    state.managed = false
+    state.canUseLegacy = false
     state.pending = false
     state.awaitingResult = false
     state.requestId = null
@@ -453,7 +453,8 @@ export function useLikeCommand(options: UseLikeCommandOptions) {
         state.managed = false
         return
       }
-      state.managed = Boolean(data.managed)
+      state.managed = data.managed === true
+      state.canUseLegacy = data.managed === false
       if (!state.managed) return
       state.liked = Boolean(data.liked)
       state.version = data.version ?? '0'
@@ -499,6 +500,7 @@ export function useLikeCommand(options: UseLikeCommandOptions) {
   return {
     state,
     isManaged,
+    canUseLegacy,
     isBusy,
     awaitingResult,
     initialize,

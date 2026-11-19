@@ -3,6 +3,7 @@ package com.yzh.aizhikuresourcebackend.controller;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yzh.aizhikuresourcebackend.common.BaseResponse;
 import com.yzh.aizhikuresourcebackend.common.ResultUtils;
+import com.yzh.aizhikuresourcebackend.config.LikeProperties;
 import com.yzh.aizhikuresourcebackend.config.auth.UserContext;
 import com.yzh.aizhikuresourcebackend.domain.dto.interaction.*;
 import com.yzh.aizhikuresourcebackend.domain.enums.LikeCommandStatusEnum;
@@ -15,6 +16,7 @@ import com.yzh.aizhikuresourcebackend.domain.vo.interaction.MyFavoriteVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.interaction.MyLikeVO;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
+import com.yzh.aizhikuresourcebackend.manager.like.LikeClientIpResolver;
 import com.yzh.aizhikuresourcebackend.service.LikeCommandService;
 import com.yzh.aizhikuresourcebackend.service.ResourceInteractionService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
@@ -23,6 +25,8 @@ import com.yzh.aizhikuresourcebackend.utils.IpUtils;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -48,6 +52,15 @@ public class ResourceInteractionController {
     @Resource
     private LikeCommandService likeCommandService;
 
+    @Resource
+    private LikeProperties likeProperties;
+
+    @Resource
+    private LikeClientIpResolver clientIpResolver;
+
+    @Resource
+    private Environment environment;
+
     /**
      * 点赞/取消点赞
      *
@@ -59,7 +72,7 @@ public class ResourceInteractionController {
     public BaseResponse<Boolean> toggleLike(@RequestBody InteractionLikeRequest request, HttpServletRequest httpRequest) {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
         Long userId = UserContext.getUserId();
-        String ip = IpUtils.getClientIp(httpRequest);
+        String ip = clientIpResolver.resolve(httpRequest);
         String userAgent = httpRequest.getHeader("User-Agent");
         boolean result = resourceInteractionService.toggleLike(userId, request, ip, userAgent);
         return ResultUtils.success(result);
@@ -94,14 +107,14 @@ public class ResourceInteractionController {
     @PostMapping("/like/commands/mysql")
     public BaseResponse<LikeCommandResultVO> submitLikeCommandMysql(
             @RequestBody LikeCommandRequest request, HttpServletRequest httpRequest) {
+        requireComparisonEndpoints();
         return ResultUtils.success(doSubmitLikeCommand(request, httpRequest, LikeWriteMode.MYSQL));
     }
 
     /**
      * 压测对照入口：Redis 计数路径。
      *
-     * <p>Stage 1 尚未实现，显式返回 OPERATION_ERROR，让压测脚本可以提前接入；
-     * Stage 3 接入后复用同一请求体与回执契约。
+     * <p>只在开启对照入口的 loadtest 环境使用，与正式入口复用命令及回执契约。
      *
      * @param request     点赞命令
      * @param httpRequest HTTP 请求
@@ -110,6 +123,7 @@ public class ResourceInteractionController {
     @PostMapping("/like/commands/redis")
     public BaseResponse<LikeCommandResultVO> submitLikeCommandRedis(
             @RequestBody LikeCommandRequest request, HttpServletRequest httpRequest) {
+        requireComparisonEndpoints();
         return ResultUtils.success(doSubmitLikeCommand(request, httpRequest, LikeWriteMode.REDIS));
     }
 
@@ -128,6 +142,7 @@ public class ResourceInteractionController {
     @PostMapping("/like/commands/mq")
     public ResponseEntity<BaseResponse<LikeCommandResultVO>> submitLikeCommandMq(
             @RequestBody LikeCommandRequest request, HttpServletRequest httpRequest) {
+        requireComparisonEndpoints();
         try {
             LikeCommandResultVO result = doSubmitLikeCommand(request, httpRequest, LikeWriteMode.MQ);
             HttpStatus httpStatus = result != null
@@ -137,10 +152,16 @@ public class ResourceInteractionController {
         } catch (LikeMqUnavailableException e) {
             // 503 是入口不可用，不是业务失败：压测脚本据此区分“未受理”和“被限流/冲突”。
             log.warn("点赞 MQ 入口不可用: {}", e.getMessage());
-            BaseResponse<LikeCommandResultVO> body = new BaseResponse<>(
-                    ErrorCode.OPERATION_ERROR.getCode(), null, e.getMessage());
-            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(body);
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(ResultUtils.error(ErrorCode.OPERATION_ERROR, e.getMessage()));
         }
+    }
+
+    /** 对照入口同时要求环境和显式开关，避免生产误开。 */
+    private void requireComparisonEndpoints() {
+        ThrowUtils.throwIf(!likeProperties.isComparisonEndpointsEnabled()
+                        || !environment.acceptsProfiles(Profiles.of("loadtest")),
+                ErrorCode.NOT_FOUND_ERROR, "点赞对照入口未开放");
     }
 
     /**
@@ -182,7 +203,8 @@ public class ResourceInteractionController {
                                                     LikeWriteMode mode) {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR);
         Long userId = UserContext.getUserId();
-        String ip = IpUtils.getClientIp(httpRequest);
+        // 点赞使用容器识别的地址，代理头由配置的受信任网关处理。
+        String ip = clientIpResolver.resolve(httpRequest);
         String userAgent = httpRequest.getHeader("User-Agent");
         return likeCommandService.submit(userId, request, mode, ip, userAgent);
     }

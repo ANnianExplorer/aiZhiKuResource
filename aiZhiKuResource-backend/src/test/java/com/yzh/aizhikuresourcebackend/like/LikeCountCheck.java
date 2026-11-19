@@ -204,6 +204,7 @@ public class LikeCountCheck {
         store.addDelta(TYPE, TARGET_ID, 7);
 
         LikeProperties properties = new LikeProperties();
+        properties.getCount().setEnabled(true);
         LikeCountServiceImpl service = new LikeCountServiceImpl();
         ReflectionTestUtils.setField(service, "countStore", store);
         ReflectionTestUtils.setField(service, "properties", properties);

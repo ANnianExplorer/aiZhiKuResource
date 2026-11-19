@@ -13,6 +13,7 @@ import com.yzh.aizhikuresourcebackend.manager.like.LikeAdmission;
 import com.yzh.aizhikuresourcebackend.manager.like.LikeCacheStore;
 import com.yzh.aizhikuresourcebackend.manager.like.LikeMetrics;
 import com.yzh.aizhikuresourcebackend.manager.like.LikeStore;
+import com.yzh.aizhikuresourcebackend.manager.like.LikeTargetChecker;
 import com.yzh.aizhikuresourcebackend.service.LikeCountService;
 import com.yzh.aizhikuresourcebackend.service.impl.LikeCommandServiceImpl;
 import com.yzh.aizhikuresourcebackend.service.like.LikePostCommitMaintainer;
@@ -74,6 +75,9 @@ class LikeCommandServiceImplTest {
 
         service = new LikeCommandServiceImpl();
         ReflectionTestUtils.setField(service, "store", store);
+        LikeTargetChecker targetChecker = mock(LikeTargetChecker.class);
+        when(targetChecker.canInteract(10L, "picture", 20001L, false)).thenReturn(true);
+        ReflectionTestUtils.setField(service, "targetChecker", targetChecker);
         ReflectionTestUtils.setField(service, "cacheStore", cache);
         ReflectionTestUtils.setField(service, "admission", admission);
         ReflectionTestUtils.setField(service, "metrics", metrics);
@@ -81,6 +85,13 @@ class LikeCommandServiceImplTest {
         ReflectionTestUtils.setField(service, "properties", properties);
         ReflectionTestUtils.setField(service, "postCommitMaintainer", maintainer);
         ReflectionTestUtils.setField(service, "likeWriteStrategies", List.of());
+    }
+
+    @Test
+    void inaccessibleStateDoesNotReadCacheOrInitializeCount() {
+        assertThrows(BusinessException.class, () -> service.findState(99L, "picture", "20001"));
+
+        verifyNoInteractions(cache, store, countService);
     }
 
     @Test
@@ -190,6 +201,15 @@ class LikeCommandServiceImplTest {
 
         // 旧接口同样必须先限流：被挡的洪峰不能先打一次 MySQL 读关系。
         verifyNoInteractions(store);
+    }
+
+    @Test
+    void toggleSyncRejectsInaccessibleResourceBeforeReadingRelation() {
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> service.toggleSync(99L, "picture", 20001L, "127.0.0.1", "JUnit"));
+
+        assertEquals(ErrorCode.NOT_FOUND_ERROR.getCode(), error.getCode());
+        verifyNoInteractions(store, cache, countService, maintainer);
     }
 
     @Test

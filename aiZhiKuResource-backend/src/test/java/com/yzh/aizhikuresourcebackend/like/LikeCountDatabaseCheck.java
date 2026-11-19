@@ -12,6 +12,7 @@ import com.yzh.aizhikuresourcebackend.mapper.LikeCountAppliedBatchMapper;
 import com.yzh.aizhikuresourcebackend.mapper.LikeRelationStateMapper;
 import com.yzh.aizhikuresourcebackend.mapper.ResourceInteractionMapper;
 import com.yzh.aizhikuresourcebackend.mapper.ResourceLikeCountMapper;
+import com.yzh.aizhikuresourcebackend.mapper.ResourceSpaceApplyMapper;
 import com.yzh.aizhikuresourcebackend.service.impl.LikeCountServiceImpl;
 import com.yzh.aizhikuresourcebackend.service.like.LikeCountBatchApplier;
 import com.yzh.aizhikuresourcebackend.service.like.LikeCountBatchApplyResult;
@@ -80,7 +81,13 @@ public final class LikeCountDatabaseCheck {
             context.registerBean(PlatformTransactionManager.class,
                     () -> new DataSourceTransactionManager(dataSource));
             context.registerBean(JdbcTemplate.class, () -> jdbc);
-            context.registerBean(LikeProperties.class, LikeProperties::new);
+            context.registerBean(LikeProperties.class, () -> {
+                LikeProperties properties = new LikeProperties();
+                properties.getCount().setEnabled(true);
+                properties.getCount().setDrainEnabled(true);
+                properties.getCount().setReconcileEnabled(true);
+                return properties;
+            });
             context.register(TestConfig.class, LikeStore.class, LikeCountBatchApplier.class);
             context.refresh();
 
@@ -219,8 +226,7 @@ public final class LikeCountDatabaseCheck {
         jdbc.execute("DROP TABLE IF EXISTS resource_like_count");
         jdbc.execute("DROP TABLE IF EXISTS resource_interaction");
         jdbc.execute("DROP TABLE IF EXISTS picture");
-        jdbc.execute("CREATE TABLE picture(id BIGINT PRIMARY KEY, isDelete TINYINT NOT NULL DEFAULT 0) "
-                + "ENGINE=InnoDB");
+        LikeDatabaseCheck.createAccessFixtures(jdbc);
         for (long id : new long[]{1L, 2L, 3L}) {
             jdbc.update("INSERT INTO picture(id,isDelete) VALUES(?,0)", id);
         }
@@ -307,6 +313,11 @@ public final class LikeCountDatabaseCheck {
         @Bean
         MapperFactoryBean<ResourceInteractionMapper> resourceInteractionMapper(SqlSessionFactory factory) {
             return mapper(ResourceInteractionMapper.class, factory);
+        }
+
+        @Bean
+        MapperFactoryBean<ResourceSpaceApplyMapper> resourceSpaceApplyMapper(SqlSessionFactory factory) {
+            return mapper(ResourceSpaceApplyMapper.class, factory);
         }
 
         @Bean

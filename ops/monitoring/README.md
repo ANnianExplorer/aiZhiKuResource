@@ -24,7 +24,7 @@ ops/monitoring/
 
 ## 启动
 
-前置：后端已运行（`localhost:9527`）、Redis 已运行（`localhost:6379`，无密码）、
+前置：后端业务端口为 `9527`，管理端口为 `9528`。Redis 已运行（`localhost:6379`，无密码）、
 Docker Desktop 已启动。
 
 ```bash
@@ -52,8 +52,8 @@ docker compose -f ops/monitoring/docker-compose.yml down
 | 教程 | 本项目 | 原因 |
 |---|---|---|
 | Grafana `-p 3000:3000` | `3001:3000` | 3000 被前端 Vite dev server 占用 |
-| 后端端口 9199 | 9527 | 本项目端口 |
-| `metrics_path: /actuator/prometheus` | `/api/actuator/prometheus` | 项目 `server.servlet.context-path=/api` |
+| 默认抓取端口 | 9528 | 独立管理端口 |
+| 抓取路径 | `/actuator/prometheus` | 相对于管理端口 |
 | 手动添加 Grafana 数据源/面板 | provisioning 自动加载 | 可版本化、可复现 |
 | TiDB / Pulsar 指标 | MySQL(Hikari) / RocketMQ 应用侧指标 | 技术栈不同；MQ 积压由 `like_mq_lag` 暴露 |
 | Grafana Alerting | Prometheus rule_files + Alertmanager | 规则可 `promtool` 校验、可进 Git |
@@ -61,7 +61,7 @@ docker compose -f ops/monitoring/docker-compose.yml down
 
 ## 指标来源
 
-1. **Spring Boot / Micrometer**（`/api/actuator/prometheus`）：
+1. **Spring Boot / Micrometer**（管理端口的 `/actuator/prometheus`）：
    - HTTP：`http_server_requests_seconds_*`（QPS、P50/P95/P99、失败数）
    - JVM：`jvm_memory_*`、`jvm_gc_pause_*`
    - Hikari：`hikaricp_connections_*`
@@ -86,6 +86,7 @@ docker compose -f ops/monitoring/docker-compose.yml config -q
 
 - Grafana 默认 `admin/admin` 只用于本地；生产必须通过 secret 注入。
 - Alertmanager 默认不外发；接入企业微信/钉钉时改 `alertmanager.yml`，**不要提交真实 webhook key**。
-- `/api/actuator/prometheus` 当前匿名可读，生产必须收口到内网或加鉴权/独立管理端口。
+- 管理端口默认绑定到 loopback。Prometheus 跨容器或跨机器抓取时，使用 `AIZHIKU_MANAGEMENT_ADDRESS` 指定监控网络可达的宿主机地址，并通过防火墙或网络策略仅允许监控节点访问。调整 `AIZHIKU_MANAGEMENT_PORT` 时同步修改抓取目标。公网网关只代理业务端口。
+- 点赞入口默认只信任 TCP 来源地址。经网关部署时，设置 `LIKE_TRUSTED_PROXY_REGEX` 为网关出口地址的正则（例如 `10\.0\.0\.\d+`），由网关覆盖 `X-Forwarded-For`；不要配置成 `.*`。也可以改用 Tomcat 的 `AIZHIKU_FORWARD_HEADERS_STRATEGY=native` + `AIZHIKU_TRUSTED_PROXY_REGEX`，两种方式二选一，避免双重解析。
 - 阈值来自本机压测基线（`docs/likes/evidence/stage-4-loadtest-comparison.md`），
   生产按真实容量重标定。

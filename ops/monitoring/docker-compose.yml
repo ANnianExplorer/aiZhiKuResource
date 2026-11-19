@@ -2,7 +2,7 @@
 #
 # 与《点赞.md》第 9 节对齐；差异点：
 #   - Grafana 映射到 3001（3000 被前端 Vite dev server 占用，教程里没有前端）
-#   - 业务指标抓取路径是 /api/actuator/prometheus（项目 context-path=/api）
+#   - Spring Boot 指标从独立管理端口的 /actuator/prometheus 抓取。
 #   - 额外增加 Alertmanager，规则文件用 Prometheus rule_files（教程用 Grafana Alerting，
 #     两者都能告警；Prometheus 侧规则可版本化、可 promtool 校验）
 #
@@ -17,7 +17,7 @@ services:
     image: prom/prometheus:v2.54.1
     container_name: aizhiku-prometheus
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
@@ -38,7 +38,7 @@ services:
     image: prom/alertmanager:v0.27.0
     container_name: aizhiku-alertmanager
     ports:
-      - "9093:9093"
+      - "127.0.0.1:9093:9093"
     volumes:
       - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
       - alertmanager-data:/alertmanager
@@ -51,7 +51,7 @@ services:
     image: oliver006/redis_exporter:v1.62.0
     container_name: aizhiku-redis-exporter
     ports:
-      - "9121:9121"
+      - "127.0.0.1:9121:9121"
     environment:
       # application.yml: spring.data.redis 127.0.0.1:6379，无密码
       # 如后续加了密码，改用 REDIS_PASSWORD 环境变量，不要把密码写进仓库
@@ -65,11 +65,11 @@ services:
     container_name: aizhiku-grafana
     ports:
       # 3000 被前端 dev server 占用，这里用 3001
-      - "3001:3000"
+      - "127.0.0.1:3001:3000"
     environment:
       GF_SECURITY_ADMIN_USER: admin
       # 仅本地开发默认值；生产必须改，并通过环境变量/secret 注入
-      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/like-system.json
     volumes:

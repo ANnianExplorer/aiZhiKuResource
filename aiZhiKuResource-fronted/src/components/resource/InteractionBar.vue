@@ -219,6 +219,7 @@ const errorText = (error: unknown): string =>
 // managed=false（未接入新计数表）时回退下面的旧 toggleLike。
 const {
   isManaged: likeManaged,
+  canUseLegacy,
   isBusy: likeBusy,
   awaitingResult: likeAwaitingResult,
   initialize: initLikeCommand,
@@ -301,7 +302,7 @@ const handleLike = async () => {
     message.warning('请先登录')
     return
   }
-  // 新协议：202 只代表 Broker 受理，按钮保持 pending 直到回执终态
+  // 命令结果待确认时保留原请求号，避免一次点击生成多条写命令。
   if (likeManaged.value) {
     if (likeBusy.value) {
       message.info('点赞结果确认中，请稍候')
@@ -314,7 +315,14 @@ const handleLike = async () => {
     await submitLikeCommand()
     return
   }
-  // 旧协议回退：未托管资源仍走同步 toggle
+  if (!canUseLegacy.value) {
+    await initLikeCommand()
+    if (!canUseLegacy.value) {
+      message.info(likeManaged.value ? '点赞状态已恢复，请再次点击' : '暂时无法读取点赞状态')
+      return
+    }
+  }
+  // 仅在状态接口明确返回 managed=false 时回退旧协议。
   const prevLiked = status.liked
   const prevCount = status.likeCount ?? 0
   status.liked = !prevLiked

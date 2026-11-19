@@ -24,8 +24,8 @@ import java.util.List;
  * MQ 消费者调用 {@link #applyBatch(List, String, String, boolean)}，
  * 三路对照只改变计数落点，不复制这里的幂等/版本规则。
  *
- * <p>锁顺序固定为：回执唯一键 → 状态行初始化（仅首次）→ 资源行（FOR SHARE）
- * → 状态行版本 CAS → 关系 → 计数。批量裁决前按
+ * <p>锁顺序固定为：回执唯一键 → 资源行（FOR SHARE）→ 状态行初始化及版本 CAS
+ * → 关系 → 计数。批量裁决前按
  * {@code (targetType, targetId, userId, requestId)} 排序，保证不同消费线程
  * 对重叠目标使用同一加锁顺序。新增写操作必须追加在计数之后。
  *
@@ -167,19 +167,17 @@ public class LikeApplyService {
             return replay(receipt.result());
         }
 
-        // ── 2. 状态读取 / 惰性初始化 ───────────────────────────────────
-        // 只读当前版本，不长期持锁；并发串行化交给第 5 步的版本 CAS。
-        LikeStore.Relation state = store.readOrInitState(command);
-
-        // ── 3. 资源资格 ────────────────────────────────────────────────
-        // 资源不存在/已删除时直接拒绝；关系和计数都不动。
-        if (!targetChecker.exists(command.targetType(), command.targetIdLong())) {
-            LikeCommandResultVO rejected = new LikeCommandResultVO(command.requestId(),
-                    LikeCommandStatusEnum.REJECTED, Long.toString(state.version()),
-                    state.liked(), false);
+        // ── 2. 资源资格 ────────────────────────────────────────────────
+        // 权限通过后再加载状态，拒绝请求不初始化状态或返回历史版本。
+        if (!targetChecker.canInteract(command.userIdLong(), command.targetType(), command.targetIdLong(), true)) {
+            LikeCommandResultVO rejected = new LikeCommandResultVO(
+                    command.requestId(), LikeCommandStatusEnum.REJECTED, null, null, false);
             store.finishReceipt(receipt.id(), rejected);
             return rejected;
         }
+
+        // ── 3. 状态读取 / 惰性初始化 ────────────────────────────────────
+        LikeStore.Relation state = store.readOrInitState(command);
 
         // ── 4. 版本裁决 ────────────────────────────────────────────────
         long expected = command.expectedVersionLong();

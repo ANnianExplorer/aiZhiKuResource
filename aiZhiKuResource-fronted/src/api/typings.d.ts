@@ -1928,8 +1928,8 @@ declare namespace API {
     picColor?: string
     visibility?: string
     publishTime?: string
-    title?: string
     targetType?: 'PICTURE' | 'DOCUMENT' | 'VIDEO'
+    title?: string
     targetId?: number
   }
 

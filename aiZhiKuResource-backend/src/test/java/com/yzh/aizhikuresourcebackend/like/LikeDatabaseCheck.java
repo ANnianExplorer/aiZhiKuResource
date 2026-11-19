@@ -11,6 +11,7 @@ import com.yzh.aizhikuresourcebackend.mapper.LikeCommandReceiptMapper;
 import com.yzh.aizhikuresourcebackend.mapper.LikeRelationStateMapper;
 import com.yzh.aizhikuresourcebackend.mapper.ResourceInteractionMapper;
 import com.yzh.aizhikuresourcebackend.mapper.ResourceLikeCountMapper;
+import com.yzh.aizhikuresourcebackend.mapper.ResourceSpaceApplyMapper;
 import com.yzh.aizhikuresourcebackend.service.like.LikeApplyService;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.mybatis.spring.mapper.MapperFactoryBean;
@@ -56,7 +57,7 @@ public final class LikeDatabaseCheck {
     }
 
     /**
-     * 入口：准备隔离库 → 启动最小 Spring 上下文 → 跑 13 组断言。
+     * 入口：准备隔离库 → 启动最小 Spring 上下文 → 跑 13 组基础断言与资源权限断言。
      *
      * @param args [0]=create_sql.sql 路径，[1]=2026-11-17_like_v1.sql 路径
      * @throws Exception 断言失败或基础设施异常
@@ -84,6 +85,7 @@ public final class LikeDatabaseCheck {
             LikeApplyService service = context.getBean(LikeApplyService.class);
             LikeStore store = context.getBean(LikeStore.class);
             runAssertions(service, store, jdbc);
+            checkResourcePermissions(context.getBean(LikeTargetChecker.class), service, jdbc);
         }
 
         System.out.println("TOTAL_ASSERTIONS=" + checks);
@@ -260,8 +262,7 @@ public final class LikeDatabaseCheck {
         jdbc.execute("DROP TABLE IF EXISTS resource_like_count");
         jdbc.execute("DROP TABLE IF EXISTS resource_interaction");
         jdbc.execute("DROP TABLE IF EXISTS picture");
-        jdbc.execute("CREATE TABLE picture(id BIGINT PRIMARY KEY, isDelete TINYINT NOT NULL DEFAULT 0) "
-                + "ENGINE=InnoDB");
+        createAccessFixtures(jdbc);
         for (long id : new long[]{20001L, 20002L, 20003L}) {
             jdbc.update("INSERT INTO picture(id,isDelete) VALUES(?,0)", id);
         }
@@ -281,6 +282,68 @@ public final class LikeDatabaseCheck {
                 jdbc.execute(statement);
             }
         }
+    }
+
+    /** 为独立 MySQL 检查建最小权限夹具，库名限制由各自 main 入口负责。 */
+    static void createAccessFixtures(JdbcTemplate jdbc) {
+        jdbc.execute("CREATE TABLE picture(id BIGINT PRIMARY KEY, userId BIGINT NOT NULL DEFAULT 10, "
+                + "spaceId BIGINT NULL, reviewStatus INT NOT NULL DEFAULT 1, visibility VARCHAR(16) NULL, "
+                + "isDelete TINYINT NOT NULL DEFAULT 0) ENGINE=InnoDB");
+        jdbc.execute("CREATE TABLE IF NOT EXISTS user(id BIGINT PRIMARY KEY, userRole VARCHAR(16) NOT NULL, "
+                + "isDelete TINYINT NOT NULL DEFAULT 0) ENGINE=InnoDB");
+        for (long userId : new long[]{10, 11, 12, 30, 40, 50, 60}) {
+            jdbc.update("INSERT IGNORE INTO user(id,userRole) VALUES(?,'user')", userId);
+        }
+    }
+
+    /** 覆盖公开、团队、跨空间共享和撤权后的写事务副作用。 */
+    private static void checkResourcePermissions(LikeTargetChecker checker, LikeApplyService service,
+                                                 JdbcTemplate jdbc) {
+        jdbc.execute("CREATE TABLE IF NOT EXISTS space(id BIGINT PRIMARY KEY, userId BIGINT, "
+                + "spaceType INT, isDelete TINYINT NOT NULL DEFAULT 0) ENGINE=InnoDB");
+        jdbc.execute("CREATE TABLE IF NOT EXISTS space_user(spaceId BIGINT, userId BIGINT, "
+                + "spaceRole VARCHAR(16), PRIMARY KEY(spaceId,userId)) ENGINE=InnoDB");
+        jdbc.execute("CREATE TABLE IF NOT EXISTS resource_space_apply(bizType VARCHAR(16), bizId BIGINT, "
+                + "sourceSpaceId BIGINT, targetSpaceId BIGINT, status VARCHAR(16), "
+                + "PRIMARY KEY(bizType,bizId,targetSpaceId)) ENGINE=InnoDB");
+        jdbc.update("INSERT IGNORE INTO user(id,userRole) VALUES(70,'admin')");
+        jdbc.update("INSERT IGNORE INTO space(id,userId,spaceType) VALUES(90001,10,0),(90002,10,1),(90003,10,1)");
+        jdbc.update("INSERT IGNORE INTO space_user(spaceId,userId,spaceRole) VALUES(90002,30,'viewer'),(90003,40,'viewer')");
+        jdbc.update("INSERT INTO picture(id,spaceId,reviewStatus,visibility) VALUES"
+                + "(21001,NULL,1,'shared'),(21002,NULL,1,NULL),(21003,NULL,0,'shared'),"
+                + "(21004,90001,1,'private'),(21005,90002,1,'team'),(21006,90002,1,'private'),"
+                + "(21007,90001,1,'private')");
+        check(checker.canInteract(30,"picture",21001,false), "公开资源允许访问");
+        check(checker.canInteract(30,"picture",21002,false), "公共库兼容存量 NULL 可见性");
+        check(!checker.canInteract(30,"picture",21003,false), "他人待审资源拒绝访问");
+        check(!checker.canInteract(30,"picture",21004,false), "私有空间非所有者拒绝访问");
+        check(checker.canInteract(10,"picture",21004,false), "私有空间所有者允许访问");
+        check(checker.canInteract(30,"picture",21005,false), "团队浏览角色允许访问");
+        check(!checker.canInteract(30,"picture",21006,false), "团队空间私有资源拒绝普通成员");
+        check(checker.canInteract(10,"picture",21006,false), "团队空间私有资源允许所有者");
+        check(checker.canInteract(70,"picture",21006,false), "管理员允许访问团队空间私有资源");
+        check(checker.canInteract(10,"picture",21007,false), "私有资源所有者允许访问");
+        check(!checker.canInteract(40,"picture",21007,false), "跨空间共享前私有资源拒绝目标成员");
+        jdbc.update("INSERT INTO resource_space_apply VALUES('picture',21007,90001,90003,'approve') "
+                + "ON DUPLICATE KEY UPDATE status='approve'");
+        check(checker.canInteract(40,"picture",21007,false), "私有资源跨空间共享后允许目标成员");
+        jdbc.update("UPDATE resource_space_apply SET status='reject' WHERE bizId=21007");
+        check(!checker.canInteract(40,"picture",21007,false), "私有资源撤权后拒绝目标成员");
+        check(!checker.canInteract(40,"picture",21005,false), "共享前目标空间成员无权限");
+        jdbc.update("INSERT INTO resource_space_apply VALUES('picture',21005,90002,90003,'approve') "
+                + "ON DUPLICATE KEY UPDATE status='approve'");
+        check(checker.canInteract(40,"picture",21005,false), "共享审批通过后允许目标空间成员访问");
+        LikeCommand queued = command(40, 21005, true, 0);
+        jdbc.update("UPDATE resource_space_apply SET status='reject' WHERE bizId=21005");
+        LikeCommandResultVO result = service.apply(queued, null, null);
+        check(result.status() == LikeCommandStatusEnum.REJECTED
+                && result.resultVersion() == null && result.resultLiked() == null, "消费前撤权拒绝且无状态泄露");
+        check(jdbc.queryForObject("SELECT COUNT(*) FROM like_relation_state WHERE targetId=21005",
+                        Integer.class) == 0
+                && jdbc.queryForObject("SELECT COUNT(*) FROM resource_like_count WHERE targetId=21005",
+                        Integer.class) == 0
+                && relationCount(jdbc, 40, 21005) == 0, "撤权裁决不建立状态、关系或计数");
+        check(!checker.canInteract(99999,"picture",21001,false), "无效账号无法互动");
     }
 
     /**
@@ -395,6 +458,11 @@ public final class LikeDatabaseCheck {
         @Bean
         MapperFactoryBean<ResourceInteractionMapper> resourceInteractionMapper(SqlSessionFactory factory) {
             return mapper(ResourceInteractionMapper.class, factory);
+        }
+
+        @Bean
+        MapperFactoryBean<ResourceSpaceApplyMapper> resourceSpaceApplyMapper(SqlSessionFactory factory) {
+            return mapper(ResourceSpaceApplyMapper.class, factory);
         }
 
         private static <T> MapperFactoryBean<T> mapper(Class<T> type, SqlSessionFactory factory) {

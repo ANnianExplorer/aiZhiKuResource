@@ -114,7 +114,7 @@ class LikeApplyBatchTest {
         });
         when(store.readOrInitState(any(LikeCommand.class)))
                 .thenReturn(new LikeStore.Relation(false, 0L));
-        when(targetChecker.exists(anyString(), anyLong())).thenReturn(true);
+        when(targetChecker.canInteract(anyLong(), anyString(), anyLong(), anyBoolean())).thenReturn(true);
         when(store.advanceState(any(LikeCommand.class), anyBoolean(), anyLong())).thenReturn(true);
     }
 

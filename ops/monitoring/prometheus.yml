@@ -1,7 +1,7 @@
 # Prometheus 抓取配置（对应《点赞.md》第 9 节 4、Prometheus 配置）
 #
 # 与教程的差异：
-#   - 业务 job 的 metrics_path 是 /api/actuator/prometheus（项目 context-path=/api）
+#   - Spring Boot 管理端口使用 /actuator/prometheus。
 #   - 端口 9527（教程示例为 9199）
 #   - Redis Exporter 走 compose 服务名 redis-exporter:9121（教程用宿主机 9121）
 
@@ -28,9 +28,9 @@ scrape_configs:
   # Spring Boot Actuator + Micrometer
   - job_name: aizhiku-backend
     scrape_interval: 5s
-    metrics_path: /api/actuator/prometheus
+    metrics_path: /actuator/prometheus
     static_configs:
-      - targets: ["host.docker.internal:9527"]
+      - targets: ["host.docker.internal:9528"]
         labels:
           group: aizhiku
 

@@ -3,7 +3,7 @@
     <a-flex justify="space-between" align="center">
       <div>
         <h2 style="margin: 0">系统监控</h2>
-        <span class="subtitle">点赞链路：MQ 消费、实时计数与 Prometheus 运行时指标</span>
+        <span class="subtitle">点赞链路的 MQ 消费与计数维护状态</span>
       </div>
       <a-space>
         <span class="refresh-hint">自动刷新</span>
@@ -83,8 +83,12 @@
             </a-descriptions-item>
           </a-descriptions>
           <a-space style="margin-top: 16px">
-            <a-button :loading="drainLoading" @click="handleDrain">立即排水</a-button>
-            <a-button :loading="reconcileLoading" @click="handleReconcile">立即对账</a-button>
+            <a-button :disabled="!count?.drainEnabled" :loading="drainLoading" @click="handleDrain">
+              立即排水
+            </a-button>
+            <a-button :disabled="!count?.reconcileEnabled" :loading="reconcileLoading" @click="handleReconcile">
+              立即对账
+            </a-button>
           </a-space>
           <div class="hint-text">
             排水把 Redis delta 写回 MySQL 检查点；对账先排水，再按关系事实值修复检查点。
@@ -109,43 +113,6 @@
       </a-descriptions>
     </a-card>
 
-    <a-card title="运行时指标（Prometheus）" size="small" style="margin-top: 16px">
-      <template #extra>
-        <span class="refresh-hint">
-          来源 /api/actuator/prometheus · 更新于 {{ formatTime(lastRefreshAt) }}
-        </span>
-      </template>
-      <a-alert
-        v-if="metricsError"
-        type="warning"
-        show-icon
-        :message="metricsError"
-        style="margin-bottom: 12px"
-      />
-      <a-table
-        :data-source="metrics"
-        :columns="metricColumns"
-        size="small"
-        row-key="key"
-        :pagination="false"
-        :scroll="{ y: 360 }"
-        :locale="{ emptyText: '暂无 like 指标（产生点赞流量后出现）' }"
-      >
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'name'">
-            <div class="metric-label">{{ record.label }}</div>
-            <div class="metric-name">{{ record.name }}</div>
-          </template>
-          <template v-else-if="column.key === 'tags'">
-            <span v-if="record.tags" class="metric-tags">{{ record.tags }}</span>
-            <span v-else class="metric-muted">-</span>
-          </template>
-          <template v-else-if="column.key === 'value'">
-            <strong>{{ record.value }}</strong>
-          </template>
-        </template>
-      </a-table>
-    </a-card>
   </div>
 </template>
 
@@ -159,35 +126,6 @@ import {
   reconcileLikeCount,
 } from '@/api/adminLikeCountController'
 
-interface MetricRow {
-  key: string
-  name: string
-  label: string
-  tags: string
-  value: string
-}
-
-/** 指标中文名；未收录的指标直接显示原始名称。 */
-const METRIC_LABELS: Record<string, string> = {
-  like_command_total: '写命令数',
-  like_command_duration_seconds: '写命令耗时分位值（秒）',
-  like_command_duration_seconds_count: '写命令耗时样本数',
-  like_command_duration_seconds_sum: '写命令耗时合计（秒）',
-  like_command_duration_seconds_max: '写命令最大耗时（秒）',
-  like_admission_total: '限流判定',
-  like_cache_access_total: '缓存访问',
-  like_count_access_total: '计数访问',
-  like_count_drain_total: '计数排水',
-  like_count_reconcile_total: '计数对账',
-  like_count_pending: '待排水字段数',
-  like_mq_send_total: 'MQ 发送',
-  like_mq_consume_total: 'MQ 消费',
-  like_mq_batch_seconds_count: 'MQ 批次数',
-  like_mq_batch_seconds_sum: 'MQ 批次耗时合计（秒）',
-  like_mq_batch_seconds_max: 'MQ 单批最大耗时（秒）',
-  like_mq_lag: 'MQ 消费积压',
-}
-
 const loading = ref(false)
 const autoRefresh = ref(true)
 const drainLoading = ref(false)
@@ -195,17 +133,8 @@ const reconcileLoading = ref(false)
 const mq = ref<API.LikeMqStatusVO | null>(null)
 const count = ref<API.LikeCountStatusVO | null>(null)
 const report = ref<API.LikeCountReconcileVO | null>(null)
-const metrics = ref<MetricRow[]>([])
-const metricsError = ref('')
-const lastRefreshAt = ref(0)
 
 let timer: ReturnType<typeof setInterval> | undefined
-
-const metricColumns = [
-  { title: '指标', key: 'name', dataIndex: 'label', width: 280 },
-  { title: '标签', key: 'tags', dataIndex: 'tags' },
-  { title: '数值', key: 'value', dataIndex: 'value', width: 150, align: 'right' as const },
-]
 
 /** 统一提取异常文案，避免 catch 参数退化为 any。 */
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -235,46 +164,6 @@ const reportColor = (status?: string) => {
   return 'red'
 }
 
-/** Prometheus 数值展示：计数取整，耗时保留三位小数。 */
-const formatValue = (name: string, raw: string) => {
-  const value = Number(raw)
-  if (!Number.isFinite(value)) return raw
-  if (name.endsWith('_count') || name === 'like_count_pending' || name === 'like_mq_lag') {
-    return String(Math.round(value))
-  }
-  return Number.isInteger(value) ? String(value) : value.toFixed(3)
-}
-
-/**
- * 解析 /actuator/prometheus 文本中 like_ 开头的指标。
- *
- * @param text Prometheus 文本格式
- * @return 排序后的指标行
- */
-const parseMetrics = (text: string): MetricRow[] => {
-  const rows: MetricRow[] = []
-  for (const rawLine of text.split('\n')) {
-    const line = rawLine.trim()
-    if (!line || !line.startsWith('like_')) continue
-    const match = /^([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{(.*)\})?\s+(\S+)$/.exec(line)
-    if (!match) continue
-    const name = match[1]
-    const tags = (match[2] ?? '')
-      .match(/[a-zA-Z_]+="[^"]*"/g)
-      ?.map((item) => item.replace(/"/g, ''))
-      .filter((item) => !item.startsWith('application='))
-      .join(' ')
-    rows.push({
-      key: `${name}|${tags ?? ''}`,
-      name,
-      label: METRIC_LABELS[name] ?? name,
-      tags: tags ?? '',
-      value: formatValue(name, match[3]),
-    })
-  }
-  return rows.sort((a, b) => a.name.localeCompare(b.name) || a.tags.localeCompare(b.tags))
-}
-
 /**
  * 拉取监控数据。
  *
@@ -284,12 +173,9 @@ const refresh = async (silent = false) => {
   if (loading.value) return
   loading.value = true
   try {
-    const [mqRes, countRes, metricsText] = await Promise.all([
+    const [mqRes, countRes] = await Promise.all([
       getLikeMqStatus().catch(() => null),
       getLikeCountStatus().catch(() => null),
-      fetch('/api/actuator/prometheus')
-        .then((response) => (response.ok ? response.text() : ''))
-        .catch(() => ''),
     ])
 
     if (mqRes?.data?.code === 0) {
@@ -298,16 +184,9 @@ const refresh = async (silent = false) => {
     if (countRes?.data?.code === 0) {
       count.value = countRes.data.data ?? null
     }
-    if (metricsText) {
-      metrics.value = parseMetrics(metricsText)
-      metricsError.value = ''
-    } else {
-      metricsError.value = '运行时指标获取失败；请确认后端已暴露 /api/actuator/prometheus'
-    }
-    if (!mqRes && !countRes && !metricsText && !silent) {
+    if (!mqRes && !countRes && !silent) {
       message.error('监控数据获取失败，请确认后端与登录状态')
     }
-    lastRefreshAt.value = Date.now()
   } finally {
     loading.value = false
   }
@@ -400,26 +279,5 @@ onUnmounted(stopTimer)
   margin-top: 12px;
   color: var(--az-text-tertiary);
   font-size: 12px;
-}
-
-.metric-label {
-  font-weight: 600;
-}
-
-.metric-name {
-  margin-top: 2px;
-  color: var(--az-text-tertiary);
-  font-size: 12px;
-  font-family: 'JetBrains Mono', Consolas, monospace;
-}
-
-.metric-tags {
-  color: var(--az-text-secondary);
-  font-size: 12px;
-  font-family: 'JetBrains Mono', Consolas, monospace;
-}
-
-.metric-muted {
-  color: var(--az-text-tertiary);
 }
 </style>

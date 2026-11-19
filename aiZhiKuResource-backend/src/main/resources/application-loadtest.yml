@@ -4,10 +4,11 @@
 # 启动方式（保留原有 profile，把 loadtest 放在最后覆盖）：
 #   --spring.profiles.active=local,loadtest
 #
-# 这个 profile 只做三件事：
+# 这个 profile 用于三路对照：
 #   1. 把 accessToken 有效期从 2 分钟拉长，避免压测中途 401；
 #   2. 关闭点赞写限流，否则本机单 IP 会被 100/10s 限制在 10 RPS；
 #   3. 放大 Tomcat / Hikari 并发上限，避免连接池先于写策略成为瓶颈。
+#   4. 启用对照入口及旧计数、MQ 路径。
 #
 # 压测报告必须注明：准入控制已关闭，本结果是“写入链路容量”，
 # 不是生产限流配额下的容量。
@@ -16,6 +17,17 @@ jwt:
   access-token-expire-minutes: 180
 
 like:
+  comparison-endpoints-enabled: true
+  cache:
+    enabled: true
+  count:
+    enabled: true
+    drain-enabled: true
+    reconcile-enabled: true
+  mq:
+    enabled: true
+    consumer-enabled: true
+    monitor-enabled: true
   rate-limit:
     enabled: false
 

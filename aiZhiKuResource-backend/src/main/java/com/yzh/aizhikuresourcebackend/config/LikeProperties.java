@@ -19,6 +19,9 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "like")
 public class LikeProperties {
 
+    /** 对照入口开关，仅在 loadtest 环境生效。 */
+    private boolean comparisonEndpointsEnabled;
+
     /** 读路径缓存配置。 */
     private Cache cache = new Cache();
 
@@ -38,7 +41,7 @@ public class LikeProperties {
     public static class Cache {
 
         /** 总开关；false 时所有缓存读写直接返回空/空操作。 */
-        private boolean enabled = true;
+        private boolean enabled;
 
         /** 状态缓存基础 TTL（秒）。 */
         private int stateTtlSeconds = 300;
@@ -82,6 +85,14 @@ public class LikeProperties {
 
         /** 窗口长度（秒），两种算法共用。 */
         private int windowSeconds = 10;
+
+        /**
+         * 可信代理的 remoteAddr 正则；命中时才读取 X-Forwarded-For。
+         *
+         * <p>为空表示不信任任何转发头，直接使用 TCP 来源地址。生产网关部署时
+         * 配置为网关出口地址的正则，禁止使用 {@code .*} 让所有来源都可伪造。
+         */
+        private String trustedProxyRegex = "";
     }
 
     /**
@@ -94,7 +105,7 @@ public class LikeProperties {
     public static class Count {
 
         /** 实时计数总开关。 */
-        private boolean enabled = true;
+        private boolean enabled;
 
         /** 检查点 base 的基础 TTL（秒）。 */
         private int baseTtlSeconds = 60;
@@ -106,7 +117,7 @@ public class LikeProperties {
         private long baseLeaseMillis = 2000;
 
         /** 排水任务开关；只影响检查点刷新，不影响 delta 实时读写。 */
-        private boolean drainEnabled = true;
+        private boolean drainEnabled;
 
         /** 排水间隔（毫秒）。 */
         private long drainIntervalMs = 10_000;
@@ -127,7 +138,7 @@ public class LikeProperties {
         private int appliedBatchRetentionDays = 7;
 
         /** 对账任务开关。 */
-        private boolean reconcileEnabled = true;
+        private boolean reconcileEnabled;
 
         /** 对账间隔（毫秒）。 */
         private long reconcileIntervalMs = 3_600_000;
@@ -146,13 +157,13 @@ public class LikeProperties {
     public static class Mq {
 
         /** MQ 入口总开关；false 时 {@code /commands/mq} 返回 50001，不返回 202。 */
-        private boolean enabled = true;
+        private boolean enabled;
 
         /** 消费者开关；false 时不启动 RocketMQ 消费线程，消息在 Broker 积压。 */
-        private boolean consumerEnabled = true;
+        private boolean consumerEnabled;
 
         /** 健康采样开关；false 时管理端状态返回未采样。 */
-        private boolean monitorEnabled = true;
+        private boolean monitorEnabled;
 
         /** 命令 Topic；与 v1/v2 隔离。 */
         private String topic = "aizhiku-like-command-v3";

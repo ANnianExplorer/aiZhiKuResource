@@ -54,7 +54,9 @@ class LikeCommandProducerTest {
 
         producer = new LikeCommandProducer();
         ReflectionTestUtils.setField(producer, "objectMapper", new ObjectMapper());
-        ReflectionTestUtils.setField(producer, "properties", new LikeProperties());
+        LikeProperties properties = new LikeProperties();
+        properties.getMq().setEnabled(true);
+        ReflectionTestUtils.setField(producer, "properties", properties);
         ReflectionTestUtils.setField(producer, "metrics", metrics);
         ReflectionTestUtils.setField(producer, "templateProvider", provider);
     }
