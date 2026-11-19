@@ -30,4 +30,10 @@ public class LikeCountStatusVO {
 
     /** 是否启用 Phase B1 批量计数 */
     private boolean batchEnabled;
+
+    /** 待计数回执数（批量模式） */
+    private long pendingReceipts;
+
+    /** 最老待计数回执年龄（秒，批量模式） */
+    private long oldestPendingSeconds;
 }

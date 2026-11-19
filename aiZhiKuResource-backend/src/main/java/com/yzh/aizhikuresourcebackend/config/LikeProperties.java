@@ -34,6 +34,9 @@ public class LikeProperties {
     /** Stage 4 RocketMQ 异步写入配置。 */
     private Mq mq = new Mq();
 
+    /** 回执保留与清理配置。 */
+    private Receipt receipt = new Receipt();
+
     /**
      * 缓存参数。
      */
@@ -212,5 +215,27 @@ public class LikeProperties {
 
         /** 健康快照有效期（毫秒）；超时视为不健康。 */
         private long healthyWindowMs = 10_000;
+    }
+
+    /**
+     * 回执保留与清理参数。
+     */
+    @Data
+    public static class Receipt {
+
+        /** 终态回执保留天数；必须覆盖前端 pending 与 MQ 重试/DLQ 窗口。 */
+        private int retentionDays = 14;
+
+        /** 单批删除行数。 */
+        private int cleanupBatchSize = 500;
+
+        /** 单轮最多删除批次数。 */
+        private int cleanupMaxBatches = 20;
+
+        /** 清理间隔（毫秒），默认一天。 */
+        private long cleanupIntervalMs = 86_400_000L;
+
+        /** 清理首次延迟（毫秒）。 */
+        private long cleanupInitialDelayMs = 300_000L;
     }
 }

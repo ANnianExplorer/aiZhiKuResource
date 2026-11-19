@@ -10,6 +10,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Date;
+
 /**
  * 计数维护任务：批量应用 countPending / 旧 Redis 排水 + 对账。
  *
@@ -30,6 +34,9 @@ public class LikeCountScheduler {
 
     /** 排水与对账共用的维护锁。 */
     private static final String MAINTENANCE_LOCK = "aiZhiKu:like:count:maintenance";
+
+    /** 终态回执清理锁；与计数排水解耦，避免大表删除阻塞 worker。 */
+    private static final String RECEIPT_CLEANUP_LOCK = "aiZhiKu:like:receipt:cleanup";
 
     @Resource
     private LikeCountService likeCountService;
@@ -103,6 +110,38 @@ public class LikeCountScheduler {
             }
         }
         return total;
+    }
+
+    /**
+     * 定期清理过期终态回执。
+     *
+     * <p>保留期覆盖前端 pending、服务端受理超期、Broker 重试/DLQ 与人工补投窗口；
+     * 只删除 countPending=0 的终态行，待计数/受理中行永不删除。
+     */
+    @Scheduled(fixedDelayString = "${like.receipt.cleanup-interval-ms:86400000}",
+            initialDelayString = "${like.receipt.cleanup-initial-delay-ms:300000}")
+    @DistributedScheduledLock(key = RECEIPT_CLEANUP_LOCK, leaseSeconds = 300)
+    public void cleanupReceiptsScheduled() {
+        LikeProperties.Receipt cfg = properties.getReceipt();
+        Date before = Date.from(Instant.now().minus(Math.max(1, cfg.getRetentionDays()),
+                ChronoUnit.DAYS));
+        int batchSize = Math.max(1, cfg.getCleanupBatchSize());
+        int maxBatches = Math.max(1, cfg.getCleanupMaxBatches());
+        int total = 0;
+        try {
+            for (int i = 0; i < maxBatches; i++) {
+                int deleted = receiptMapper.deleteTerminalBefore(before, batchSize);
+                total += deleted;
+                if (deleted < batchSize) {
+                    break;
+                }
+            }
+            if (total > 0) {
+                log.info("清理过期点赞回执完成: deleted={}, before={}", total, before);
+            }
+        } catch (Exception e) {
+            log.error("清理过期点赞回执失败: before={}", before, e);
+        }
     }
 
     /**

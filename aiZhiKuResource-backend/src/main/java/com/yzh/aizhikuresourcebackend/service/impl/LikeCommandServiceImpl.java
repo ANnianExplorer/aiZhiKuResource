@@ -154,6 +154,12 @@ public class LikeCommandServiceImpl implements LikeCommandService {
      */
     @Override
     public LikeStateVO findState(long userId, String targetType, String targetId) {
+        return findState(userId, targetType, targetId, false);
+    }
+
+    @Override
+    public LikeStateVO findState(long userId, String targetType, String targetId,
+                                 boolean freshCount) {
         long id = LikeCommandValidator.positive(targetId);
         ThrowUtils.throwIf(!targetChecker.canInteract(userId, targetType, id, false),
                 ErrorCode.FORBIDDEN_ERROR, "无权限查看该资源的点赞状态");
@@ -170,8 +176,11 @@ public class LikeCommandServiceImpl implements LikeCommandService {
         }
 
         long count;
-        if (properties.getCount().isBatchEnabled() || properties.getCount().isEnabled()) {
-            // Stage 3 / Phase B1：计数服务按开关选择 base+delta 或检查点+pending。
+        if (properties.getCount().isBatchEnabled()) {
+            // Phase B1：有效计数 = 检查点 + pending；fresh 供 APPLIED 后强读校准。
+            count = likeCountService.getCount(targetType, id, freshCount);
+        } else if (properties.getCount().isEnabled()) {
+            // Stage 3：base + delta，写后立即可见。
             count = likeCountService.getCount(targetType, id);
         } else {
             // 回退路径：Stage 2 的 30 秒快照 + 回源租约。

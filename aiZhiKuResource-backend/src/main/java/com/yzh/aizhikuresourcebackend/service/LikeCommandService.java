@@ -49,6 +49,20 @@ public interface LikeCommandService {
     LikeStateVO findState(long userId, String targetType, String targetId);
 
     /**
+     * 查询点赞状态；freshCount=true 时跳过有效计数缓存，强制主库快照。
+     *
+     * @param userId     当前登录用户
+     * @param targetType 资源类型
+     * @param targetId   资源 ID 字符串
+     * @param freshCount 是否绕过计数缓存
+     * @return 状态快照
+     */
+    default LikeStateVO findState(long userId, String targetType, String targetId,
+                                  boolean freshCount) {
+        return findState(userId, targetType, targetId);
+    }
+
+    /**
      * 旧 toggle 适配：读当前状态，生成新 requestId，以相反目标状态提交。
      *
      * <p>旧 HTTP 重试仍是“再翻转一次”，不是幂等协议；Stage 4 前端切到新命令 API 后，

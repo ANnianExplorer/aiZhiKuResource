@@ -25,6 +25,18 @@ public interface LikeCountService {
     long getCount(String targetType, long targetId);
 
     /**
+     * 读取点赞数；fresh=true 时跳过批量模式的有效计数缓存。
+     *
+     * @param targetType 资源类型
+     * @param targetId   资源 ID
+     * @param fresh      是否强制主库快照
+     * @return 计数
+     */
+    default long getCount(String targetType, long targetId, boolean fresh) {
+        return getCount(targetType, targetId);
+    }
+
+    /**
      * 追加计数增量；命令事务提交后调用。
      *
      * @param targetType 资源类型

@@ -2,11 +2,13 @@ package com.yzh.aizhikuresourcebackend.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.yzh.aizhikuresourcebackend.domain.entity.LikeCommandReceipt;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
+import java.util.Date;
 import java.util.List;
 
 /**
@@ -68,6 +70,17 @@ public interface LikeCommandReceiptMapper extends BaseMapper<LikeCommandReceipt>
     long countPendingAll();
 
     /**
+     * 最老待计数回执年龄（秒）。
+     *
+     * @return 秒数；没有待计数回执时为 0
+     */
+    @Select("""
+            SELECT COALESCE(TIMESTAMPDIFF(SECOND, MIN(createTime), NOW()), 0)
+            FROM like_command_receipt WHERE countPending = 1
+            """)
+    long oldestPendingSeconds();
+
+    /**
      * 统计指定目标的待计数回执数；检查点缺行时用于判定异常。
      *
      * @param targetType 资源类型
@@ -81,4 +94,23 @@ public interface LikeCommandReceiptMapper extends BaseMapper<LikeCommandReceipt>
             """)
     long countPendingForTarget(@Param("targetType") String targetType,
                                @Param("targetId") long targetId);
+
+    /**
+     * 删除过期的终态回执；只删 countPending=0 的 APPLIED/CONFLICT/REJECTED。
+     *
+     * <p>ACCEPTED/PROCESSING 和所有待计数回执永不在这里删除。
+     *
+     * @param before 早于该时间
+     * @param limit  单批上限
+     * @return 删除行数
+     */
+    @Delete("""
+            DELETE FROM like_command_receipt
+            WHERE countPending = 0
+              AND outcome IN ('APPLIED', 'CONFLICT', 'REJECTED')
+              AND createTime < #{before}
+            ORDER BY id
+            LIMIT #{limit}
+            """)
+    int deleteTerminalBefore(@Param("before") Date before, @Param("limit") int limit);
 }

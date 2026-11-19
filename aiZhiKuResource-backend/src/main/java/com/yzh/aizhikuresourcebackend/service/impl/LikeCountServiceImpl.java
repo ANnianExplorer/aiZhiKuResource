@@ -100,9 +100,14 @@ public class LikeCountServiceImpl implements LikeCountService {
 
     @Override
     public long getCount(String targetType, long targetId) {
+        return getCount(targetType, targetId, false);
+    }
+
+    @Override
+    public long getCount(String targetType, long targetId, boolean fresh) {
         LikeProperties.Count cfg = properties.getCount();
         if (cfg.isBatchEnabled()) {
-            return getEffectiveCount(targetType, targetId, cfg);
+            return getEffectiveCount(targetType, targetId, cfg, fresh);
         }
         if (!cfg.isEnabled()) {
             // 回退路径：实时计数关闭时直读 MySQL 检查点，行为与 Stage 1 一致。
@@ -122,16 +127,19 @@ public class LikeCountServiceImpl implements LikeCountService {
      * @param targetType 资源类型
      * @param targetId   资源 ID
      * @param cfg        计数配置
+     * @param fresh      true=跳过缓存，直接读主库快照
      * @return 非负有效计数
      */
-    private long getEffectiveCount(String targetType, long targetId, LikeProperties.Count cfg) {
-        OptionalLong cached = cacheStore.getCount(targetType, targetId);
+    private long getEffectiveCount(String targetType, long targetId,
+                                   LikeProperties.Count cfg, boolean fresh) {
+        OptionalLong cached = fresh ? OptionalLong.empty()
+                : cacheStore.getCount(targetType, targetId);
         if (cached.isPresent()) {
             metrics.cache("count", "hit");
             return Math.max(0L, cached.getAsLong());
         }
-        metrics.cache("count", "miss");
-        boolean leased = cacheStore.tryAcquireCountLease(targetType, targetId);
+        metrics.cache("count", fresh ? "fresh" : "miss");
+        boolean leased = !fresh && cacheStore.tryAcquireCountLease(targetType, targetId);
         Long effective = countMapper.selectEffectiveCount(targetType, targetId);
         if (effective == null) {
             long facts = interactionMapper.countLikes(targetType, targetId);
@@ -445,9 +453,11 @@ public class LikeCountServiceImpl implements LikeCountService {
     @Override
     public LikeCountStatusVO status() {
         LikeProperties.Count cfg = properties.getCount();
+        long pendingReceipts = cfg.isBatchEnabled() ? receiptMapper.countPendingAll() : 0L;
+        long oldestPending = cfg.isBatchEnabled() ? receiptMapper.oldestPendingSeconds() : 0L;
         return new LikeCountStatusVO(cfg.isEnabled(), cfg.isDrainEnabled(),
                 cfg.isReconcileEnabled(), countStore.pendingFields(), countStore.hasWal(),
-                cfg.isBatchEnabled());
+                cfg.isBatchEnabled(), pendingReceipts, oldestPending);
     }
 
     /**

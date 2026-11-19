@@ -245,6 +245,14 @@ like:
     sample-initial-delay-ms: 3000
     healthy-window-ms: 10000
 
+  receipt:
+    # 终态回执保留期；过期后同键查询返回 UNKNOWN，用户需重新读版本
+    retention-days: 14
+    cleanup-batch-size: 500
+    cleanup-max-batches: 20
+    cleanup-interval-ms: 86400000
+    cleanup-initial-delay-ms: 300000
+
 # Stage 4：RocketMQ 客户端。producer.group 只用于发送，不参与订阅。
 rocketmq:
   name-server: ${ROCKETMQ_NAMESERVER:127.0.0.1:9876}

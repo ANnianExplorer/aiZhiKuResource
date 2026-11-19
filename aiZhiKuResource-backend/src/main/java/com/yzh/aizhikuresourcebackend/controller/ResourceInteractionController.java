@@ -185,9 +185,14 @@ public class ResourceInteractionController {
      */
     @GetMapping("/like/state")
     public BaseResponse<LikeStateVO> getLikeState(@RequestParam String targetType,
-                                                  @RequestParam String targetId) {
+                                                  @RequestParam String targetId,
+                                                  @RequestParam(defaultValue = "false")
+                                                  boolean freshCount) {
         Long userId = UserContext.getUserId();
-        return ResultUtils.success(likeCommandService.findState(userId, targetType, targetId));
+        LikeStateVO state = freshCount
+                ? likeCommandService.findState(userId, targetType, targetId, true)
+                : likeCommandService.findState(userId, targetType, targetId);
+        return ResultUtils.success(state);
     }
 
     /**
