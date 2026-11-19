@@ -190,7 +190,7 @@ cookie:
 like:
   comparison-endpoints-enabled: false
   cache:
-    enabled: false
+    enabled: true
     state-ttl-seconds: 300
     state-jitter-seconds: 60
     count-ttl-seconds: 30
@@ -206,14 +206,14 @@ like:
     trusted-proxy-regex: ${LIKE_TRUSTED_PROXY_REGEX:}
   count:
     enabled: false
-    # Phase B1：回执作为计数事件 outbox；生产切换前保持 false。
-    batch-enabled: false
+    # Phase B1：回执作为计数事件 outbox。
+    batch-enabled: true
     effective-ttl-seconds: 5
     effective-jitter-seconds: 1
     base-ttl-seconds: 60
     base-jitter-seconds: 15
     base-lease-millis: 2000
-    drain-enabled: false
+    drain-enabled: true
     drain-interval-ms: 10000
     drain-initial-delay-ms: 15000
     # 批量模式单轮可消化 500 × 20 = 10,000 条/10s；旧 Redis 排水同样使用这两个值。

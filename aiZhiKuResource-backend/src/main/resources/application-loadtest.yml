@@ -22,6 +22,8 @@ like:
     enabled: true
   count:
     enabled: true
+    # 对照压测保留旧 Redis delta/WAL 路径，不启用 Phase B1 批量计数。
+    batch-enabled: false
     drain-enabled: true
     reconcile-enabled: true
   mq:
