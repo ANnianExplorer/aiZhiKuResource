@@ -1,9 +1,9 @@
 import { SPACE_TYPE_ENUM } from '@/constants/space'
 
-/** 视频上传最大 500MB */
-export const VIDEO_MAX_FILE_SIZE_MB = 500
-/** 支持的上传格式 */
-export const VIDEO_ACCEPT_FORMATS = '.mp4,.avi,.mov,.mkv,.wmv,.flv'
+/** 首发单视频上限 20 MiB（与后端 upload-admission.limits.video-max-bytes 对齐） */
+export const VIDEO_MAX_FILE_SIZE_MB = 20
+/** 首发仅支持 MP4（存量其他格式保留读取能力） */
+export const VIDEO_ACCEPT_FORMATS = '.mp4'
 
 export interface VideoVisibilityOption {
   label: string

@@ -28,6 +28,13 @@ import { ref } from 'vue';
 import { PlusOutlined, LoadingOutlined } from '@ant-design/icons-vue';
 import { message, type UploadProps } from 'ant-design-vue'
 import { uploadPicture } from '@/api/pictureController'
+import {
+  UPLOAD_REQUEST_ID_HEADER,
+  clearUploadRequestId,
+  fileRequestKey,
+  showUploadError,
+  uploadRequestIdFor,
+} from '@/utils/uploadAdmission'
 // import { uploadPicture, uploadPicture2 } from '@/api/pictureController'
 
 // 让父组件控制上传信息
@@ -47,18 +54,19 @@ const beforeUpload = (file: UploadProps['fileList'][number]) => {
   if (!isJpgOrPng) {
     message.error('只能上传 JPG/PNG 格式的图片！');
   }
-  const isLt2M = file.size / 1024 / 1024 < 2
-  if (!isLt2M) {
-    message.error('图片必须小于 2MB！');
+  const isLt5M = file.size / 1024 / 1024 < 5
+  if (!isLt5M) {
+    message.error('图片必须小于 5MB！');
     return false;
   }
-  return isJpgOrPng && isLt2M;
+  return isJpgOrPng && isLt5M;
 }
 
 // 上传图片
 // todo 这里先采用前端修改上传图片接口的参数逻辑，后续再改成后端修改上传图片接口的参数逻辑（如下handleUpload2）
 const handleUpload = async ({ file }: any) => {
   loading.value = true;
+  const requestKey = fileRequestKey(file);
   try {
     const params: API.PictureUploadRequest = props.picture && props.picture.id ? {
       id: props.picture.id
@@ -73,18 +81,20 @@ const handleUpload = async ({ file }: any) => {
     const res = await uploadPicture(params, {}, {
       headers: {
         'Content-Type': 'multipart/form-data',
+        [UPLOAD_REQUEST_ID_HEADER]: uploadRequestIdFor(requestKey),
       },
       data: formData,
     });
 
     if (res.data.code === 0 && res.data.data) {
+      clearUploadRequestId(requestKey);
       message.success('上传成功！');
       props.onSuccess?.(res.data.data);
     } else {
       message.error('上传失败，' + res.data.message);
     }
   } catch (error) {
-    message.error('上传出现异常！');
+    showUploadError(error, '图片上传失败');
   } finally {
     loading.value = false;
   }

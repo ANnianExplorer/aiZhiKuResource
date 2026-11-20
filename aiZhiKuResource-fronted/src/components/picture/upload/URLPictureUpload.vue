@@ -11,6 +11,12 @@
 import { ref } from 'vue';
 import { message } from 'ant-design-vue'
 import { uploadPictureByUrl } from '@/api/pictureController'
+import {
+  UPLOAD_REQUEST_ID_HEADER,
+  clearUploadRequestId,
+  showUploadError,
+  uploadRequestIdFor,
+} from '@/utils/uploadAdmission'
 
 // 让父组件控制上传信息
 interface Props {
@@ -26,8 +32,9 @@ const loading = ref<boolean>(false)
 const fileUrl = ref<string>()
 
 // 上传图片
-const handleUpload = async ({ file }: any) => {
+const handleUpload = async () => {
   loading.value = true;
+  const requestKey = `url:${fileUrl.value || ''}`;
   try {
     const params: API.PictureUploadRequest = { fileUrl: fileUrl.value }
     if (props.picture && props.picture.id) {
@@ -35,16 +42,22 @@ const handleUpload = async ({ file }: any) => {
     }
     params.spaceId = props.spaceId;
     // 调用接口，利用第三个参数 options 覆盖原本死板的 headers 和 data
-    const res = await uploadPictureByUrl(params);
+    const res = await uploadPictureByUrl(params, {
+      headers: {
+        'Content-Type': 'application/json',
+        [UPLOAD_REQUEST_ID_HEADER]: uploadRequestIdFor(requestKey),
+      },
+    });
 
     if (res.data.code === 0 && res.data.data) {
+      clearUploadRequestId(requestKey);
       message.success('上传成功！');
       props.onSuccess?.(res.data.data);
     } else {
       message.error('上传失败，' + res.data.message);
     }
   } catch (error) {
-    message.error('上传出现异常！');
+    showUploadError(error, '图片上传失败');
   } finally {
     loading.value = false;
   }

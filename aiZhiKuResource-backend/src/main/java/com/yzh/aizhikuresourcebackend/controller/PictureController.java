@@ -23,12 +23,18 @@ import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceVisibilityEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ReviewStatusEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.UploadOperationEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.WorkFlowActionTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.vo.picture.PictureVO;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.manager.cache.CacheManager;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadAdmission;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadAdmissionRequest;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadClientIpResolver;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadQuotaService;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadRequestIds;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.SpaceUserAuthManager;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.StpKit;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.annotation.SaSpaceCheckPermission;
@@ -75,6 +81,12 @@ public class PictureController {
     private SpaceUserAuthManager spaceUserAuthManager;
 
     @Resource
+    private UploadQuotaService uploadQuotaService;
+
+    @Resource
+    private UploadClientIpResolver uploadClientIpResolver;
+
+    @Resource
     private ResourceSpaceApplyMapper resourceSpaceApplyMapper;
 
     /**
@@ -101,7 +113,23 @@ public class PictureController {
                     "用户默认私人空间不存在，请联系管理员（存量修复失败）");
             pictureUploadRequest.setSpaceId(spaceId);
         }
-        PictureVO pictureVO = pictureService.uploadPicture(multipartFile, pictureUploadRequest, loginUser);
+        UploadAdmission admission = uploadQuotaService.begin(UploadAdmissionRequest.builder()
+                .userId(loginUser.getId())
+                .admin(userService.isAdmin(loginUser))
+                .requestId(request.getHeader(UploadRequestIds.HEADER))
+                .resourceType(ResourceTypeEnum.PICTURE.getValue())
+                .operation(pictureUploadRequest.getId() != null
+                        ? UploadOperationEnum.REPLACE : UploadOperationEnum.FILE)
+                .targetId(pictureUploadRequest.getId())
+                .spaceId(pictureUploadRequest.getSpaceId())
+                .file(multipartFile)
+                .fileName(multipartFile.getOriginalFilename())
+                .declaredBytes(multipartFile.getSize())
+                .sharedSubmission(UploadQuotaService.isSharedSubmission(
+                        pictureUploadRequest.getVisibility(), pictureUploadRequest.getSpaceId()))
+                .clientIp(uploadClientIpResolver.resolve(request))
+                .build());
+        PictureVO pictureVO = pictureService.uploadPicture(multipartFile, pictureUploadRequest, loginUser, admission);
         return ResultUtils.success(pictureVO);
     }
     /**
@@ -114,7 +142,21 @@ public class PictureController {
             HttpServletRequest request) throws InterruptedException {
         User loginUser = userService.getCurrentUser(request);
         String fileUrl = pictureUploadRequest.getFileUrl();
-        PictureVO pictureVO = pictureService.uploadPicture(fileUrl, pictureUploadRequest, loginUser);
+        UploadAdmission admission = uploadQuotaService.begin(UploadAdmissionRequest.builder()
+                .userId(loginUser.getId())
+                .admin(userService.isAdmin(loginUser))
+                .requestId(request.getHeader(UploadRequestIds.HEADER))
+                .resourceType(ResourceTypeEnum.PICTURE.getValue())
+                .operation(UploadOperationEnum.URL)
+                .targetId(pictureUploadRequest.getId())
+                .spaceId(pictureUploadRequest.getSpaceId())
+                .fingerprintSource(fileUrl)
+                .fileName(fileUrl)
+                .sharedSubmission(UploadQuotaService.isSharedSubmission(
+                        pictureUploadRequest.getVisibility(), pictureUploadRequest.getSpaceId()))
+                .clientIp(uploadClientIpResolver.resolve(request))
+                .build());
+        PictureVO pictureVO = pictureService.uploadPicture(fileUrl, pictureUploadRequest, loginUser, admission);
         return ResultUtils.success(pictureVO);
     }
     /**
@@ -480,7 +522,8 @@ public class PictureController {
     ) {
         ThrowUtils.throwIf(pictureUploadByBatchRequest == null, ErrorCode.PARAMS_ERROR);
         User loginUser = userService.getCurrentUser(request);
-        int uploadCount = pictureService.uploadPictureByBatch(pictureUploadByBatchRequest, loginUser);
+        int uploadCount = pictureService.uploadPictureByBatch(pictureUploadByBatchRequest, loginUser,
+                request.getHeader(UploadRequestIds.HEADER), uploadClientIpResolver.resolve(request));
         return ResultUtils.success(uploadCount);
     }
 

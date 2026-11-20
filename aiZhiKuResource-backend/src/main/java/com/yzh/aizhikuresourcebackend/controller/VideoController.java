@@ -12,6 +12,8 @@ import com.yzh.aizhikuresourcebackend.domain.dto.video.*;
 import com.yzh.aizhikuresourcebackend.domain.entity.Space;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.entity.Video;
+import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.UploadOperationEnum;
 import com.yzh.aizhikuresourcebackend.domain.vo.video.VideoVO;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
@@ -20,6 +22,11 @@ import com.yzh.aizhikuresourcebackend.manager.spaceAuth.SpaceUserAuthManager;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.StpKit;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.annotation.SaSpaceCheckPermission;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.constant.SpaceUserPermissionConstant;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadAdmission;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadAdmissionRequest;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadClientIpResolver;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadQuotaService;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadRequestIds;
 import com.yzh.aizhikuresourcebackend.manager.upload.video.VideoProcessingStrategy;
 import com.yzh.aizhikuresourcebackend.manager.upload.video.model.VideoUploadCredential;
 import com.yzh.aizhikuresourcebackend.service.SpaceService;
@@ -55,6 +62,12 @@ public class VideoController {
     private SpaceService spaceService;
 
     @Resource
+    private UploadQuotaService uploadQuotaService;
+
+    @Resource
+    private UploadClientIpResolver uploadClientIpResolver;
+
+    @Resource
     private UserService userService;
 
     @Resource
@@ -66,9 +79,19 @@ public class VideoController {
      * VOD:     返回 signature = HMAC-SHA1 签名（前端 TcVod 直传 VOD）
      */
     @GetMapping("/upload/credential")
-    public BaseResponse<VideoUploadCredential> getUploadCredential() {
-        return ResultUtils.success(
-                videoStrategy.generateUploadCredential(UserContext.getUserIdOrNull()));
+    public BaseResponse<VideoUploadCredential> getUploadCredential(HttpServletRequest httpRequest) {
+        Long userId = UserContext.getUserIdOrNull();
+        ThrowUtils.throwIf(userId == null, ErrorCode.NOT_LOGIN_ERROR, "请先登录");
+        User loginUser = userService.getById(userId);
+        // 领凭证只做频控与邀请校验，不扣份数；真正上传时才预占/结算
+        uploadQuotaService.checkCredential(UploadAdmissionRequest.builder()
+                .userId(userId)
+                .admin(userService.isAdmin(loginUser))
+                .resourceType(ResourceTypeEnum.VIDEO.getValue())
+                .operation(UploadOperationEnum.CREDENTIAL)
+                .clientIp(uploadClientIpResolver.resolve(httpRequest))
+                .build());
+        return ResultUtils.success(videoStrategy.generateUploadCredential(userId));
     }
 
     /**
@@ -79,7 +102,8 @@ public class VideoController {
     @SaSpaceCheckPermission(SpaceUserPermissionConstant.RESOURCE_UPLOAD)
     public BaseResponse<VideoVO> uploadVideo(
             @RequestPart("file") MultipartFile file,
-            @RequestPart("request") @Valid VideoUploadRequest request) {
+            @RequestPart("request") @Valid VideoUploadRequest request,
+            HttpServletRequest httpRequest) {
         Long userId = UserContext.getUserId();
         Long spaceId = request.getSpaceId();
         User loginUser = userService.getById(userId);
@@ -90,7 +114,23 @@ public class VideoController {
                     "用户默认私人空间不存在，请联系管理员（存量修复失败）");
             request.setSpaceId(spaceId);
         }
-        return ResultUtils.success(videoService.uploadVideo(file, request, userId));
+        UploadAdmission admission = uploadQuotaService.begin(UploadAdmissionRequest.builder()
+                .userId(userId)
+                .admin(userService.isAdmin(loginUser))
+                .requestId(httpRequest.getHeader(UploadRequestIds.HEADER))
+                .resourceType(ResourceTypeEnum.VIDEO.getValue())
+                .operation(request.getId() != null
+                        ? UploadOperationEnum.REPLACE : UploadOperationEnum.FILE)
+                .targetId(request.getId())
+                .spaceId(request.getSpaceId())
+                .file(file)
+                .fileName(file.getOriginalFilename())
+                .declaredBytes(file.getSize())
+                .sharedSubmission(UploadQuotaService.isSharedSubmission(
+                        request.getVisibility(), request.getSpaceId()))
+                .clientIp(uploadClientIpResolver.resolve(httpRequest))
+                .build());
+        return ResultUtils.success(videoService.uploadVideo(file, request, userId, admission));
     }
 
     /**
@@ -100,9 +140,10 @@ public class VideoController {
     @PostMapping("/edit")
     @SaSpaceCheckPermission(SpaceUserPermissionConstant.RESOURCE_EDIT)
     public BaseResponse<Boolean> editVideo(
-            @RequestBody @Valid VideoEditRequest request) {
+            @RequestBody @Valid VideoEditRequest request,
+            HttpServletRequest httpRequest) {
         Long userId = UserContext.getUserId();
-        videoService.editVideo(request, userId);
+        videoService.editVideo(request, userId, uploadClientIpResolver.resolve(httpRequest));
         return ResultUtils.success(true);
     }
 

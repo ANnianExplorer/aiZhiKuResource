@@ -13,11 +13,18 @@ import com.yzh.aizhikuresourcebackend.domain.dto.document.*;
 import com.yzh.aizhikuresourcebackend.domain.entity.Document;
 import com.yzh.aizhikuresourcebackend.domain.entity.Space;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
+import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.UploadOperationEnum;
 import com.yzh.aizhikuresourcebackend.domain.vo.document.DocumentVO;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import com.yzh.aizhikuresourcebackend.manager.cache.CacheManager;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadAdmission;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadAdmissionRequest;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadClientIpResolver;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadQuotaService;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadRequestIds;
 import com.yzh.aizhikuresourcebackend.manager.upload.document.DocumentPreviewService;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.SpaceUserAuthManager;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.annotation.SaSpaceCheckPermission;
@@ -58,6 +65,12 @@ public class DocumentController {
     private SpaceUserAuthManager spaceUserAuthManager;
 
     @Resource
+    private UploadQuotaService uploadQuotaService;
+
+    @Resource
+    private UploadClientIpResolver uploadClientIpResolver;
+
+    @Resource
     private DocumentPreviewService documentPreviewService;
 
     /**
@@ -85,7 +98,23 @@ public class DocumentController {
                     "用户默认私人空间不存在，请联系管理员（存量修复失败）");
             documentUploadRequest.setSpaceId(spaceId);
         }
-        DocumentVO documentVO = documentService.uploadDocument(multipartFile, documentUploadRequest, userId);
+        UploadAdmission admission = uploadQuotaService.begin(UploadAdmissionRequest.builder()
+                .userId(userId)
+                .admin(userService.isAdmin(loginUser))
+                .requestId(request.getHeader(UploadRequestIds.HEADER))
+                .resourceType(ResourceTypeEnum.DOCUMENT.getValue())
+                .operation(documentUploadRequest.getId() != null
+                        ? UploadOperationEnum.REPLACE : UploadOperationEnum.FILE)
+                .targetId(documentUploadRequest.getId())
+                .spaceId(documentUploadRequest.getSpaceId())
+                .file(multipartFile)
+                .fileName(multipartFile.getOriginalFilename())
+                .declaredBytes(multipartFile.getSize())
+                .sharedSubmission(UploadQuotaService.isSharedSubmission(
+                        documentUploadRequest.getVisibility(), documentUploadRequest.getSpaceId()))
+                .clientIp(uploadClientIpResolver.resolve(request))
+                .build());
+        DocumentVO documentVO = documentService.uploadDocument(multipartFile, documentUploadRequest, userId, admission);
         return ResultUtils.success(documentVO);
     }
 
@@ -186,7 +215,8 @@ public class DocumentController {
     @PostMapping("/edit")
     @SaSpaceCheckPermission(value = SpaceUserPermissionConstant.RESOURCE_EDIT)
     public BaseResponse<Boolean> editDocument(@RequestBody DocumentEditRequest documentEditRequest, HttpServletRequest request) {
-        documentService.editDocument(documentEditRequest, UserContext.getUserId());
+        documentService.editDocument(documentEditRequest, UserContext.getUserId(),
+                uploadClientIpResolver.resolve(request));
         return ResultUtils.success(true);
     }
 

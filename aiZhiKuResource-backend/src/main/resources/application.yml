@@ -36,9 +36,11 @@ spring:
   servlet:
     multipart:
       # 文件上传最大限制
-      max-file-size: 10MB
-      # 整个请求的最大大小  Spring Boot 默认的文件上传限制就是 1MB
-      max-request-size: 10MB
+      # 基础配置原为 10MB；开放 20 MiB 视频后提高单文件上限，
+      # 各业务接口仍由 upload-admission 执行更小的分类型上限（图片/文档 5 MiB）。
+      max-file-size: 21MB
+      # 整个请求的最大大小：20 MiB 视频 + multipart 表单/JSON 元数据开销
+      max-request-size: 25MB
   # ai
   ai:
     dashscope:
@@ -187,6 +189,46 @@ cookie:
 
 # 点赞读路径缓存与写命令限流（Stage 2）
 # 任一 enabled=false 即可退回 Stage 1 行为；默认值同时写在 LikeProperties 中。
+# 上传额度准入（任务 1：把上传费用挡在文件处理前）
+# ⚠️ 网关体积/速率/超时限制不在本仓库，属于外部运维项；应用层仍按下列额度兜底。
+upload-admission:
+  enabled: true
+  picture-enabled: true
+  document-enabled: true
+  video-enabled: true
+  # URL 导图首发只给管理员
+  url-import-admin-only: true
+  # 超时预占恢复窗口（秒）：超过该时间仍为 RESERVED 的请求允许同 ID 恢复
+  stale-reservation-seconds: 600
+  limits:
+    picture-max-bytes: 5242880          # 5 MiB
+    document-max-bytes: 5242880         # 5 MiB
+    video-max-bytes: 20971520           # 20 MiB
+    video-max-duration-seconds: 120
+    document-allowed-formats: pdf,txt   # 存量 doc/docx/md 保留读取能力
+    document-max-pages: 20              # 解析器随任务 3 引入后生效
+    document-max-words: 20000
+  daily:
+    picture-count: 5
+    document-count: 2
+    video-count: 1
+    site-bytes: 209715200               # 200 MiB
+    site-document-applications: 10
+    site-video-applications: 3
+  rate-limit:
+    enabled: true
+    user-limit: 5                       # 每账号 5 次/分钟
+    ip-limit: 20                        # 每可信客户端 IP 20 次/分钟
+    window-seconds: 60
+    # 可信网关的 remoteAddr 正则；命中才读取 X-Forwarded-For，空=只信任 TCP 来源
+    trusted-proxy-regex: ${UPLOAD_TRUSTED_PROXY_REGEX:}
+  video:
+    invite-only: true
+    # 受邀用户 ID 列表，逗号分隔；空表示仅管理员可投视频
+    invited-user-ids: ${UPLOAD_VIDEO_INVITED_USER_IDS:}
+    duration-check-enabled: true
+    probe-timeout-seconds: 10
+
 like:
   comparison-endpoints-enabled: false
   cache:

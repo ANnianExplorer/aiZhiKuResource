@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.extension.service.IService;
 import com.yzh.aizhikuresourcebackend.domain.dto.document.*;
 import com.yzh.aizhikuresourcebackend.domain.entity.Document;
 import com.yzh.aizhikuresourcebackend.domain.vo.document.DocumentVO;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadAdmission;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
@@ -20,17 +21,20 @@ public interface DocumentService extends IService<Document> {
      * @param file       文件
      * @param request    上传请求
      * @param userId     用户id
+     * @param admission  上传额度准入凭证（controller 已预占；传 null 视为不限制）
      * @return 文档信息
      */
-    DocumentVO uploadDocument(MultipartFile file, DocumentUploadRequest request, Long userId);
+    DocumentVO uploadDocument(MultipartFile file, DocumentUploadRequest request, Long userId,
+                              UploadAdmission admission);
 
     /**
      * 编辑文档
      *
      * @param request    编辑请求
      * @param userId     用户id
+     * @param clientIp   可信客户端 IP（编辑转公开时参与频控）
      */
-    void editDocument(DocumentEditRequest request, Long userId);
+    void editDocument(DocumentEditRequest request, Long userId, String clientIp);
 
     /**
      * 更新文档信息

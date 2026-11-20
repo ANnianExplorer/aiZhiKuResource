@@ -15,7 +15,7 @@
       :custom-request="handleUpload"
       :before-upload="beforeUpload"
       :disabled="!canUpload"
-      accept=".mp4,.avi,.mov,.mkv,.wmv,.flv"
+      accept=".mp4"
       @drop="onDragState(false)"
       @dragover="onDragState(true)"
       @dragleave="onDragState(false)"
@@ -30,7 +30,7 @@
             <PlayCircleOutlined />
           </div>
           <p class="upload-title">拖拽视频文件到此处，或点击选择</p>
-          <p class="upload-hint">支持 MP4 / AVI / MOV / MKV / WMV / FLV，最大 {{ maxFileSizeMB }}MB</p>
+          <p class="upload-hint">首发仅支持 MP4，最大 {{ maxFileSizeMB }}MB、120 秒</p>
         </template>
       </div>
     </a-upload-dragger>
@@ -55,6 +55,13 @@ import { PlayCircleOutlined } from '@ant-design/icons-vue'
 import { message, type UploadProps } from 'ant-design-vue'
 import request from '@/request'
 import { VIDEO_MAX_FILE_SIZE_MB, TRANSCODE_STATUS_MAP } from '@/constants/video'
+import {
+  UPLOAD_REQUEST_ID_HEADER,
+  clearUploadRequestId,
+  fileRequestKey,
+  showUploadError,
+  uploadRequestIdFor,
+} from '@/utils/uploadAdmission'
 
 interface Props {
   spaceId?: number | string
@@ -139,6 +146,7 @@ const handleUpload = async ({ file, onProgress }: any) => {
   loading.value = true
   uploadPercent.value = 0
   uploadingFileName.value = file.name
+  const requestKey = fileRequestKey(file)
   try {
     const requestBody: API.VideoUploadRequest = {
       title: props.title.trim(),
@@ -156,7 +164,10 @@ const handleUpload = async ({ file, onProgress }: any) => {
     // ⚠️ 生成的 uploadVideo API 签名不支持 multipart，直接调 request
     const res = await request<API.BaseResponseVideoVO>('/video/upload', {
       method: 'POST',
-      headers: { 'Content-Type': 'multipart/form-data' },
+      headers: {
+        'Content-Type': 'multipart/form-data',
+        [UPLOAD_REQUEST_ID_HEADER]: uploadRequestIdFor(requestKey),
+      },
       data: formData,
       onUploadProgress: (e: ProgressEvent) => {
         if (e.total) {
@@ -168,14 +179,15 @@ const handleUpload = async ({ file, onProgress }: any) => {
     })
 
     if (res.data.code === 0 && res.data.data) {
+      clearUploadRequestId(requestKey)
       message.success('上传成功，视频正在转码处理中')
       uploadedVideo.value = res.data.data
       props.onSuccess?.(res.data.data)
     } else {
       message.error('上传失败，' + res.data.message)
     }
-  } catch {
-    message.error('上传出现异常')
+  } catch (error) {
+    showUploadError(error, '视频上传失败')
   } finally {
     loading.value = false
     uploadPercent.value = 0

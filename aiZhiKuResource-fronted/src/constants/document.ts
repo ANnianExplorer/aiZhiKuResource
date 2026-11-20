@@ -108,4 +108,5 @@ export const DOC_FORMAT_OPTIONS = [
   { label: 'Markdown', value: 'md' },
 ]
 
-export const DOC_MAX_FILE_SIZE_MB = 30
+/** 首发单文档上限 5 MiB（与后端 upload-admission.limits.document-max-bytes 对齐） */
+export const DOC_MAX_FILE_SIZE_MB = 5

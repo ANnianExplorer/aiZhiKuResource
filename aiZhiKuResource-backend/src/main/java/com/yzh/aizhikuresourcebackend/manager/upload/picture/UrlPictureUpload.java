@@ -3,16 +3,24 @@ package com.yzh.aizhikuresourcebackend.manager.upload.picture;
 import cn.hutool.core.io.FileUtil;
 import cn.hutool.http.*;
 import com.baomidou.mybatisplus.core.toolkit.StringUtils;
+import com.yzh.aizhikuresourcebackend.config.ResourceAdmissionProperties;
 import com.yzh.aizhikuresourcebackend.constant.FileConstant;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
+import com.yzh.aizhikuresourcebackend.exception.UploadAdmissionException;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadBoundedStreams;
+import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import java.io.File;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.MalformedURLException;
 import java.net.URL;
+import java.nio.file.Files;
 import java.util.List;
 
 /**
@@ -25,6 +33,10 @@ import java.util.List;
 @Service
 @Slf4j
 public class UrlPictureUpload extends PictureUploadTemplate {
+
+    @Resource
+    private ResourceAdmissionProperties properties;
+
     @Override
     protected void validPicture(Object inputSource) {
         String fileUrl = (String) inputSource;
@@ -51,7 +63,7 @@ public class UrlPictureUpload extends PictureUploadTemplate {
             // 说明没有 HEAD 请求，则是非正常返回，就不需要执行后续的校验逻辑了
             // 有些 URL 地址可能不支持通过 HEAD 请求访问，为了提高导入成功率，
             // 即使 HEAD 请求访问失败，也不会报错，并且不用执行后续的校验。**仅对能获取到的信息进行校验。**
-            if (httpResponse.getStatus() != HttpStatus.HTTP_OK) {
+            if (httpResponse.getStatus() != cn.hutool.http.HttpStatus.HTTP_OK) {
                 log.warn("HEAD 请求失败，状态码: {}, 跳过校验直接下载", httpResponse.getStatus());
                 return;
             }
@@ -68,10 +80,11 @@ public class UrlPictureUpload extends PictureUploadTemplate {
                 ThrowUtils.throwIf(!ALLOW_TYPE.contains(contentType.toLowerCase()),
                         ErrorCode.PARAMS_ERROR, "文件类型错误");
             }
-            // 6. 校验图片大小
+            // 6. 校验图片大小（首发上限 5 MiB；请求头不可信时由 processPicture 流式截断兜底）
             String contentLength = httpResponse.header("Content-Length");
-            ThrowUtils.throwIf(StringUtils.isNotBlank(contentLength) && Long.parseLong(contentLength) > 10 * 1024 * 1024,
-                    ErrorCode.PARAMS_ERROR, "文件大小不能超过 10MB");
+            long maxBytes = properties.getLimits().getPictureMaxBytes();
+            ThrowUtils.throwIf(StringUtils.isNotBlank(contentLength) && Long.parseLong(contentLength) > maxBytes,
+                    ErrorCode.PARAMS_ERROR, "图片大小不能超过 " + (maxBytes / 1024 / 1024) + " MiB");
 
         } finally {
             // 不要忘记关闭资源，避免内存泄漏
@@ -101,16 +114,37 @@ public class UrlPictureUpload extends PictureUploadTemplate {
     @Override
     protected void processPicture(Object inputSource, File file) {
         String fileUrl = (String) inputSource;
-        // 下载文件到临时目录
+        // 流式下载：请求长度未知或伪造 Content-Length 时，最多只读到单张上限 + 1 字节。
+        HttpResponse response = null;
         try {
-            // 下载文件到临时目录
-            HttpUtil.downloadFile(fileUrl, file);
+            response = HttpUtil.createRequest(Method.GET, fileUrl)
+                    .setFollowRedirects(true)
+                    .timeout(30_000)
+                    .execute();
+            if (!response.isOk()) {
+                throw new RuntimeException("下载文件失败，URL: " + fileUrl + "，状态码: " + response.getStatus());
+            }
+            long maxBytes = properties.getLimits().getPictureMaxBytes();
+            try (InputStream input = response.bodyStream();
+                 OutputStream output = Files.newOutputStream(file.toPath())) {
+                UploadBoundedStreams.CopyResult result = UploadBoundedStreams.copy(input, output, maxBytes);
+                if (result.exceeded()) {
+                    throw new UploadAdmissionException(HttpStatus.PAYLOAD_TOO_LARGE, ErrorCode.PAYLOAD_TOO_LARGE,
+                            "图片大小不能超过 " + (maxBytes / 1024 / 1024) + " MiB", null);
+                }
+            }
+        } catch (UploadAdmissionException e) {
+            throw e;
         } catch (HttpException e) {
             // 处理HTTP异常，包括状态码567
             throw new RuntimeException("下载文件失败，URL: " + fileUrl + "，错误码: " + e.getMessage(), e);
         } catch (Exception e) {
             // 处理其他异常
             throw new RuntimeException("下载文件时发生未知错误，URL: " + fileUrl, e);
+        } finally {
+            if (response != null) {
+                response.close();
+            }
         }
     }
 }

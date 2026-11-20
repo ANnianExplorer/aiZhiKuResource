@@ -52,6 +52,12 @@ import {
 
 } from '@/api/pictureController'
 import { message } from 'ant-design-vue'
+import {
+  UPLOAD_REQUEST_ID_HEADER,
+  clearUploadRequestId,
+  showUploadError,
+  uploadRequestIdFor,
+} from '@/utils/uploadAdmission'
 
 interface Props {
   picture?: API.PictureVO
@@ -158,8 +164,15 @@ const handleUpload = async () => {
     // // 去掉?之后的后缀
     // params.fileUrl = params.fileUrl.split('?')[0]
     // alert('即将上传图片，图片URL为：' + params.fileUrl)
-    const res = await uploadPictureByUrl(params)
+    const requestKey = `url:${resultImageUrl.value || ''}`
+    const res = await uploadPictureByUrl(params, {
+      headers: {
+        'Content-Type': 'application/json',
+        [UPLOAD_REQUEST_ID_HEADER]: uploadRequestIdFor(requestKey),
+      },
+    })
     if (res.data.code === 0 && res.data.data) {
+      clearUploadRequestId(requestKey)
       message.success('图片上传成功')
       // 将上传成功的图片信息传递给父组件
       props.onSuccess?.(res.data.data)
@@ -169,8 +182,7 @@ const handleUpload = async () => {
       message.error('图片上传失败，' + res.data.message)
     }
   } catch (error) {
-    console.error('图片上传失败', error)
-    message.error('图片上传失败，' + error.message)
+    showUploadError(error, '图片上传失败')
   }
   uploadLoading.value = false
 }

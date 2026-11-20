@@ -95,6 +95,9 @@ public abstract class PictureUploadTemplate {
             // 6. 返回图片解析信息（没有压缩）
             return buildResult(uploadPath, originalFilename, imageInfo, tempFile);
 
+        } catch (BusinessException e) {
+            // 保留上传准入等业务异常（如 URL 导入超出 5 MiB 的 413），不要统一改写成系统错误
+            throw e;
         } catch (Exception e) {
             log.error("上传图片失败，uploadPath = {}", uploadPath, e);
             throw new BusinessException(ErrorCode.SYSTEM_ERROR, "上传图片失败");

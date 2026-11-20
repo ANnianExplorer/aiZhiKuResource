@@ -15,6 +15,7 @@
       :custom-request="handleUpload"
       :before-upload="beforeUpload"
       :disabled="!canUpload"
+      accept=".pdf,.txt"
       @drop="onDragState(false)"
       @dragover="onDragState(true)"
       @dragleave="onDragState(false)"
@@ -29,7 +30,7 @@
             <CloudUploadOutlined />
           </div>
           <p class="upload-title">拖拽文件到此处，或点击选择</p>
-          <p class="upload-hint">支持 PDF / DOCX / DOC / MD，最大 {{ DOC_MAX_FILE_SIZE_MB }}MB</p>
+          <p class="upload-hint">首发支持 PDF / TXT，最大 {{ DOC_MAX_FILE_SIZE_MB }}MB；存量 DOC/DOCX/MD 保留阅读</p>
         </template>
       </div>
     </a-upload-dragger>
@@ -53,6 +54,13 @@ import { CloudUploadOutlined, FileTextOutlined } from '@ant-design/icons-vue'
 import { message, type UploadProps } from 'ant-design-vue'
 import { uploadDocument } from '@/api/documentController'
 import { DOC_MAX_FILE_SIZE_MB } from '@/constants/document'
+import {
+  UPLOAD_REQUEST_ID_HEADER,
+  clearUploadRequestId,
+  fileRequestKey,
+  showUploadError,
+  uploadRequestIdFor,
+} from '@/utils/uploadAdmission'
 
 interface Props {
   spaceId?: number | string
@@ -126,6 +134,7 @@ const handleUpload = async ({ file, onProgress }: any) => {
   loading.value = true
   uploadPercent.value = 0
   uploadingFileName.value = file.name
+  const requestKey = fileRequestKey(file)
   try {
     const requestBody: API.DocumentUploadRequest = {
       title: props.title.trim(),
@@ -139,7 +148,10 @@ const handleUpload = async ({ file, onProgress }: any) => {
       { documentUploadRequest: requestBody },
       {},
       {
-        headers: { 'Content-Type': 'multipart/form-data' },
+        headers: {
+          'Content-Type': 'multipart/form-data',
+          [UPLOAD_REQUEST_ID_HEADER]: uploadRequestIdFor(requestKey),
+        },
         data: formData,
         onUploadProgress: (e: ProgressEvent) => {
           if (e.total) {
@@ -152,14 +164,15 @@ const handleUpload = async ({ file, onProgress }: any) => {
     )
 
     if (res.data.code === 0 && res.data.data) {
+      clearUploadRequestId(requestKey)
       message.success('上传成功')
       uploadedDoc.value = res.data.data
       props.onSuccess?.(res.data.data)
     } else {
       message.error('上传失败，' + res.data.message)
     }
-  } catch {
-    message.error('上传出现异常')
+  } catch (error) {
+    showUploadError(error, '文档上传失败')
   } finally {
     loading.value = false
     uploadPercent.value = 0

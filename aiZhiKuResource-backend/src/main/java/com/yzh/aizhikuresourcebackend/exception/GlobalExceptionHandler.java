@@ -6,8 +6,11 @@ import com.yzh.aizhikuresourcebackend.common.BaseResponse;
 import com.yzh.aizhikuresourcebackend.common.ResultUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 /**
  * 作为 Spring Boot 应用的“安全网”，统一捕获 Web 层抛出的各类异常，
@@ -20,6 +23,29 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @RestControllerAdvice
 @Slf4j
 public class GlobalExceptionHandler {
+
+    /**
+     * 上传准入异常：使用真实 HTTP 状态码（429/403/413/503/409）。
+     * 与 BusinessException 的“HTTP 200 + BaseResponse”保持独立，不影响既有接口。
+     */
+    @ExceptionHandler(UploadAdmissionException.class)
+    public ResponseEntity<BaseResponse<?>> uploadAdmissionExceptionHandler(UploadAdmissionException e) {
+        log.warn("UploadAdmissionException status={}, message={}",
+                e.getHttpStatus().value(), e.getMessage());
+        BaseResponse<?> body = new BaseResponse<>(e.getCode(), e.getData(), e.getMessage());
+        return ResponseEntity.status(e.getHttpStatus()).body(body);
+    }
+
+    /**
+     * Spring multipart 超限：统一返回 413，避免被 RuntimeException 兜底成 500。
+     */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<BaseResponse<?>> maxUploadSizeExceededExceptionHandler(MaxUploadSizeExceededException e) {
+        log.warn("MaxUploadSizeExceededException: {}", e.getMessage());
+        BaseResponse<?> body = ResultUtils.error(ErrorCode.PAYLOAD_TOO_LARGE,
+                "上传文件超过服务器允许的最大大小");
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).body(body);
+    }
 
     @ExceptionHandler(BusinessException.class)
     public BaseResponse<?> businessExceptionHandler(BusinessException e) {

@@ -22,6 +22,7 @@ import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceVisibilityEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ReviewStatusEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.UploadOperationEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.WorkFlowActionTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.vo.document.DocumentVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.document.UploadDocumentResult;
@@ -35,6 +36,10 @@ import com.yzh.aizhikuresourcebackend.manager.cache.CommonCacheManager;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.StpKit;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.constant.SpaceUserPermissionConstant;
 import com.yzh.aizhikuresourcebackend.manager.upload.FileAccessService;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadAdmission;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadAdmissionRequest;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadQuotaService;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadRequestIds;
 import com.yzh.aizhikuresourcebackend.manager.upload.document.DocumentPreviewService;
 import com.yzh.aizhikuresourcebackend.manager.upload.document.DocumentUploadTemplate;
 import com.yzh.aizhikuresourcebackend.mapper.DocumentMapper;
@@ -88,6 +93,8 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
     @Resource
     private FileAccessService fileAccessService;
     @Resource
+    private UploadQuotaService uploadQuotaService;
+    @Resource
     private TransactionTemplate transactionTemplate;
     // Spring 原生就有的事件发布器，无需额外依赖；事件类需自行定义（如 DocumentUploadedEvent）
     @Resource
@@ -125,7 +132,28 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
      * @return DocumentVO
      */
     @Override
-    public DocumentVO uploadDocument(MultipartFile file, DocumentUploadRequest request, Long userId) {
+    public DocumentVO uploadDocument(MultipartFile file, DocumentUploadRequest request, Long userId,
+                                     UploadAdmission admission) {
+        final UploadAdmission quota = admission == null ? UploadAdmission.noop() : admission;
+        try {
+            if (quota.isAlreadyCompleted()) {
+                // 同一请求 ID 已成功落库：直接返回原文档，绝不再次写 COS
+                Document existing = this.getById(quota.getExistingResourceId());
+                ThrowUtils.throwIf(existing == null, ErrorCode.NOT_FOUND_ERROR, "原上传请求对应的文档不存在");
+                return getDocumentVO(existing, userId);
+            }
+            return doUploadDocument(file, request, userId, quota);
+        } catch (RuntimeException e) {
+            uploadQuotaService.release(quota, "document upload failed: " + e.getClass().getSimpleName());
+            throw e;
+        }
+    }
+
+    /**
+     * 文档上传主流程：额度凭证的确认/释放由 {@link #uploadDocument} 统一收口。
+     */
+    private DocumentVO doUploadDocument(MultipartFile file, DocumentUploadRequest request, Long userId,
+                                        UploadAdmission quota) {
 
         // 相关校验
         Long spaceId = request.getSpaceId();
@@ -151,6 +179,10 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
             oldCosKey = oldDocument.getUrl().replace(cosManager.getObjectUrl() + "/", "");
         }
 
+        // 超时预占恢复：先清理上一轮可能已写入的孤儿对象
+        if (StrUtil.isNotBlank(quota.getPreviousObjectKey())) {
+            cosManager.deleteObjectQuietly(quota.getPreviousObjectKey());
+        }
         // 3. 上传文档 到 COS，事务外
         String pathPrefix = buildPathPrefix(userId, spaceId);
         UploadDocumentResult uploadDocumentResult;
@@ -160,6 +192,7 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
             log.error("文档 COS 上传失败, userId={}", userId, e);
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "上传文档失败");
         }
+        uploadQuotaService.markObjectKey(quota, uploadDocumentResult.getCosKey());
 
         // 4. SHA-256 秒传检查（分布式锁防止并发上传相同文件时重复写记录，§15.1）
         String sha256 = uploadDocumentResult.getSha256();
@@ -184,8 +217,9 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
                             .last("LIMIT 1")
             );
             if (existing != null) {
-                // 同用户已有相同文件 → 复用 URL，删除新上传的重复 COS 对象
+                // 同用户已有相同文件 → 复用 URL，删除新上传的重复 COS 对象；本次未产生新资源，退还不消耗额度
                 cosManager.deleteObjectAsync(uploadDocumentResult.getCosKey());
+                uploadQuotaService.release(quota, "duplicate file reuse");
                 return getDocumentVO(existing, userId);
             }
             // 通过事务控制来完成文档保存和空间信息的更新（如果有空间的话）
@@ -194,7 +228,8 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
                 oldDocumentSize = oldDocument.getFileSize();
             }
             // 6. DB 落库 + 空间容量更新 + 标签关联（事务内，全部本地操作，快）
-            persisted = doPersistUpload(request, userId, uploadDocumentResult, documentId, spaceId, oldDocumentSize, oldCosKey);
+            persisted = doPersistUpload(request, userId, uploadDocumentResult, documentId, spaceId, oldDocumentSize,
+                    oldCosKey, quota);
 
             // ↓ 新增：失效资源信息缓存（新上传无旧缓存，invalidate 无害）
             commonCacheManager.invalidate(
@@ -218,7 +253,9 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
      * DB 事务：文档落库 + 空间容量原子累加 + 标签关联
      * 使用 TransactionTemplate 显式控制事务边界，避免与 COS 上传混用注解事务
      */
-    private Document doPersistUpload(DocumentUploadRequest request, Long userId, UploadDocumentResult uploadDocumentResult, Long documentId, Long spaceId, Long oldDocumentSize, String oldCosKey) {
+    private Document doPersistUpload(DocumentUploadRequest request, Long userId, UploadDocumentResult uploadDocumentResult,
+                                     Long documentId, Long spaceId, Long oldDocumentSize, String oldCosKey,
+                                     UploadAdmission quota) {
         return transactionTemplate.execute(status -> {
             try {
                 // a) 构建文档实体
@@ -264,6 +301,8 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
                 }
                 boolean b = this.saveOrUpdate(doc);
                 ThrowUtils.throwIf(!b, ErrorCode.OPERATION_ERROR, "保存文档失败");
+                // 与资源落库同一事务：结算实际字节
+                uploadQuotaService.confirm(quota, doc.getFileSize() == null ? 0L : doc.getFileSize(), doc.getId());
                 if (spaceId != null) {
                     // 更新空间额度信息
 //                    boolean update = spaceService.lambdaUpdate()
@@ -308,7 +347,7 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void editDocument(DocumentEditRequest request, Long userId) {
+    public void editDocument(DocumentEditRequest request, Long userId, String clientIp) {
         ThrowUtils.throwIf(request == null, ErrorCode.PARAMS_ERROR, "参数为空");
         Long id = request.getId();
         String title = request.getTitle();
@@ -338,40 +377,70 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
             reviewService.validateVisibility(visibility, document.getSpaceId());
             document.setVisibility(visibility);
         }
-        // 更新标签
-        if (tags != null) {
-            ResourceTagSetRequest resourceTagSetRequest = new ResourceTagSetRequest();
-            resourceTagSetRequest.setTargetType(ResourceTypeEnum.DOCUMENT.getValue());
-            resourceTagSetRequest.setTargetId(id);
-            resourceTagSetRequest.setTags(tags);
-            resourceTagService.setResourceTags(
-                    resourceTagSetRequest,
-                    userId
-            );
-            document.setTags(JSONUtil.toJsonStr(tags));
+
+        // 编辑转公开：只占全站公开申请额度，不消耗个人日上传份数
+        final UploadAdmission quota;
+        boolean enteringShared = StrUtil.isNotBlank(visibility)
+                && ResourceVisibilityEnum.SHARED.getValue().equals(visibility)
+                && !ResourceVisibilityEnum.SHARED.getValue().equals(prevVisibility);
+        if (enteringShared) {
+            quota = uploadQuotaService.begin(UploadAdmissionRequest.builder()
+                    .userId(userId)
+                    .admin(userService.isAdmin(userService.getById(userId)))
+                    .requestId(UploadRequestIds.serverGenerated())
+                    .resourceType(ResourceTypeEnum.DOCUMENT.getValue())
+                    .operation(UploadOperationEnum.EDIT_TO_SHARED)
+                    .targetId(id)
+                    .spaceId(document.getSpaceId())
+                    .fingerprintSource("document:" + id + ":" + visibility)
+                    .sharedSubmission(true)
+                    .clientIp(clientIp)
+                    .build());
+        } else {
+            quota = UploadAdmission.noop();
         }
 
-        // 添加审核信息（编辑场景：传 prevVisibility 避免已审核通过的资源被重新打回 REVIEWING）
-        reviewService.fillReviewInfo(document, userService.getById(userId), prevVisibility);
-        transactionTemplate.execute(status -> {
-            boolean ok = this.updateById(document);
-            ThrowUtils.throwIf(!ok, ErrorCode.OPERATION_ERROR, "编辑文档失败");
-            return true;
-        });
-
-        // ② 事务提交之后再触发工作流创建判断（内部会检查 reviewStatus 是否为 REVIEWING，非 REVIEWING 直接 no-op）
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                reviewWorkflowBridge.bridgeAfterCommit(document, userId, prevVisibility);
+        try {
+            // 更新标签
+            if (tags != null) {
+                ResourceTagSetRequest resourceTagSetRequest = new ResourceTagSetRequest();
+                resourceTagSetRequest.setTargetType(ResourceTypeEnum.DOCUMENT.getValue());
+                resourceTagSetRequest.setTargetId(id);
+                resourceTagSetRequest.setTags(tags);
+                resourceTagService.setResourceTags(
+                        resourceTagSetRequest,
+                        userId
+                );
+                document.setTags(JSONUtil.toJsonStr(tags));
             }
-        });
-        // 新增：失效资源信息缓存
-        commonCacheManager.invalidate(
-                CommonCacheManager.CACHE_RESOURCE_INFO,
-                ResourceTypeEnum.DOCUMENT.getValue() + ":" + document.getId(),
-                CommonCacheManager.CacheLevel.BOTH
-        );
+
+            // 添加审核信息（编辑场景：传 prevVisibility 避免已审核通过的资源被重新打回 REVIEWING）
+            reviewService.fillReviewInfo(document, userService.getById(userId), prevVisibility);
+            transactionTemplate.execute(status -> {
+                boolean ok = this.updateById(document);
+                ThrowUtils.throwIf(!ok, ErrorCode.OPERATION_ERROR, "编辑文档失败");
+                // 与编辑落库同一事务：转公开申请额度恰好结算一次
+                uploadQuotaService.confirm(quota, 0L, id);
+                return true;
+            });
+
+            // ② 事务提交之后再触发工作流创建判断（内部会检查 reviewStatus 是否为 REVIEWING，非 REVIEWING 直接 no-op）
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    reviewWorkflowBridge.bridgeAfterCommit(document, userId, prevVisibility);
+                }
+            });
+            // 新增：失效资源信息缓存
+            commonCacheManager.invalidate(
+                    CommonCacheManager.CACHE_RESOURCE_INFO,
+                    ResourceTypeEnum.DOCUMENT.getValue() + ":" + document.getId(),
+                    CommonCacheManager.CacheLevel.BOTH
+            );
+        } catch (RuntimeException e) {
+            uploadQuotaService.release(quota, "document edit-to-shared failed: " + e.getClass().getSimpleName());
+            throw e;
+        }
     }
 
     /**

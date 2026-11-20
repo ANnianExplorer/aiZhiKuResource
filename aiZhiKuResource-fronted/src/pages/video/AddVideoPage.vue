@@ -134,6 +134,7 @@ import { editVideo, getVideoVoById } from '@/api/videoController'
 import { listCategoryForUser } from '@/api/categoryController'
 import { getResourceTags } from '@/api/tagController'
 import { getSpaceVoById } from '@/api/spaceController'
+import { showUploadError } from '@/utils/uploadAdmission'
 import { useLoginUserStore } from '@/stores/useLoginUserStore'
 import ACCESS_ENUM from '@/access/accessEnum'
 
@@ -257,19 +258,24 @@ const handleSubmit = async () => {
   }
   videoForm.tags = selectedTagNames.value
   syncVisibility(videoForm.visibility)
-  const res = await editVideo({
-    ...videoForm,
-    id: video.value.id,
-  })
-  if (res.data.code === 0) {
-    message.success('保存成功')
-    if (spaceId.value || loginUserStore.loginUser.userRole === ACCESS_ENUM.ADMIN) {
-      router.push(`/video/${video.value.id}`)
+  try {
+    const res = await editVideo({
+      ...videoForm,
+      id: video.value.id,
+    })
+    if (res.data.code === 0) {
+      message.success('保存成功')
+      if (spaceId.value || loginUserStore.loginUser.userRole === ACCESS_ENUM.ADMIN) {
+        router.push(`/video/${video.value.id}`)
+      } else {
+        router.push('/')
+      }
     } else {
-      router.push('/')
+      message.error('保存失败，' + res.data.message)
     }
-  } else {
-    message.error('保存失败，' + res.data.message)
+  } catch (error) {
+    // 编辑转公开可能触发 429（全站公开申请额度）或 403（未开放）
+    showUploadError(error, '保存失败')
   }
 }
 

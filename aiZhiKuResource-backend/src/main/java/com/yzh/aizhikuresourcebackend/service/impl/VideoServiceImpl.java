@@ -33,6 +33,10 @@ import com.yzh.aizhikuresourcebackend.manager.cache.CommonCacheManager;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.StpKit;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.constant.SpaceUserPermissionConstant;
 import com.yzh.aizhikuresourcebackend.manager.upload.FileAccessService;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadAdmission;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadAdmissionRequest;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadQuotaService;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadRequestIds;
 import com.yzh.aizhikuresourcebackend.manager.upload.video.VideoProcessingStrategy;
 import com.yzh.aizhikuresourcebackend.manager.upload.video.VideoUploadTemplate;
 import com.yzh.aizhikuresourcebackend.mapper.ResourceSpaceApplyMapper;
@@ -83,6 +87,8 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
     @Resource
     private FileAccessService fileAccessService;
     @Resource
+    private UploadQuotaService uploadQuotaService;
+    @Resource
     private ResourceTagService resourceTagService;
     @Resource
     private SpaceService spaceService;
@@ -128,7 +134,28 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
      * @return 视频信息
      */
     @Override
-    public VideoVO uploadVideo(MultipartFile file, VideoUploadRequest req, Long userId) {
+    public VideoVO uploadVideo(MultipartFile file, VideoUploadRequest req, Long userId,
+                               UploadAdmission admission) {
+        final UploadAdmission quota = admission == null ? UploadAdmission.noop() : admission;
+        try {
+            if (quota.isAlreadyCompleted()) {
+                // 同一请求 ID 已成功落库：直接返回原视频，绝不再次写 COS
+                Video existing = this.getById(quota.getExistingResourceId());
+                ThrowUtils.throwIf(existing == null, ErrorCode.NOT_FOUND_ERROR, "原上传请求对应的视频不存在");
+                return getVideoVO(existing, userId);
+            }
+            return doUploadVideo(file, req, userId, quota);
+        } catch (RuntimeException e) {
+            uploadQuotaService.release(quota, "video upload failed: " + e.getClass().getSimpleName());
+            throw e;
+        }
+    }
+
+    /**
+     * 视频上传主流程：额度凭证的确认/释放由 {@link #uploadVideo} 统一收口。
+     */
+    private VideoVO doUploadVideo(MultipartFile file, VideoUploadRequest req, Long userId,
+                                  UploadAdmission quota) {
         // 1. 参数与空间容量预检（无事务，对齐 DocumentServiceImpl.preCheckUpload）
         Long spaceId = req.getSpaceId();
         preCheckUpload(file, spaceId, userId);
@@ -152,6 +179,10 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
             oldFileSize = oldVideo.getFileSize();
         }
 
+        // 超时预占恢复：先清理上一轮可能已写入的孤儿对象
+        if (StrUtil.isNotBlank(quota.getPreviousObjectKey())) {
+            cosManager.deleteObjectQuietly(quota.getPreviousObjectKey());
+        }
         // 3. 上传视频到 cos，事务外
         String pathPrefix = buildPathPrefix(userId, spaceId);
 
@@ -162,6 +193,7 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
             log.error("视频 COS 上传失败: userId={}", userId, e);
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "上传视频失败");
         }
+        uploadQuotaService.markObjectKey(quota, uploadResult.getCosKey());
         // 4. MD5 秒传去重 + 数据库持久化（事务内）
         String fileMd5 = uploadResult.getFileMd5();
         RLock lock = redissonClient.getLock(CAS_LOCK_PREFIX + fileMd5);
@@ -182,8 +214,10 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
                     .isNull(spaceId == null, Video::getSpaceId)           // 公共库 → IS NULL 去重
                     .last("LIMIT 1"));
             if (existing != null) {
-                // 用户已经有了 该文件，直接复用相关的文件Url，删除新上传的 重复的 video 文件
+                // 用户已经有了 该文件，直接复用相关的文件Url，删除新上传的 重复的 video 文件；
+                // 本次未产生新资源，退还预占额度
                 cosManager.deleteObjectAsync(uploadResult.getCosKey());
+                uploadQuotaService.release(quota, "duplicate file reuse");
                 return getVideoVO(existing, userId);
             }
             if (oldVideo != null) {
@@ -192,7 +226,7 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
 
             // 6. 事务内控制完成视频保持和空间信息更新（要判断是否有空间）
             // DB 落库 + 容量更新 + 标签等关联
-            persisted = doPersistUpload(req, userId, uploadResult, videoId, oldFileSize, spaceId, oldCosKey);
+            persisted = doPersistUpload(req, userId, uploadResult, videoId, oldFileSize, spaceId, oldCosKey, quota);
 
             // ↓ 新增：失效资源信息缓存（新上传无旧缓存，invalidate 无害）
             commonCacheManager.invalidate(
@@ -226,7 +260,8 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
      * @return 持久化后的视频
      */
     private Video doPersistUpload(VideoUploadRequest req, Long userId,
-                                  UploadVideoResult result, Long videoId, Long oldFileSize, Long spaceId, String oldCosKey) {
+                                  UploadVideoResult result, Long videoId, Long oldFileSize, Long spaceId,
+                                  String oldCosKey, UploadAdmission quota) {
         return transactionTemplate.execute(status -> {
             try {
                 Video video = new Video();
@@ -279,6 +314,9 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
                 }
                 boolean b = this.saveOrUpdate(video);
                 ThrowUtils.throwIf(!b, ErrorCode.OPERATION_ERROR, "保存视频失败");
+                // 与资源落库同一事务：结算实际字节
+                uploadQuotaService.confirm(quota, video.getFileSize() == null ? 0L : video.getFileSize(),
+                        video.getId());
                 if (spaceId != null) {
 //                    boolean update = spaceService.lambdaUpdate()
 //                            .eq(Space::getId, spaceId)
@@ -391,7 +429,7 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void editVideo(VideoEditRequest req, Long userId) {
+    public void editVideo(VideoEditRequest req, Long userId, String clientIp) {
         ThrowUtils.throwIf(req == null, ErrorCode.PARAMS_ERROR, "参数为空");
         Long id = req.getId();
         String title = req.getTitle();
@@ -423,37 +461,66 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
             video.setVisibility(visibility);
         }
 
-        // 更新标签（对齐 DocumentServiceImpl）
-        if (tags != null) {
-            ResourceTagSetRequest tagReq = new ResourceTagSetRequest();
-            tagReq.setTargetType(ResourceTypeEnum.VIDEO.getValue());
-            tagReq.setTargetId(id);
-            tagReq.setTags(tags);
-            resourceTagService.setResourceTags(tagReq, userId);
-            video.setTags(JSONUtil.toJsonStr(tags));
+        // 编辑转公开：只占全站公开申请额度，不消耗个人日上传份数
+        final UploadAdmission quota;
+        boolean enteringShared = StrUtil.isNotBlank(visibility)
+                && ResourceVisibilityEnum.SHARED.getValue().equals(visibility)
+                && !ResourceVisibilityEnum.SHARED.getValue().equals(prevVisibility);
+        if (enteringShared) {
+            quota = uploadQuotaService.begin(UploadAdmissionRequest.builder()
+                    .userId(userId)
+                    .admin(userService.isAdmin(userService.getById(userId)))
+                    .requestId(UploadRequestIds.serverGenerated())
+                    .resourceType(ResourceTypeEnum.VIDEO.getValue())
+                    .operation(UploadOperationEnum.EDIT_TO_SHARED)
+                    .targetId(id)
+                    .spaceId(video.getSpaceId())
+                    .fingerprintSource("video:" + id + ":" + visibility)
+                    .sharedSubmission(true)
+                    .clientIp(clientIp)
+                    .build());
+        } else {
+            quota = UploadAdmission.noop();
         }
 
-        // 审核信息（编辑场景：传 prevVisibility 避免已审核通过的资源被重新打回 REVIEWING）
-        reviewService.fillReviewInfo(video, userService.getById(userId), prevVisibility);
-        transactionTemplate.execute(status -> {
-            boolean ok = this.updateById(video);
-            ThrowUtils.throwIf(!ok, ErrorCode.OPERATION_ERROR, "编辑视频失败");
-            return true;
-        });
-
-        // ② 事务提交之后再触发工作流创建判断（内部会检查 reviewStatus 是否为 REVIEWING，非 REVIEWING 直接 no-op）
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                reviewWorkflowBridge.bridgeAfterCommit(video, userId, prevVisibility);
+        try {
+            // 更新标签（对齐 DocumentServiceImpl）
+            if (tags != null) {
+                ResourceTagSetRequest tagReq = new ResourceTagSetRequest();
+                tagReq.setTargetType(ResourceTypeEnum.VIDEO.getValue());
+                tagReq.setTargetId(id);
+                tagReq.setTags(tags);
+                resourceTagService.setResourceTags(tagReq, userId);
+                video.setTags(JSONUtil.toJsonStr(tags));
             }
-        });
-        // 新增：失效资源信息缓存
-        commonCacheManager.invalidate(
-                CommonCacheManager.CACHE_RESOURCE_INFO,
-                ResourceTypeEnum.VIDEO.getValue() + ":" + video.getId(),
-                CommonCacheManager.CacheLevel.BOTH
-        );
+
+            // 审核信息（编辑场景：传 prevVisibility 避免已审核通过的资源被重新打回 REVIEWING）
+            reviewService.fillReviewInfo(video, userService.getById(userId), prevVisibility);
+            transactionTemplate.execute(status -> {
+                boolean ok = this.updateById(video);
+                ThrowUtils.throwIf(!ok, ErrorCode.OPERATION_ERROR, "编辑视频失败");
+                // 与编辑落库同一事务：转公开申请额度恰好结算一次
+                uploadQuotaService.confirm(quota, 0L, id);
+                return true;
+            });
+
+            // ② 事务提交之后再触发工作流创建判断（内部会检查 reviewStatus 是否为 REVIEWING，非 REVIEWING 直接 no-op）
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    reviewWorkflowBridge.bridgeAfterCommit(video, userId, prevVisibility);
+                }
+            });
+            // 新增：失效资源信息缓存
+            commonCacheManager.invalidate(
+                    CommonCacheManager.CACHE_RESOURCE_INFO,
+                    ResourceTypeEnum.VIDEO.getValue() + ":" + video.getId(),
+                    CommonCacheManager.CacheLevel.BOTH
+            );
+        } catch (RuntimeException e) {
+            uploadQuotaService.release(quota, "video edit-to-shared failed: " + e.getClass().getSimpleName());
+            throw e;
+        }
     }
 
     /**

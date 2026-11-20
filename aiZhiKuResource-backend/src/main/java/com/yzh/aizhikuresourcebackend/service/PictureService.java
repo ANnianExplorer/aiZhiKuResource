@@ -13,6 +13,7 @@ import com.yzh.aizhikuresourcebackend.domain.dto.picture.aliKuoTu.CreatePictureO
 import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.vo.picture.PictureVO;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadAdmission;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,15 +28,17 @@ public interface PictureService extends IService<Picture> {
     /**
      * 上传图片
      *
-     * @param multipartFile   文件
+     * @param inputResource 文件或 URL
      * @param pictureUploadRequest 上传图片请求
      * @param loginUser  当前登录用户
+     * @param admission  上传额度准入凭证（controller 已预占；传 null 视为不限制）
      * @return 图片信息
      */
     PictureVO uploadPicture(/*MultipartFile multipartFile*/
                             Object inputResource,
                             PictureUploadRequest pictureUploadRequest,
-                            User loginUser) throws InterruptedException;
+                            User loginUser,
+                            UploadAdmission admission) throws InterruptedException;
 
     /**
      * 封装删除业务逻辑
@@ -93,13 +96,17 @@ public interface PictureService extends IService<Picture> {
     /**
      * 批量抓取和创建图片
      *
-     * @param pictureUploadByBatchRequest
-     * @param loginUser
+     * @param pictureUploadByBatchRequest 批量上传请求
+     * @param loginUser                   当前登录用户
+     * @param requestId                   父请求 ID（每个子项派生独立 ID）
+     * @param clientIp                    可信客户端 IP
      * @return 成功创建的图片数
      */
     Integer uploadPictureByBatch(
             PictureUploadByBatchRequest pictureUploadByBatchRequest,
-            User loginUser
+            User loginUser,
+            String requestId,
+            String clientIp
     );
 
     /**

@@ -27,6 +27,7 @@ import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ResourceVisibilityEnum;
 import com.yzh.aizhikuresourcebackend.domain.enums.ReviewStatusEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.UploadOperationEnum;
 import com.yzh.aizhikuresourcebackend.domain.vo.picture.PictureVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.tag.TagVO;
 import com.yzh.aizhikuresourcebackend.domain.vo.user.UserVO;
@@ -37,6 +38,10 @@ import com.yzh.aizhikuresourcebackend.manager.CosManager;
 import com.yzh.aizhikuresourcebackend.manager.ResourceExistenceBloomFilter;
 import com.yzh.aizhikuresourcebackend.manager.cache.CommonCacheManager;
 import com.yzh.aizhikuresourcebackend.manager.upload.FileAccessService;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadAdmission;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadAdmissionRequest;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadQuotaService;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadRequestIds;
 import com.yzh.aizhikuresourcebackend.manager.upload.picture.FilePictureUpload;
 import com.yzh.aizhikuresourcebackend.manager.upload.picture.PictureUploadTemplate;
 import com.yzh.aizhikuresourcebackend.manager.upload.picture.UrlPictureUpload;
@@ -108,6 +113,9 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
     private FileAccessService fileAccessService;
 
     @Resource
+    private UploadQuotaService uploadQuotaService;
+
+    @Resource
     @Lazy
     private ReviewWorkflowBridge reviewWorkflowBridge;
 
@@ -138,8 +146,30 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
      */
     // 经过模板方法之后，修改的上传图片业务逻辑，同时支持本地图片上传和URL图片文件上传
     @Override
-    public PictureVO uploadPicture(/*MultipartFile multipartFile*/ Object inputResource, PictureUploadRequest pictureUploadRequest, User loginUser) {
+    public PictureVO uploadPicture(/*MultipartFile multipartFile*/ Object inputResource,
+                                   PictureUploadRequest pictureUploadRequest, User loginUser,
+                                   UploadAdmission admission) throws InterruptedException {
         ThrowUtils.throwIf(inputResource == null, ErrorCode.PARAMS_ERROR, "图片为空！");
+        final UploadAdmission quota = admission == null ? UploadAdmission.noop() : admission;
+        try {
+            if (quota.isAlreadyCompleted()) {
+                // 同一请求 ID 已成功落库：直接返回原图片，绝不再次写 COS
+                Picture existing = this.getById(quota.getExistingResourceId());
+                ThrowUtils.throwIf(existing == null, ErrorCode.NOT_FOUND_ERROR, "原上传请求对应的图片不存在");
+                return getPictureVO(existing, null);
+            }
+            return doUploadPicture(inputResource, pictureUploadRequest, loginUser, quota);
+        } catch (RuntimeException e) {
+            uploadQuotaService.release(quota, "picture upload failed: " + e.getClass().getSimpleName());
+            throw e;
+        }
+    }
+
+    /**
+     * 图片上传主流程：额度凭证的确认/释放由 {@link #uploadPicture} 统一收口。
+     */
+    private PictureVO doUploadPicture(Object inputResource, PictureUploadRequest pictureUploadRequest,
+                                      User loginUser, UploadAdmission quota) throws InterruptedException {
         Long spaceId = pictureUploadRequest.getSpaceId();
         // 不为空就是私有空间，空就是公共空间，不需要校验权限
         if (spaceId != null) {
@@ -202,6 +232,10 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
                 uploadPicPrefix = String.format("privateSpace/%s", spaceId);
             }
         }
+        // 超时预占恢复：先清理上一轮可能已写入的孤儿对象
+        if (StrUtil.isNotBlank(quota.getPreviousObjectKey())) {
+            cosManager.deleteObjectQuietly(quota.getPreviousObjectKey());
+        }
         // ! 要根据图片的来源分配到具体的上传逻辑
         PictureUploadTemplate pictureUploadTemplate = filePictureUpload;
         if (inputResource instanceof String) {
@@ -209,6 +243,7 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
             pictureUploadTemplate = urlPictureUpload;
         }
         UploadPictureResultParsing pictureResultParsing = pictureUploadTemplate.uploadPicture(inputResource, uploadPicPrefix);
+        uploadQuotaService.markObjectKey(quota, fileAccessService.toCosKey(pictureResultParsing.getUrl()));
         //UploadPictureResultParsing resultParsing = fileManager.uploadPicture(multipartFile, uploadPicPrefix);
         // 4. 保存图片信息到数据库
         // 获取图片信息
@@ -226,6 +261,9 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         transactionTemplate.execute(status -> {
             boolean save = this.saveOrUpdate(picture);
             ThrowUtils.throwIf(!save, ErrorCode.OPERATION_ERROR, "保存图片信息失败");
+            // 与资源落库同一事务：结算实际字节（URL 导入会把预占的单张上限回补为实际大小）
+            uploadQuotaService.confirm(quota, picture.getPicSize() == null ? 0L : picture.getPicSize(),
+                    picture.getId());
 
             if (finalSpaceId != null) {
 //                // 更新空间额度信息
@@ -907,7 +945,8 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
      * @return 成功创建的图片数
      */
     @Override
-    public Integer uploadPictureByBatch(PictureUploadByBatchRequest pictureUploadByBatchRequest, User loginUser) {
+    public Integer uploadPictureByBatch(PictureUploadByBatchRequest pictureUploadByBatchRequest, User loginUser,
+                                        String requestId, String clientIp) {
         // 1. 参数校验
         Integer count = pictureUploadByBatchRequest.getCount();
         ThrowUtils.throwIf(count <= 0 || count > 20, ErrorCode.PARAMS_ERROR, "参数错误，count 必须在 1-20 之间");
@@ -929,7 +968,11 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
         }
         Elements imgElementList = div.select("img.mimg");
         int uploadCount = 0;
+        int itemIndex = 0;
+        // 批量每张派生独立请求 ID，并按张扣减频控/额度（“批量按张扣额”）
+        String baseRequestId = UploadRequestIds.normalize(requestId);
         for (Element imgElement : imgElementList) {
+            int currentIndex = itemIndex++;
             String fileUrl = imgElement.attr("src");
             if (StrUtil.isBlank(fileUrl)) {
                 log.info("当前链接为空，已跳过: {}", fileUrl);
@@ -950,7 +993,17 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
                 pictureUploadRequest.setPicName(namePrefix + "*" + (uploadCount + 1));
             }
             try {
-                PictureVO pictureVO = this.uploadPicture(fileUrl, pictureUploadRequest, loginUser);
+                UploadAdmission admission = uploadQuotaService.begin(UploadAdmissionRequest.builder()
+                        .userId(loginUser.getId())
+                        .admin(true) // /picture/upload/batch 仅管理员可用
+                        .requestId(UploadRequestIds.derive(baseRequestId, currentIndex))
+                        .resourceType(ResourceTypeEnum.PICTURE.getValue())
+                        .operation(UploadOperationEnum.BATCH_ITEM)
+                        .fingerprintSource(fileUrl)
+                        .fileName(fileUrl)
+                        .clientIp(clientIp)
+                        .build());
+                PictureVO pictureVO = this.uploadPicture(fileUrl, pictureUploadRequest, loginUser, admission);
                 log.info("图片上传成功, id = {}", pictureVO.getId());
                 uploadCount++;
             } catch (Exception e) {

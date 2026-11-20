@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.extension.service.IService;
 import com.yzh.aizhikuresourcebackend.domain.dto.video.*;
 import com.yzh.aizhikuresourcebackend.domain.entity.Video;
 import com.yzh.aizhikuresourcebackend.domain.vo.video.VideoVO;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadAdmission;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
@@ -17,12 +18,13 @@ public interface VideoService extends IService<Video> {
     /**
      * 上传视频
      *
-     * @param file   视频文件
-     * @param req    上传参数
-     * @param userId 用户 ID
+     * @param file      视频文件
+     * @param req       上传参数
+     * @param userId    用户 ID
+     * @param admission 上传额度准入凭证（controller 已预占；传 null 视为不限制）
      * @return 视频信息
      */
-    VideoVO uploadVideo(MultipartFile file, VideoUploadRequest req, Long userId);
+    VideoVO uploadVideo(MultipartFile file, VideoUploadRequest req, Long userId, UploadAdmission admission);
 
     /**
      * 获取视频信息
@@ -44,10 +46,11 @@ public interface VideoService extends IService<Video> {
     /**
      * 编辑视频
      *
-     * @param req    编辑参数
-     * @param userId 用户 ID
+     * @param req      编辑参数
+     * @param userId   用户 ID
+     * @param clientIp 可信客户端 IP（编辑转公开时参与频控）
      */
-    void editVideo(VideoEditRequest req, Long userId);
+    void editVideo(VideoEditRequest req, Long userId, String clientIp);
 
     /**
      * 获取公开视频信息

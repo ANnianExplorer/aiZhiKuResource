@@ -39,6 +39,12 @@ import {
   uploadPictureByBatch
 } from '@/api/pictureController'
 import { useRoute } from 'vue-router'
+import {
+  UPLOAD_REQUEST_ID_HEADER,
+  clearUploadRequestId,
+  showUploadError,
+  uploadRequestIdFor,
+} from '@/utils/uploadAdmission'
 
 const formData = reactive<API.PictureUploadByBatchRequest>({
   count: 10,
@@ -47,18 +53,33 @@ const loading = ref(false)
 
 const handleSubmit = async (values: any) => {
   loading.value = true;
-  const res = await uploadPictureByBatch({
-    ...formData,
-  })
-  if (res.data.code === 0 && res.data.data) {
-    message.success(`创建成功，共 ${res.data.data} 条`)
-    router.push({
-      path: '/',
-    })
-  } else {
-    message.error('创建失败，' + res.data.message)
+  const requestKey = 'picture-batch';
+  try {
+    const res = await uploadPictureByBatch(
+      {
+        ...formData,
+      },
+      {
+        headers: {
+          'Content-Type': 'application/json',
+          [UPLOAD_REQUEST_ID_HEADER]: uploadRequestIdFor(requestKey),
+        },
+      },
+    )
+    if (res.data.code === 0 && res.data.data) {
+      clearUploadRequestId(requestKey)
+      message.success(`创建成功，共 ${res.data.data} 条`)
+      router.push({
+        path: '/',
+      })
+    } else {
+      message.error('创建失败，' + res.data.message)
+    }
+  } catch (error) {
+    showUploadError(error, '批量创建失败')
+  } finally {
+    loading.value = false;
   }
-  loading.value = false;
 }
 
 // 返回上一页
