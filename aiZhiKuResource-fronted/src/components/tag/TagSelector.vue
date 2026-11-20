@@ -8,7 +8,7 @@
         class="inline-tag"
         :style="getTagStyle(name)"
       >
-        <span v-if="getTagIcon(name)" class="inline-tag-icon">{{ getTagIcon(name) }}</span>
+        <ResourceFilterIcon :name="name" :icon="getTagIcon(name)" />
         {{ name }}
         <span class="inline-tag-close" @click.stop="removeTag(index)">×</span>
       </span>
@@ -35,8 +35,8 @@
         class="suggest-item"
         @mousedown.prevent="addTag(item.value)"
       >
-        <span v-if="item.icon" class="suggest-icon">{{ item.icon }}</span>
-        <span v-else-if="item.color" class="suggest-dot" :style="{ backgroundColor: item.color }" />
+        <ResourceFilterIcon :name="item.name" :icon="item.icon" />
+        <span v-if="item.color && !item.icon" class="suggest-dot" :style="{ backgroundColor: item.color }" />
         <span class="suggest-name">{{ item.label }}</span>
         <span v-if="item.isOfficial" class="suggest-official">✓</span>
         <span v-if="item.count" class="suggest-count">{{ item.count }}</span>
@@ -57,7 +57,7 @@
           :style="tag.color ? { borderColor: withAlpha(tag.color, '40'), background: withAlpha(tag.color, '08') } : {}"
           @click="addTag(tag.name!)"
         >
-          <span v-if="tag.icon" class="hot-icon">{{ tag.icon }}</span>
+          <ResourceFilterIcon :name="tag.name" :icon="tag.icon" />
           {{ tag.name }}
           <span v-if="tag.resourceCount" class="hot-count">{{ tag.resourceCount }}</span>
         </span>
@@ -102,8 +102,8 @@
                 :style="tag.color ? { borderColor: withAlpha(tag.color, '40'), background: withAlpha(tag.color, '10') } : {}"
                 @click="addTag(tag.name!)"
               >
-                <span v-if="tag.icon" class="grid-icon">{{ tag.icon }}</span>
-                <span v-else-if="tag.color" class="grid-dot" :style="{ backgroundColor: tag.color }" />
+                <ResourceFilterIcon :name="tag.name" :icon="tag.icon" />
+                <span v-if="tag.color && !tag.icon" class="grid-dot" :style="{ backgroundColor: tag.color }" />
                 {{ tag.name }}
                 <span v-if="tag.resourceCount" class="grid-count">{{ tag.resourceCount }}</span>
               </button>
@@ -123,8 +123,8 @@
                 :style="tag.color ? { borderColor: withAlpha(tag.color, '40'), background: withAlpha(tag.color, '10') } : {}"
                 @click="addTag(tag.name!)"
               >
-                <span v-if="tag.icon" class="grid-icon">{{ tag.icon }}</span>
-                <span v-else-if="tag.color" class="grid-dot" :style="{ backgroundColor: tag.color }" />
+                <ResourceFilterIcon :name="tag.name" :icon="tag.icon" />
+                <span v-if="tag.color && !tag.icon" class="grid-dot" :style="{ backgroundColor: tag.color }" />
                 {{ tag.name }}
                 <span v-if="tag.resourceCount" class="grid-count">{{ tag.resourceCount }}</span>
               </button>
@@ -144,8 +144,8 @@
                 :style="tag.color ? { borderColor: withAlpha(tag.color, '40'), background: withAlpha(tag.color, '10') } : {}"
                 @click="addTag(tag.name!)"
               >
-                <span v-if="tag.icon" class="grid-icon">{{ tag.icon }}</span>
-                <span v-else-if="tag.color" class="grid-dot" :style="{ backgroundColor: tag.color }" />
+                <ResourceFilterIcon :name="tag.name" :icon="tag.icon" />
+                <span v-if="tag.color && !tag.icon" class="grid-dot" :style="{ backgroundColor: tag.color }" />
                 {{ tag.name }}
               </button>
             </div>
@@ -162,6 +162,7 @@
 </template>
 
 <script setup lang="ts">
+import ResourceFilterIcon from './ResourceFilterIcon.vue'
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { message } from 'ant-design-vue'
 import { SearchOutlined, AppstoreOutlined } from '@ant-design/icons-vue'
@@ -496,10 +497,6 @@ onBeforeUnmount(() => {
   to { opacity: 1; transform: scale(1); }
 }
 
-.inline-tag-icon {
-  font-size: 13px;
-}
-
 .inline-tag-close {
   display: inline-flex;
   align-items: center;
@@ -564,9 +561,6 @@ onBeforeUnmount(() => {
 }
 .suggest-item:hover {
   background: #f5f5f5;
-}
-.suggest-icon {
-  font-size: 14px;
 }
 .suggest-dot {
   width: 8px;
@@ -638,9 +632,6 @@ onBeforeUnmount(() => {
 .hot-chip:hover {
   border-color: #4096ff;
   background: #f0f5ff;
-}
-.hot-icon {
-  font-size: 12px;
 }
 .hot-count {
   font-size: 11px;
@@ -730,9 +721,6 @@ onBeforeUnmount(() => {
   border-color: #4096ff;
   background: #e6f4ff;
   color: #1677ff;
-}
-.grid-icon {
-  font-size: 14px;
 }
 .grid-dot {
   width: 8px;

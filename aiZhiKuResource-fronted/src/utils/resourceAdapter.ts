@@ -2,6 +2,7 @@ import defaultLogo from '@/assets/logo.png'
 import type { ResourceCardModel } from '@/types/resource'
 import { getDocumentCoverUrl } from '@/utils/documentCover'
 import { RESOURCE_TYPE } from '@/constants/resource'
+import { documentCoverRatio, resourceCoverRatio } from '@/utils/resourceCoverRatio'
 const getPictureMetaText = (picture: API.PictureVO) => {
   if (picture.picFormat && picture.picWidth && picture.picHeight) {
     return `${picture.picFormat.toUpperCase()} · ${picture.picWidth}x${picture.picHeight}`
@@ -19,6 +20,7 @@ export const pictureToResourceCard = (picture: API.PictureVO): ResourceCardModel
     title: picture.name || '未命名资源',
     description: picture.introduction || '暂无简介，后续可在详情页完善资源描述。',
     coverUrl: picture.thumbnailUrl || picture.accessUrl || picture.url || defaultLogo,
+    coverRatio: resourceCoverRatio(picture.picWidth, picture.picHeight),
     category: picture.category || '默认',
     tags: picture.tags ?? [],
     authorName: picture.user?.userName || '匿名用户',
@@ -54,6 +56,7 @@ export const documentToResourceCard = (doc: API.DocumentVO): ResourceCardModel<A
   title: doc.title || '未命名文档',
   description: doc.description || '暂无简介',
   coverUrl: getDocumentCoverUrl(doc),
+  coverRatio: documentCoverRatio,
   category: doc.categoryName || '默认',
   tags: (doc.tags ?? []).map((t: API.TagVO | string) => (typeof t === 'string' ? t : t.name!)).filter(Boolean),
   authorName: doc.user?.userName || '匿名用户',
@@ -104,6 +107,7 @@ export const videoToResourceCard = (video: API.VideoVO): ResourceCardModel<API.V
   title: video.title || '未命名视频',
   description: video.description || '暂无简介',
   coverUrl: video.thumbnailUrl || defaultLogo,
+  coverRatio: resourceCoverRatio(video.width, video.height, '16 / 9'),
   category: video.categoryName || '默认',
   tags: (video.tags ?? []).map((t: API.TagVO | string) => (typeof t === 'string' ? t : t.name!)).filter(Boolean),
   authorName: video.user?.userName || '匿名用户',

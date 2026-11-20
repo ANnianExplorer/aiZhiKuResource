@@ -1,41 +1,49 @@
 <template>
   <div class="mixed-resource-list">
-    <a-list
-      :grid="{ gutter: 20, xs: 1, sm: 2, md: 2, lg: 3, xl: 4, xxl: 4 }"
-      :data-source="dataList"
+    <ResourceListLayout
+      :items="dataList"
+      :waterfall="waterfall"
+      :item-key="(resource) => resource.id == null ? undefined : `${resource.type}:${resource.id}`"
       :loading="loading"
     >
-      <template #renderItem="{ item: resource }">
-        <a-list-item style="padding: 0">
-          <article class="resource-card az-glass az-card-hover" @click="doClick(resource)">
-            <div class="cover-wrap">
-              <img :alt="resource.title" :src="resource.coverUrl" loading="lazy" />
-              <div class="cover-gradient" />
-              <div class="type-pill">{{ resourceTypeMap[resource.type] }}</div>
-              <div class="meta-pill">{{ resource.metaText }}</div>
-              <div class="cover-info">
-                <h3>{{ resource.title }}</h3>
-                <p>{{ resource.description }}</p>
-              </div>
+      <template #default="{ item: resource }">
+        <article
+          class="resource-card az-glass az-card-hover"
+          :class="{ 'gallery-card': waterfall }"
+          :style="waterfall ? { '--gallery-cover-ratio': resource.coverRatio } : undefined"
+          :tabindex="waterfall ? 0 : undefined"
+          @keydown.enter.self="doClick(resource)"
+          @click="doClick(resource)"
+        >
+          <div class="cover-wrap">
+            <img :alt="resource.title" :src="resource.coverUrl" loading="lazy" />
+            <div class="cover-gradient" />
+            <div class="type-pill">{{ resourceTypeMap[resource.type] }}</div>
+            <div class="meta-pill">{{ resource.metaText }}</div>
+            <div class="cover-info">
+              <h3>{{ resource.title }}</h3>
+              <p>{{ resource.description }}</p>
             </div>
-            <div class="card-body">
-              <div class="author-line">
-                <a-avatar :size="28" :src="resource.authorAvatar" />
-                <span class="author-name">{{ resource.authorName }}</span>
-              </div>
-              <div class="tag-line">
-                <span v-if="resource.category" class="category-tag">{{ resource.category }}</span>
-                <span v-for="tag in resource.tags.slice(0, 3)" :key="tag" class="tag-item">{{ tag }}</span>
-              </div>
+          </div>
+          <div class="card-body">
+            <h3 v-if="waterfall" class="gallery-title">{{ resource.title }}</h3>
+            <div class="author-line">
+              <a-avatar :size="28" :src="resource.authorAvatar" />
+              <span class="author-name">{{ resource.authorName }}</span>
             </div>
-          </article>
-        </a-list-item>
+            <div class="tag-line">
+              <span v-if="resource.category" class="category-tag">{{ resource.category }}</span>
+              <span v-for="tag in resource.tags.slice(0, 3)" :key="tag" class="tag-item">{{ tag }}</span>
+            </div>
+          </div>
+        </article>
       </template>
-    </a-list>
+    </ResourceListLayout>
   </div>
 </template>
 
 <script setup lang="ts">
+import ResourceListLayout from './ResourceListLayout.vue'
 import { useRouter } from 'vue-router'
 import type { ResourceCardModel, ResourceType } from '@/types/resource'
 import { RESOURCE_TYPE } from '@/constants/resource'
@@ -44,6 +52,7 @@ withDefaults(
   defineProps<{
     dataList?: ResourceCardModel[]
     loading?: boolean
+    waterfall?: boolean
     navFrom?: 'list' | 'space' | 'home'
   }>(),
   {

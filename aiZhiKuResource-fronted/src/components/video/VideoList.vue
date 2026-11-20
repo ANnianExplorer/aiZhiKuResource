@@ -1,30 +1,30 @@
 <template>
   <div class="video-list">
-    <a-list
-      :grid="{ gutter: 20, xs: 1, sm: 2, md: 2, lg: 3, xl: 4, xxl: 4 }"
-      :data-source="dataList"
+    <ResourceListLayout
+      :items="dataList"
+      :waterfall="waterfall"
       :loading="loading"
     >
-      <template #renderItem="{ item }">
-        <a-list-item style="padding: 0">
-          <VideoCard
-            :video="item"
-            :show-op="showOp"
-            :can-edit="canEdit"
-            :can-delete="canDelete"
-            @click="doClick"
-            @edit="doEdit"
-            @delete="doDelete"
-            @share="doShare"
-          />
-        </a-list-item>
+      <template #default="{ item }">
+        <VideoCard
+          :waterfall="waterfall"
+          :video="item"
+          :show-op="showOp"
+          :can-edit="canEdit"
+          :can-delete="canDelete"
+          @click="doClick"
+          @edit="doEdit"
+          @delete="doDelete"
+          @share="doShare"
+        />
       </template>
-    </a-list>
+    </ResourceListLayout>
     <ShareModal ref="shareModalRef" title="分享视频" :link="shareLink || ''" />
   </div>
 </template>
 
 <script setup lang="ts">
+import ResourceListLayout from '@/components/resource/ResourceListLayout.vue'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
@@ -36,6 +36,7 @@ const props = withDefaults(
   defineProps<{
     dataList?: API.VideoVO[]
     loading?: boolean
+    waterfall?: boolean
     showOp?: boolean
     canEdit?: boolean
     canDelete?: boolean

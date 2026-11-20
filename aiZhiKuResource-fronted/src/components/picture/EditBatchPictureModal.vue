@@ -1,8 +1,7 @@
 <template>
-  <a-modal v-model:open="visible" title="批量编辑图片" :footer="false" @cancel="closeModal">
-    <a-typography-paragraph type="secondary">* 只对当前页面的图片生效</a-typography-paragraph>
-    <!-- 表单项 -->
-    <a-form layout="vertical" :model="formData" @finish="handleSubmit">
+  <a-modal v-model:open="visible" title="批量编辑图片" :width="460" :footer="null" @cancel="closeModal">
+    <p class="batch-note">仅编辑当前页的图片</p>
+    <a-form class="batch-form" layout="vertical" :model="formData" @finish="handleSubmit">
       <a-form-item label="分类" name="category">
         <a-auto-complete
           v-model:value="formData.category"
@@ -26,23 +25,19 @@
           <a-select-option value="private">仅自己可见</a-select-option>
         </a-select>
       </a-form-item>
-      <a-form-item label="命名规则" name="nameRule">
-        <a-input v-model:value="formData.nameRule" placeholder="请输入命名规则，输入 {序号} 可动态生成" />
+      <a-form-item label="命名规则" name="nameRule" class="batch-wide">
+        <a-input v-model:value="formData.nameRule" placeholder="例如 摄影作品-{序号}" allow-clear />
       </a-form-item>
-      <span>
-        示例：
-        <a-tag color="blue">{男神}</a-tag>
-        <a-tag color="green">{女神_}</a-tag>
-      </span>
-      <a-form-item>
-        <a-button type="primary" html-type="submit" style="margin: 30px 200px 30px 200px">提交</a-button>
-      </a-form-item>
+      <div class="batch-actions batch-wide">
+        <a-button @click="closeModal">取消</a-button>
+        <a-button type="primary" html-type="submit">保存修改</a-button>
+      </div>
     </a-form>
   </a-modal>
 </template>
 
 <script setup lang="ts">
-import { defineProps, ref, withDefaults, defineExpose, reactive, onMounted } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import { editPictureByBatch } from '@/api/pictureController'
 import { listCategoryForUser } from '@/api/categoryController'
 import { message } from 'ant-design-vue'
@@ -55,7 +50,7 @@ interface Props {
 }
 
 // 给组件指定初始值
-const props = withDefaults(defineProps<Props>(), {})
+const props = defineProps<Props>()
 
 // 控制弹窗可见性
 const visible = ref(false)
@@ -130,3 +125,35 @@ onMounted(() => {
   getTagCategoryOptions()
 })
 </script>
+
+<style scoped>
+.batch-note {
+  margin: 0 0 10px;
+  color: var(--az-text-secondary);
+  font-size: 13px;
+}
+
+.batch-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+.batch-form :deep(.ant-form-item) {
+  margin: 0;
+}
+
+.batch-form :deep(.ant-form-item-label) {
+  padding-bottom: 3px;
+}
+
+.batch-wide {
+  grid-column: 1 / -1;
+}
+
+.batch-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+</style>

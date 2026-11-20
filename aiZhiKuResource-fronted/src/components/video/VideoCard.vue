@@ -1,5 +1,12 @@
 <template>
-  <article class="video-card az-glass az-card-hover" @click="emit('click', video)">
+  <article
+    class="video-card az-glass az-card-hover"
+    :class="{ 'gallery-card': waterfall }"
+    :style="waterfall ? { '--gallery-cover-ratio': card.coverRatio } : undefined"
+    :tabindex="waterfall ? 0 : undefined"
+    @keydown.enter.self="emit('click', video)"
+    @click="emit('click', video)"
+  >
     <div class="card-head">
       <span class="video-badge">{{ formatLabel }}</span>
       <h3>{{ video.title || '未命名视频' }}</h3>
@@ -57,6 +64,7 @@ import defaultLogo from '@/assets/logo.png'
 const props = withDefaults(
   defineProps<{
     video: API.VideoVO
+    waterfall?: boolean
     showOp?: boolean
     canEdit?: boolean
     canDelete?: boolean

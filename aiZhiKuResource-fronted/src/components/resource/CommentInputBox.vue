@@ -5,9 +5,8 @@
       <a-textarea
         v-model:value="textModel"
         :placeholder="placeholder"
-        :rows="2"
+        :auto-size="{ minRows: 2, maxRows: 5 }"
         :maxlength="2000"
-        show-count
       />
       <div class="input-actions">
         <span class="input-hint">{{ textModel.length }}/2000</span>
@@ -52,8 +51,12 @@ const textModel = computed({
 <style scoped>
 .comment-input-area {
   display: flex;
-  gap: 12px;
+  gap: 8px;
   align-items: flex-start;
+}
+
+.comment-input-area > :deep(.ant-avatar) {
+  flex-shrink: 0;
 }
 
 .input-wrapper {
@@ -78,11 +81,6 @@ const textModel = computed({
   border: none;
   box-shadow: none;
   background: transparent;
-}
-
-.input-wrapper :deep(.ant-input-textarea-count) {
-  font-size: 11px;
-  color: var(--az-text-tertiary);
 }
 
 .input-actions {

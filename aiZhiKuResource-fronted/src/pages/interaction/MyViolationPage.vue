@@ -1,53 +1,52 @@
 <template>
-  <div id="myViolationPage" class="az-page">
-    <h2>我的违规内容</h2>
-    <p class="page-desc">上传的资源被内容安全审核（IMS）判定违规的记录。资源已标记"审核不通过"，公共图库不对外展示；如属误判可申请人工复核，管理员处理后结果会在此展示。</p>
-
-    <!-- 筛选栏：资源类型 + 复核申请状态 -->
-    <section class="filter-bar az-glass">
-      <a-form layout="inline" @finish="fetchData">
-        <a-form-item label="资源类型">
-          <a-select
-            v-model:value="filters.targetType"
-            placeholder="全部类型"
-            allow-clear
-            style="min-width: 130px"
-            :options="RESOURCE_TYPE_OPTIONS"
-          />
-        </a-form-item>
-        <a-form-item label="复核状态">
-          <a-select
-            v-model:value="filters.appealStatus"
-            placeholder="全部"
-            allow-clear
-            style="min-width: 130px"
-            :options="APPEAL_STATUS_OPTIONS"
-          />
-        </a-form-item>
-        <a-form-item>
-          <a-button type="primary" html-type="submit">筛选</a-button>
-        </a-form-item>
-      </a-form>
-    </section>
+  <div id="myViolationPage" class="az-page account-records">
+    <header class="records-heading">
+      <h1>我的违规内容</h1>
+      <span class="records-count">{{ total }} 条</span>
+    </header>
+    <p class="records-note">如认为审核判定有误，可在对应记录中申请人工复核。</p>
+    <div class="records-filters">
+      <a-select
+        v-model:value="filters.targetType"
+        aria-label="资源类型"
+        placeholder="全部资源类型"
+        allow-clear
+        :options="RESOURCE_TYPE_OPTIONS"
+        @change="doSearch"
+      />
+      <a-select
+        v-model:value="filters.appealStatus"
+        aria-label="复核状态"
+        placeholder="全部复核状态"
+        allow-clear
+        :options="APPEAL_STATUS_OPTIONS"
+        @change="doSearch"
+      />
+    </div>
 
     <a-table
+      class="records-table"
+      size="small"
       :columns="tableColumns"
       :data-source="dataList"
       :pagination="pagination"
       :loading="loading"
-      :scroll="{ x: 'max-content' }"
+      :show-header="!!dataList.length"
+      :scroll="dataList.length ? { x: 960 } : undefined"
       @change="handleTableChange"
       row-key="id"
     >
+      <template #emptyText><p class="records-empty">{{ loading ? '加载中…' : '暂无符合条件的违规记录' }}</p></template>
       <template #bodyCell="{ column, record }">
         <!-- 资源：缩略图 + 标题（违规内容识别） -->
         <template v-if="column.dataIndex === 'resource'">
           <div class="resource-cell">
             <img
-              v-if="record.resourceThumbnail"
+              v-if="isBrowserLoadableUrl(record.resourceThumbnail)"
               :src="record.resourceThumbnail"
               class="resource-thumb"
               alt=""
+              loading="lazy"
             />
             <span v-else class="resource-thumb placeholder">{{ RESOURCE_TYPE_LABEL[record.targetType || ''] || '?' }}</span>
             <div class="resource-meta">
@@ -129,21 +128,20 @@
     <a-modal
       v-model:open="appealModalVisible"
       title="申请人工复核"
+      :width="440"
+      ok-text="提交申请"
       :confirm-loading="appealSubmitting"
       @ok="submitAppeal"
       @cancel="closeAppealModal"
     >
       <p class="appeal-modal-tip">
-        如认为 IMS/AI 判定有误，可申请人工复核。提交后管理员会重新审核该资源，结果将通过微信通知。
+        复核资源 <strong>{{ appealTarget?.resourceTitle || '未知资源' }}</strong>
       </p>
-      <a-form layout="vertical">
-        <a-form-item label="违规资源" required>
-          <span>{{ appealTarget?.resourceTitle || '未知资源' }}</span>
-        </a-form-item>
+      <a-form layout="vertical" class="appeal-form">
         <a-form-item label="申请理由" required :validate-status="reasonError ? 'error' : undefined" :help="reasonError">
           <a-textarea
             v-model:value="appealReason"
-            :rows="4"
+            :rows="3"
             :maxlength="500"
             placeholder="请描述你认为误判的原因（必填，≤500 字）"
             show-count
@@ -157,6 +155,8 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { message } from 'ant-design-vue'
+import type { TablePaginationConfig } from 'ant-design-vue'
+import { isBrowserLoadableUrl } from '@/utils/documentCover'
 import { myPage, appeal } from '@/api/contentViolationLogController'
 import { RESOURCE_TYPE_LABEL, RESOURCE_TYPE_OPTIONS } from '@/constants/resource'
 import { APPEAL_STATUS_ENUM, APPEAL_STATUS_MAP, APPEAL_STATUS_OPTIONS, APPEAL_STATUS_COLOR } from '@/constants/contentViolation'
@@ -187,18 +187,19 @@ const pagination = computed(() => ({
   pageSize: pageSize.value,
   total: total.value,
   showSizeChanger: true,
+  size: 'small' as const,
   showTotal: (t: number) => `共 ${t} 条`,
 }))
 
 const tableColumns = [
-  { title: '资源', dataIndex: 'resource', key: 'resource', width: 260 },
-  { title: '违规标签', dataIndex: 'riskLabels', key: 'riskLabels', width: 160 },
-  { title: '子标签', dataIndex: 'subLabel', key: 'subLabel', width: 130 },
-  { title: '置信度', dataIndex: 'score', key: 'score', width: 90 },
-  { title: '处置', dataIndex: 'handledAction', key: 'handledAction', width: 110 },
-  { title: '处置时间', dataIndex: 'handledAt', key: 'handledAt', width: 160 },
-  { title: '复核状态', dataIndex: 'appealStatus', key: 'appealStatus', width: 120 },
-  { title: '操作', dataIndex: 'action', key: 'action', width: 120 },
+  { title: '资源', dataIndex: 'resource', key: 'resource', width: 220 },
+  { title: '违规标签', dataIndex: 'riskLabels', key: 'riskLabels', width: 90 },
+  { title: '子标签', dataIndex: 'subLabel', key: 'subLabel', width: 90 },
+  { title: '置信度', dataIndex: 'score', key: 'score', width: 75 },
+  { title: '处置', dataIndex: 'handledAction', key: 'handledAction', width: 90 },
+  { title: '处置时间', dataIndex: 'handledAt', key: 'handledAt', width: 90 },
+  { title: '复核状态', dataIndex: 'appealStatus', key: 'appealStatus', width: 95 },
+  { title: '操作', dataIndex: 'action', key: 'action', width: 95 },
 ]
 
 const formatTime = (time?: string) => {
@@ -207,7 +208,9 @@ const formatTime = (time?: string) => {
 }
 
 // ── 数据加载（后端强制 userId = 当前登录用户，只能看自己的）──
+let latestRequest = 0
 const fetchData = async () => {
+  const request = ++latestRequest
   loading.value = true
   try {
     const res = await myPage({
@@ -218,6 +221,7 @@ const fetchData = async () => {
       targetType: filters.targetType,
       appealStatus: filters.appealStatus,
     })
+    if (request !== latestRequest) return
     if (res.data.code === 0 && res.data.data) {
       dataList.value = res.data.data.records ?? []
       total.value = res.data.data.total ?? 0
@@ -225,15 +229,21 @@ const fetchData = async () => {
       message.error('获取违规记录失败：' + res.data.message)
     }
   } catch (e: any) {
+    if (request !== latestRequest) return
     message.error('请求失败：' + (e.message || '网络错误'))
   } finally {
-    loading.value = false
+    if (request === latestRequest) loading.value = false
   }
 }
 
-const handleTableChange = (pag: { current: number; pageSize: number }) => {
-  current.value = pag.current
-  pageSize.value = pag.pageSize
+const doSearch = () => {
+  current.value = 1
+  fetchData()
+}
+
+const handleTableChange = (pag: TablePaginationConfig) => {
+  current.value = pag.current ?? 1
+  pageSize.value = pag.pageSize ?? 10
   fetchData()
 }
 
@@ -291,23 +301,12 @@ const submitAppeal = async () => {
 onMounted(fetchData)
 </script>
 
+<style scoped src="@/styles/account-records.css">.appeal-form :deep(.ant-form-item) {
+  margin-bottom: 8px;
+}
+</style>
+
 <style scoped>
-#myViolationPage {
-  padding-bottom: 24px;
-}
-
-.page-desc {
-  margin: 8px 0 20px;
-  color: var(--az-text-secondary);
-  line-height: 1.8;
-}
-
-.filter-bar {
-  padding: 14px 16px;
-  border-radius: 16px;
-  margin-bottom: 16px;
-}
-
 .resource-cell {
   display: flex;
   align-items: center;
@@ -315,9 +314,9 @@ onMounted(fetchData)
 }
 
 .resource-thumb {
-  width: 44px;
-  height: 44px;
-  border-radius: 10px;
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
   object-fit: cover;
   flex-shrink: 0;
   background: rgba(0, 0, 0, 0.05);
@@ -356,5 +355,8 @@ onMounted(fetchData)
   color: var(--az-text-secondary);
   line-height: 1.7;
   font-size: 13px;
+}
+.appeal-form :deep(.ant-form-item) {
+  margin-bottom: 8px;
 }
 </style>

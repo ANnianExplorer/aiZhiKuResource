@@ -1,89 +1,46 @@
 <template>
-  <div id="myFavoritesPage" class="az-page">
-    <section class="page-heading az-glass">
-      <div class="heading-left">
-        <h2>我的收藏</h2>
-        <p class="heading-desc">管理你收藏的所有资源</p>
-      </div>
-      <div class="heading-stat">
-        <span class="stat-number">{{ total }}</span>
-        <span class="stat-label">条记录</span>
-      </div>
-    </section>
+  <div id="myFavoritesPage" class="az-page account-records">
+    <header class="records-heading">
+      <h1>我的收藏</h1>
+      <span v-if="activeTab === 'all'" class="records-count">{{ total }} 条</span>
+    </header>
 
     <!-- Tab 切换：全部收藏 / 收藏夹 -->
-    <a-tabs v-model:activeKey="activeTab" @change="handleTabChange" class="main-tabs">
+    <a-tabs v-model:activeKey="activeTab" @change="handleTabChange" class="records-tabs">
       <!-- ===== 全部收藏 Tab ===== -->
       <a-tab-pane key="all" tab="全部收藏">
-        <section class="filter-bar az-glass">
-          <a-form layout="inline" :model="searchParams" @finish="doSearch">
-            <a-form-item label="资源类型">
-              <a-select
-                v-model:value="searchParams.targetType"
-                placeholder="全部类型"
-                allow-clear
-                style="min-width: 140px"
-                @change="doSearch"
-                :options="RESOURCE_TYPE_OPTIONS"
-              />
-            </a-form-item>
-            <a-form-item label="关键词">
-              <a-input
-                v-model:value="searchParams.searchText"
-                placeholder="搜索资源名称"
-                allow-clear
-                style="width: 200px"
-              />
-            </a-form-item>
-            <a-form-item>
-              <a-button type="primary" html-type="submit">搜索</a-button>
-            </a-form-item>
-          </a-form>
-        </section>
-
-        <section class="list-container">
-          <a-spin :spinning="loading" tip="加载中...">
-            <div v-if="dataList.length" class="favorite-grid">
-              <div
-                v-for="item in dataList"
-                :key="item.id"
-                class="favorite-card az-glass az-card-hover"
-                @click="goToResource(item)"
-              >
-                <div class="card-cover">
-                  <img
-                    :src="getInteractionListCoverUrl(item)"
-                    :alt="item.targetTitle || '资源封面'"
-                    loading="lazy"
-                    class="cover-img"
-                    @error="handleInteractionCoverError($event, item)"
-                  />
-                  <span class="type-badge">{{ RESOURCE_TYPE_LABEL[item.targetType || ''] || item.targetType }}</span>
-                  <span v-if="item.folderId" class="folder-badge">
-                    <FolderOutlined />
-                    {{ getFolderName(item.folderId) }}
-                  </span>
-                </div>
-                <div class="card-info">
-                  <h4 class="card-title">{{ item.targetTitle || '未命名资源' }}</h4>
-                  <span class="card-time">{{ formatTime(item.createTime) }}</span>
-                </div>
-              </div>
-            </div>
-            <a-empty v-else description="暂无收藏记录" />
-          </a-spin>
-
-          <div class="pagination-wrapper" v-if="total > 0">
-            <a-pagination
-              v-model:current="searchParams.current"
-              v-model:pageSize="searchParams.pageSize"
-              :total="total"
-              :show-size-changer="true"
-              :show-total="(t: number) => `共 ${t} 条`"
-              @change="fetchAllFavorites"
-            />
-          </div>
-        </section>
+        <div class="records-filters">
+          <a-select
+            v-model:value="searchParams.targetType"
+            aria-label="资源类型"
+            placeholder="全部类型"
+            allow-clear
+            :options="RESOURCE_TYPE_OPTIONS"
+            @change="doSearch"
+          />
+          <a-input-search
+            v-model:value="searchParams.searchText"
+            aria-label="搜索资源名称"
+            placeholder="搜索资源名称"
+            enter-button="搜索"
+            allow-clear
+            @search="doSearch"
+          />
+        </div>
+        <ResourceListLayout :items="dataList" :loading="loading" empty-description="暂无收藏记录" waterfall>
+          <template #default="{ item }">
+            <InteractionResourceCard :item="item" :folder-name="getFolderName(item.folderId)" />
+          </template>
+        </ResourceListLayout>
+        <a-pagination
+          v-if="total > 0"
+          v-model:current="searchParams.current"
+          v-model:page-size="searchParams.pageSize"
+          :total="total"
+          class="records-pagination"
+          show-size-changer
+          @change="fetchAllFavorites"
+        />
       </a-tab-pane>
 
       <!-- ===== 收藏夹 Tab ===== -->
@@ -100,7 +57,7 @@
 
             <div class="folder-grid">
               <!-- + 新建收藏夹卡片 -->
-              <div class="folder-card az-glass folder-card-add" @click="openCreateModal">
+              <div class="folder-card az-glass folder-card-add" role="button" tabindex="0" @keydown.enter.self="openCreateModal" @keydown.space.self.prevent="openCreateModal" @click="openCreateModal">
                 <div class="folder-card-cover folder-add-cover">
                   <PlusOutlined />
                 </div>
@@ -112,6 +69,10 @@
                 v-for="f in folderList"
                 :key="f.id"
                 class="folder-card az-glass az-card-hover"
+                role="button"
+                tabindex="0"
+                @keydown.enter.self="enterFolder(f)"
+                @keydown.space.self.prevent="enterFolder(f)"
                 @click="enterFolder(f)"
               >
                 <div class="folder-card-cover">
@@ -133,7 +94,7 @@
 
         <!-- 选中收藏夹：展示收藏夹内资源 -->
         <template v-else>
-          <section class="folder-detail-header az-glass">
+          <section class="folder-detail-header">
             <div class="detail-header-left">
               <button class="back-btn" @click="backToFolderList">
                 <LeftOutlined />
@@ -152,71 +113,38 @@
             </div>
           </section>
 
-          <section class="filter-bar az-glass">
-            <a-form layout="inline" :model="folderSearchParams" @finish="doFolderSearch">
-              <a-form-item label="资源类型">
-                <a-select
-                  v-model:value="folderSearchParams.targetType"
-                  placeholder="全部类型"
-                  allow-clear
-                  style="min-width: 140px"
-                  @change="doFolderSearch"
-                  :options="RESOURCE_TYPE_OPTIONS"
-                />
-              </a-form-item>
-              <a-form-item label="关键词">
-                <a-input
-                  v-model:value="folderSearchParams.searchText"
-                  placeholder="搜索资源名称"
-                  allow-clear
-                  style="width: 200px"
-                />
-              </a-form-item>
-              <a-form-item>
-                <a-button type="primary" html-type="submit">搜索</a-button>
-              </a-form-item>
-            </a-form>
-          </section>
-
-          <section class="list-container">
-            <a-spin :spinning="folderLoading" tip="加载中...">
-              <div v-if="folderDataList.length" class="favorite-grid">
-                <div
-                  v-for="item in folderDataList"
-                  :key="item.id"
-                  class="favorite-card az-glass az-card-hover"
-                  @click="goToResource(item)"
-                >
-                  <div class="card-cover">
-                    <img
-                      :src="getInteractionListCoverUrl(item)"
-                      :alt="item.targetTitle || '资源封面'"
-                      loading="lazy"
-                      class="cover-img"
-                      @error="handleInteractionCoverError($event, item)"
-                    />
-                    <span class="type-badge">{{ RESOURCE_TYPE_LABEL[item.targetType || ''] || item.targetType }}</span>
-                  </div>
-                  <div class="card-info">
-                    <h4 class="card-title">{{ item.targetTitle || '未命名资源' }}</h4>
-                    <span class="card-time">{{ formatTime(item.createTime) }}</span>
-                  </div>
-                </div>
-              </div>
-              <a-empty v-else description="该收藏夹暂无资源" />
-            </a-spin>
-
-            <div class="pagination-wrapper" v-if="folderTotal > 0">
-              <a-pagination
-                v-model:current="folderSearchParams.current"
-                v-model:pageSize="folderSearchParams.pageSize"
-                :total="folderTotal"
-                :show-size-changer="true"
-                :show-total="(t: number) => `共 ${t} 条`"
-                @change="fetchFolderData"
-              />
-            </div>
-          </section>
+          <div class="records-filters">
+            <a-select
+              v-model:value="folderSearchParams.targetType"
+              aria-label="资源类型"
+              placeholder="全部类型"
+              allow-clear
+              :options="RESOURCE_TYPE_OPTIONS"
+              @change="doFolderSearch"
+            />
+            <a-input-search
+              v-model:value="folderSearchParams.searchText"
+              aria-label="搜索资源名称"
+              placeholder="搜索资源名称"
+              enter-button="搜索"
+              allow-clear
+              @search="doFolderSearch"
+            />
+          </div>
+          <ResourceListLayout :items="folderDataList" :loading="folderLoading" empty-description="该收藏夹暂无资源" waterfall>
+            <template #default="{ item }">
+              <InteractionResourceCard :item="item" />
+            </template>
+          </ResourceListLayout>
+          <a-pagination
+            v-if="folderTotal > 0"
+            v-model:current="folderSearchParams.current"
+            v-model:page-size="folderSearchParams.pageSize"
+            :total="folderTotal"
+            class="records-pagination"
+            show-size-changer
+            @change="fetchFolderData"
+          />
         </template>
       </a-tab-pane>
     </a-tabs>
@@ -226,7 +154,7 @@
       v-model:open="showFolderModal"
       title="管理收藏夹"
       :footer="null"
-      width="520px"
+      :width="440"
     >
       <div class="folder-manage">
         <div class="folder-create">
@@ -234,9 +162,9 @@
             v-model:value="newFolderName"
             placeholder="新建收藏夹名称"
             style="flex: 1"
-            @press-enter="handleCreateFolder"
+            @press-enter="handleQuickCreate"
           />
-          <a-button type="primary" :disabled="!newFolderName.trim()" @click="handleCreateFolder">
+          <a-button type="primary" :disabled="!newFolderName.trim()" @click="handleQuickCreate">
             新建
           </a-button>
         </div>
@@ -271,17 +199,18 @@
     <a-modal
       v-model:open="showCreateModal"
       title="新建收藏夹"
-      @ok="handleCreateFolder"
+      :width="440"
+      @ok="handleCreateFolder()"
       ok-text="创建"
       cancel-text="取消"
       :ok-button-props="{ disabled: !createForm.name.trim() }"
     >
-      <a-form layout="vertical">
+      <a-form layout="vertical" class="folder-form">
         <a-form-item label="名称" required>
           <a-input v-model:value="createForm.name" placeholder="收藏夹名称" :maxlength="128" />
         </a-form-item>
         <a-form-item label="描述">
-          <a-textarea v-model:value="createForm.description" placeholder="收藏夹描述（可选）" :rows="3" :maxlength="512" />
+          <a-textarea v-model:value="createForm.description" placeholder="收藏夹描述（可选）" :rows="2" :maxlength="512" />
         </a-form-item>
         <a-form-item label="封面图">
           <a-input v-model:value="createForm.coverImage" placeholder="封面图 URL（可选）" />
@@ -299,16 +228,17 @@
     <a-modal
       v-model:open="showEditModal"
       title="编辑收藏夹"
+      :width="440"
       @ok="handleUpdateFolder"
       ok-text="保存"
       cancel-text="取消"
     >
-      <a-form layout="vertical">
+      <a-form layout="vertical" class="folder-form">
         <a-form-item label="名称" required>
           <a-input v-model:value="editForm.name" placeholder="收藏夹名称" :maxlength="128" />
         </a-form-item>
         <a-form-item label="描述">
-          <a-textarea v-model:value="editForm.description" placeholder="收藏夹描述" :rows="3" :maxlength="512" />
+          <a-textarea v-model:value="editForm.description" placeholder="收藏夹描述" :rows="2" :maxlength="512" />
         </a-form-item>
         <a-form-item label="封面图">
           <a-input v-model:value="editForm.coverImage" placeholder="封面图 URL" />
@@ -326,7 +256,6 @@
 
 <script lang="ts" setup>
 import { onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import {
   FolderOutlined,
@@ -334,24 +263,15 @@ import {
   PlusOutlined,
 } from '@ant-design/icons-vue'
 import { getMyFavorites } from '@/api/resourceInteractionController'
-import { getInteractionListCoverUrl, handleInteractionCoverError } from '@/utils/documentCover'
-import { goToResourceDetail } from '@/utils/resourceNavigation'
-import { RESOURCE_TYPE_LABEL, RESOURCE_TYPE_OPTIONS } from '@/constants/resource'
+import ResourceListLayout from '@/components/resource/ResourceListLayout.vue'
+import InteractionResourceCard from '@/components/resource/InteractionResourceCard.vue'
+import { RESOURCE_TYPE_OPTIONS } from '@/constants/resource'
 import {
   listFolders,
   addFolder,
   updateFolder,
   deleteFolder,
 } from '@/api/favoriteFolderController'
-import dayjs from 'dayjs'
-import relativeTime from 'dayjs/plugin/relativeTime'
-import 'dayjs/locale/zh-cn'
-
-dayjs.extend(relativeTime)
-dayjs.locale('zh-cn')
-
-const router = useRouter()
-
 // ===== Tab 状态 =====
 const activeTab = ref<'all' | 'folder'>('all')
 
@@ -399,11 +319,6 @@ const editForm = reactive<{ id?: number; name: string; description: string; cove
   isPrivate: 1,
 })
 
-const formatTime = (time?: string) => {
-  if (!time) return ''
-  return dayjs(time).fromNow()
-}
-
 const getFolderName = (folderId?: number) => {
   if (!folderId) return ''
   return folderList.value.find((f) => f.id === folderId)?.name || ''
@@ -417,16 +332,19 @@ const handleTabChange = (key: string) => {
     searchParams.searchText = undefined
     fetchAllFavorites()
   } else {
-    currentFolder.value = null
+    backToFolderList()
     fetchFolders()
   }
 }
 
 // ===== 全部收藏 =====
+let latestRequest = 0
 const fetchAllFavorites = async () => {
+  const request = ++latestRequest
   loading.value = true
   try {
     const res = await getMyFavorites({ ...searchParams })
+    if (request !== latestRequest) return
     if (res.data.code === 0 && res.data.data) {
       dataList.value = res.data.data.records ?? []
       total.value = res.data.data.total ?? 0
@@ -434,9 +352,10 @@ const fetchAllFavorites = async () => {
       message.error('获取收藏列表失败，' + res.data.message)
     }
   } catch (e: any) {
+    if (request !== latestRequest) return
     message.error('请求失败：' + e.message)
   } finally {
-    loading.value = false
+    if (request === latestRequest) loading.value = false
   }
 }
 
@@ -460,6 +379,8 @@ const fetchFolders = async () => {
 // ===== 收藏夹详情 =====
 const enterFolder = (folder: API.FavoriteFolderVO) => {
   currentFolder.value = folder
+  folderDataList.value = []
+  folderTotal.value = 0
   folderSearchParams.folderId = folder.id
   folderSearchParams.current = 1
   folderSearchParams.targetType = undefined
@@ -468,15 +389,20 @@ const enterFolder = (folder: API.FavoriteFolderVO) => {
 }
 
 const backToFolderList = () => {
+  latestFolderRequest++
+  folderLoading.value = false
   currentFolder.value = null
   folderDataList.value = []
   folderTotal.value = 0
 }
 
+let latestFolderRequest = 0
 const fetchFolderData = async () => {
+  const request = ++latestFolderRequest
   folderLoading.value = true
   try {
     const res = await getMyFavorites({ ...folderSearchParams })
+    if (request !== latestFolderRequest) return
     if (res.data.code === 0 && res.data.data) {
       folderDataList.value = res.data.data.records ?? []
       folderTotal.value = res.data.data.total ?? 0
@@ -484,20 +410,16 @@ const fetchFolderData = async () => {
       message.error('获取收藏列表失败，' + res.data.message)
     }
   } catch (e: any) {
+    if (request !== latestFolderRequest) return
     message.error('请求失败：' + e.message)
   } finally {
-    folderLoading.value = false
+    if (request === latestFolderRequest) folderLoading.value = false
   }
 }
 
 const doFolderSearch = () => {
   folderSearchParams.current = 1
   fetchFolderData()
-}
-
-// ===== 资源跳转 =====
-const goToResource = (item: API.MyFavoriteVO) => {
-  goToResourceDetail(router, item)
 }
 
 // ===== 收藏夹管理 =====
@@ -509,19 +431,22 @@ const openCreateModal = () => {
   showCreateModal.value = true
 }
 
-const handleCreateFolder = async () => {
-  const name = createForm.name.trim()
+const handleQuickCreate = () => handleCreateFolder(true)
+
+const handleCreateFolder = async (quick = false) => {
+  const name = (quick ? newFolderName.value : createForm.name).trim()
   if (!name) return
   try {
     const res = await addFolder({
-      name: createForm.name,
-      description: createForm.description || undefined,
-      coverImage: createForm.coverImage || undefined,
-      isPrivate: createForm.isPrivate,
+      name,
+      description: quick ? undefined : createForm.description || undefined,
+      coverImage: quick ? undefined : createForm.coverImage || undefined,
+      isPrivate: quick ? 1 : createForm.isPrivate,
     })
     if (res.data.code === 0) {
       message.success('收藏夹创建成功')
-      showCreateModal.value = false
+      if (quick) newFolderName.value = ''
+      else showCreateModal.value = false
       fetchFolders()
     } else {
       message.error('创建失败，' + res.data.message)
@@ -586,73 +511,9 @@ onMounted(() => {
 })
 </script>
 
+<style scoped src="@/styles/account-records.css"></style>
+
 <style scoped>
-#myFavoritesPage {
-  padding-bottom: 44px;
-}
-
-.page-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 18px;
-  padding: 22px 24px;
-  border-radius: var(--az-radius-xl);
-  transition:
-    transform var(--az-duration-base) var(--az-ease-soft),
-    box-shadow var(--az-duration-base) ease;
-}
-
-.page-heading:hover {
-  transform: translateY(-4px);
-  box-shadow: var(--az-shadow-float);
-}
-
-.heading-left h2 {
-  margin: 0;
-  color: var(--az-text-primary);
-  font-size: 26px;
-  font-weight: 800;
-  letter-spacing: -0.03em;
-}
-
-.heading-desc {
-  margin: 6px 0 0;
-  color: var(--az-text-secondary);
-  font-size: 13px;
-}
-
-.heading-stat {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-}
-
-.stat-number {
-  font-size: 36px;
-  font-weight: 800;
-  color: var(--az-accent-strong);
-  letter-spacing: -0.04em;
-}
-
-.stat-label {
-  font-size: 13px;
-  color: var(--az-text-tertiary);
-}
-
-/* ===== Tabs ===== */
-.main-tabs {
-  margin-bottom: 18px;
-  padding: 18px;
-  border-radius: var(--az-radius-lg);
-  background: rgba(255, 255, 255, 0.54);
-  border: 1px solid var(--az-border-subtle);
-  box-shadow: var(--az-shadow-soft);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-}
-
-/* ===== 收藏夹网格 ===== */
 .folder-section {
   padding-top: 8px;
 }
@@ -695,7 +556,7 @@ onMounted(() => {
 .folder-card-cover {
   position: relative;
   width: 100%;
-  height: 120px;
+  height: 84px;
   overflow: hidden;
   background: linear-gradient(135deg, rgba(127, 155, 138, 0.15), rgba(138, 168, 200, 0.12));
 }
@@ -776,17 +637,9 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 18px;
-  padding: 18px 22px;
-  border-radius: var(--az-radius-xl);
-  transition:
-    transform var(--az-duration-base) var(--az-ease-soft),
-    box-shadow var(--az-duration-base) ease;
-}
-
-.folder-detail-header:hover {
-  transform: translateY(-4px);
-  box-shadow: var(--az-shadow-float);
+  margin-bottom: 10px;
+  padding: 6px 0;
+  gap: 8px;
 }
 
 .detail-header-left {
@@ -835,124 +688,6 @@ onMounted(() => {
 }
 
 /* ===== 搜索筛选 ===== */
-.filter-bar {
-  margin-bottom: 18px;
-  padding: 18px;
-  border-radius: var(--az-radius-lg);
-}
-
-/* ===== 资源列表 ===== */
-.list-container {
-  min-height: 200px;
-}
-
-.favorite-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 16px;
-}
-
-.favorite-card {
-  border-radius: var(--az-radius-lg);
-  overflow: hidden;
-  cursor: pointer;
-  transition:
-    transform var(--az-duration-base) var(--az-ease-soft),
-    box-shadow var(--az-duration-base) ease,
-    border-color var(--az-duration-base) ease;
-}
-
-.favorite-card:hover {
-  transform: translateY(-6px);
-  box-shadow: var(--az-shadow-float);
-  border-color: rgba(255, 255, 255, 0.86);
-}
-
-.card-cover {
-  position: relative;
-  width: 100%;
-  height: 220px;
-  overflow: hidden;
-  background: rgba(255, 255, 255, 0.4);
-}
-
-.cover-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  background: var(--az-surface-muted);
-}
-
-.cover-placeholder {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 36px;
-  color: var(--az-text-tertiary);
-  background: rgba(255, 255, 255, 0.3);
-}
-
-.type-badge {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  padding: 2px 10px;
-  border-radius: var(--az-radius-pill);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--az-accent-strong);
-  background: rgba(255, 255, 255, 0.85);
-  backdrop-filter: blur(8px);
-  border: 1px solid var(--az-border-subtle);
-}
-
-.folder-badge {
-  position: absolute;
-  bottom: 10px;
-  left: 10px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 10px;
-  border-radius: var(--az-radius-pill);
-  font-size: 11px;
-  color: var(--az-text-secondary);
-  background: rgba(255, 255, 255, 0.85);
-  backdrop-filter: blur(8px);
-  border: 1px solid var(--az-border-subtle);
-}
-
-.card-info {
-  padding: 14px 16px;
-}
-
-.card-title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--az-text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.card-time {
-  display: block;
-  margin-top: 6px;
-  font-size: 12px;
-  color: var(--az-text-tertiary);
-}
-
-.pagination-wrapper {
-  display: flex;
-  justify-content: center;
-  margin-top: 24px;
-  padding: 16px;
-}
-
-/* ===== 收藏夹管理弹窗 ===== */
 .folder-manage {
   padding: 4px 0;
 }
@@ -997,34 +732,22 @@ onMounted(() => {
   gap: 4px;
 }
 
+.folder-form :deep(.ant-form-item) {
+  margin-bottom: 10px;
+}
+
+.folder-form :deep(.ant-form-item-label) {
+  padding-bottom: 3px;
+}
+
 @media (max-width: 640px) {
   .folder-grid {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 12px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
   }
 
-  .favorite-grid {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 12px;
-  }
-
-  .page-heading {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 12px;
-  }
-
-  .filter-bar :deep(.ant-form) {
-    flex-direction: column;
-  }
-
-  .filter-bar :deep(.ant-form-item) {
-    width: 100%;
-  }
-
-  .filter-bar :deep(.ant-select),
-  .filter-bar :deep(.ant-input) {
-    width: 100% !important;
+  .folder-manage-item {
+    flex-wrap: wrap;
   }
 }
 </style>

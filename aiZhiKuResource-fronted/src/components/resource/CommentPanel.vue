@@ -1,7 +1,7 @@
 <template>
-  <section class="comment-section az-glass">
+  <section class="comment-section" :class="{ 'az-glass': !embedded, 'comment-embedded': embedded }">
     <div class="section-header">
-      <h3>评论</h3>
+      <h3 v-if="!embedded">评论</h3>
       <span class="comment-count">{{ total }} 条评论</span>
     </div>
 
@@ -14,7 +14,7 @@
       @submit="handleSubmitComment"
     />
 
-    <a-divider style="margin: 16px 0" />
+    <a-divider style="margin: 10px 0" />
 
     <!-- 评论列表 -->
     <div class="comment-list">
@@ -23,7 +23,7 @@
           <div v-for="comment in commentList" :key="comment.id" class="comment-item">
             <CommentItem
               :comment="comment"
-              :author-id="targetId"
+              :author-id="authorId"
               :editing-id="editingId"
               v-model:edit-text="editText"
               :edit-loading="editLoading"
@@ -61,6 +61,7 @@
                         :comment="reply"
                         :is-reply="true"
                         :parent-comment="comment"
+                        :author-id="authorId"
                         :editing-id="editingId"
                         v-model:edit-text="editText"
                         :edit-loading="editLoading"
@@ -126,7 +127,9 @@
               v-model:current="current"
               :page-size="pageSize"
               :total="total"
-              :show-total="(t: number) => `共 ${t} 条`"
+              size="small"
+              show-less-items
+              :show-size-changer="false"
               @change="fetchComments"
             />
           </div>
@@ -157,6 +160,8 @@ import CommentItem from './CommentItem.vue'
 const props = defineProps<{
   targetType: string
   targetId: string
+  authorId?: number | string
+  embedded?: boolean
 }>()
 
 const loginUserStore = useLoginUserStore()
@@ -200,7 +205,7 @@ const fetchComments = async () => {
     } as any)
     if (res.data.code === 0 && res.data.data) {
       commentList.value = res.data.data.records ?? []
-      total.value = res.data.data.total ?? 0
+      total.value = Number(res.data.data.total) || 0
       for (const c of commentList.value) {
         if (c.id && c.replies?.length) {
           repliesMap[c.id] = c.replies
@@ -304,7 +309,7 @@ const handleEditComment = async (commentId: number) => {
   const prevContent = target.content
   const prevIsEdited = target.isEdited
   target.content = newContent
-  target.isEdited = true
+  target.isEdited = 1
   editingId.value = null
   editText.value = ''
 
@@ -421,7 +426,7 @@ const loadReplies = async (comment: API.CommentVO, page = 1) => {
     } as any)
     if (res.data.code === 0 && res.data.data) {
       repliesMap[comment.id] = res.data.data.records ?? []
-      repliesTotal[comment.id] = res.data.data.total ?? 0
+      repliesTotal[comment.id] = Number(res.data.data.total) || 0
     }
   } catch {
     // ignore
@@ -441,15 +446,20 @@ onMounted(() => {
 
 <style scoped>
 .comment-section {
-  padding: 20px;
-  border-radius: 24px;
+  min-width: 0;
+  padding: 12px;
+  border-radius: 14px;
+}
+
+.comment-embedded {
+  padding: 14px 16px;
 }
 
 .section-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 16px;
+  margin-bottom: 9px;
 }
 
 .section-header h3 {
@@ -464,14 +474,10 @@ onMounted(() => {
   color: var(--az-text-tertiary);
 }
 
-.comment-list {
-  min-height: 120px;
-}
-
 .comment-item {
   display: flex;
-  gap: 12px;
-  padding: 14px 0;
+  min-width: 0;
+  padding: 10px 0;
   border-bottom: 1px solid rgba(0, 0, 0, 0.04);
 }
 
@@ -517,6 +523,8 @@ onMounted(() => {
 .reply-pagination-inner {
   display: flex;
   align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
   gap: 12px;
 }
 
@@ -533,8 +541,14 @@ onMounted(() => {
 .pagination-wrapper {
   display: flex;
   justify-content: center;
-  margin-top: 20px;
-  padding: 12px;
+  margin-top: 10px;
+}
+
+.pagination-wrapper :deep(.ant-pagination) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
 }
 
 .empty-state {
@@ -542,19 +556,19 @@ onMounted(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 40px 20px;
+  padding: 14px 6px;
   color: var(--az-text-secondary);
 }
 
 .empty-icon {
-  width: 56px;
-  height: 56px;
+  width: 34px;
+  height: 34px;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 12px;
+  margin-bottom: 6px;
   border-radius: 50%;
-  font-size: 24px;
+  font-size: 16px;
   color: var(--az-text-tertiary);
   background: rgba(255, 255, 255, 0.45);
   border: 1px solid var(--az-border-subtle);

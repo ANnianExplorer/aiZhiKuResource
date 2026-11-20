@@ -17,6 +17,7 @@
       ref="videoRef"
       controls
       class="player"
+      :poster="poster"
       playsinline
     />
   </div>
@@ -30,6 +31,7 @@ import { TRANSCODE_STATUS_MAP } from '@/constants/video'
 
 const props = defineProps<{
   playUrl?: string
+  poster?: string
   transcodeStatus?: string
   transcodeMode?: string
 }>()
@@ -84,11 +86,11 @@ onBeforeUnmount(destroyPlayer)
 
 <style scoped>
 .video-player-container {
-  width: 100%;
+  width: min(100%, calc(var(--resource-preview-height, 100vh) * 1.7778));
   aspect-ratio: 16 / 9;
-  border-radius: 22px;
+  margin-inline: auto;
   overflow: hidden;
-  background: #000;
+  background: #141c18;
   display: flex;
   align-items: center;
   justify-content: center;

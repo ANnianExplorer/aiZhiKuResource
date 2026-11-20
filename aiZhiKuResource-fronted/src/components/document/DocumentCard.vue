@@ -1,5 +1,12 @@
 <template>
-  <article class="document-card az-glass az-card-hover" @click="emit('click', document)">
+  <article
+    class="document-card az-glass az-card-hover"
+    :class="{ 'gallery-card': waterfall }"
+    :style="waterfall ? { '--gallery-cover-ratio': card.coverRatio } : undefined"
+    :tabindex="waterfall ? 0 : undefined"
+    @keydown.enter.self="emit('click', document)"
+    @click="emit('click', document)"
+  >
     <div class="card-head">
       <span class="doc-badge" :class="badgeClass">{{ formatLabel }}</span>
       <h3>{{ document.title || '未命名文档' }}</h3>
@@ -53,6 +60,7 @@ import { getDocumentCoverUrl } from '@/utils/documentCover'
 const props = withDefaults(
   defineProps<{
     document: API.DocumentVO
+    waterfall?: boolean
     showOp?: boolean
     canEdit?: boolean
     canDelete?: boolean

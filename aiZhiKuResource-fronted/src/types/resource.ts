@@ -6,6 +6,7 @@ export interface ResourceCardModel<T = API.PictureVO | API.DocumentVO | API.Vide
   title: string
   description: string
   coverUrl: string
+  coverRatio?: string | number
   category: string
   tags: string[]
   authorName: string

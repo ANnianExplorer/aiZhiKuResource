@@ -169,12 +169,13 @@ const replyTextModel = computed({
 })
 
 const showAuthorBadge = computed(
-  () => !props.isReply && props.authorId && props.comment.userId === Number(props.authorId),
+  () => props.authorId != null && props.comment.userId != null &&
+    String(props.comment.userId) === String(props.authorId),
 )
 
-const checkIsOwner = (userId?: number) => {
+const checkIsOwner = (userId?: number | string) => {
   const uid = loginUserStore.loginUser.id
-  return uid && userId && Number(userId) === Number(uid)
+  return uid != null && userId != null && String(userId) === String(uid)
 }
 
 const checkCanEdit = (comment: API.CommentVO) => {
@@ -207,8 +208,13 @@ const onSubmitReplyClick = () => {
 <style scoped>
 .comment-main {
   display: flex;
-  gap: 12px;
+  gap: 8px;
   width: 100%;
+  min-width: 0;
+}
+
+.comment-main > :deep(.ant-avatar) {
+  flex-shrink: 0;
 }
 
 .comment-body {
@@ -222,6 +228,7 @@ const onSubmitReplyClick = () => {
   gap: 8px;
   margin-bottom: 6px;
   flex-wrap: wrap;
+  overflow-wrap: anywhere;
 }
 
 .comment-author {
@@ -243,6 +250,7 @@ const onSubmitReplyClick = () => {
   font-size: 12px;
   color: var(--az-text-tertiary);
   margin-bottom: 4px;
+  overflow-wrap: anywhere;
 }
 
 .reply-target {
@@ -259,7 +267,7 @@ const onSubmitReplyClick = () => {
   font-size: 14px;
   line-height: 1.6;
   color: var(--az-text-primary);
-  word-break: break-word;
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
@@ -277,7 +285,8 @@ const onSubmitReplyClick = () => {
 
 .comment-actions {
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   margin-top: 8px;
 }
 

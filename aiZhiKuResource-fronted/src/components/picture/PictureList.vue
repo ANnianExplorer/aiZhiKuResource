@@ -1,89 +1,96 @@
 <template>
   <div class="picture-list">
     <!-- 图片列表 -->
-    <a-list
-      :grid="{ gutter: 20, xs: 1, sm: 2, md: 2, lg: 3, xl: 4, xxl: 4 }"
-      :data-source="resourceList"
+    <ResourceListLayout
+      :items="resourceList"
+      :waterfall="waterfall"
       :loading="loading"
     >
-      <template #renderItem="{ item: resource }">
-        <a-list-item style="padding: 0">
-          <article class="resource-card az-glass az-card-hover" @click="doClickPicture(resource.raw)">
-            <div class="cover-wrap">
-              <img
-                :alt="resource.title"
-                :src="resource.coverUrl"
-                loading="lazy"
-              />
-              <div class="cover-gradient"></div>
-              <div class="type-pill">{{ resourceTypeMap[resource.type] }}</div>
-              <div class="meta-pill">{{ resource.metaText }}</div>
-              <div class="cover-info">
-                <h3>{{ resource.title }}</h3>
-                <p>{{ resource.description }}</p>
-              </div>
+      <template #default="{ item: resource }">
+        <article
+          class="resource-card az-glass az-card-hover"
+          :class="{ 'gallery-card': waterfall }"
+          :style="waterfall ? { '--gallery-cover-ratio': resource.coverRatio } : undefined"
+          :tabindex="waterfall ? 0 : undefined"
+          @keydown.enter.self="doClickPicture(resource.raw)"
+          @click="doClickPicture(resource.raw)"
+        >
+          <div class="cover-wrap">
+            <img
+              :alt="resource.title"
+              :src="resource.coverUrl"
+              loading="lazy"
+            />
+            <div class="cover-gradient"></div>
+            <div class="type-pill">{{ resourceTypeMap[resource.type] }}</div>
+            <div class="meta-pill">{{ resource.metaText }}</div>
+            <div class="cover-info">
+              <h3>{{ resource.title }}</h3>
+              <p>{{ resource.description }}</p>
             </div>
+          </div>
 
-            <div class="card-body">
-              <div class="author-line">
-                <a-avatar :size="28" :src="resource.authorAvatar" />
-                <span class="author-name">{{ resource.authorName }}</span>
-                <div v-if="showOp" class="card-actions" @click.stop>
-                  <a-tooltip title="搜索" v-if="canSearch">
-                    <button class="action-btn" @click="doSearch(resource.raw, $event)">
-                      <SearchOutlined />
+          <div class="card-body">
+            <h3 v-if="waterfall" class="gallery-title">{{ resource.title }}</h3>
+            <div class="author-line">
+              <a-avatar :size="28" :src="resource.authorAvatar" />
+              <span class="author-name">{{ resource.authorName }}</span>
+              <div v-if="showOp" class="card-actions" @click.stop>
+                <a-tooltip title="搜索" v-if="canSearch">
+                  <button class="action-btn" @click="doSearch(resource.raw, $event)">
+                    <SearchOutlined />
+                  </button>
+                </a-tooltip>
+                <a-tooltip title="分享">
+                  <button class="action-btn" @click="doShare(resource.raw, $event)">
+                    <ShareAltOutlined />
+                  </button>
+                </a-tooltip>
+                <a-tooltip v-if="canEdit" title="编辑">
+                  <button class="action-btn" @click="doEdit(resource.raw, $event)">
+                    <EditOutlined />
+                  </button>
+                </a-tooltip>
+                <a-popconfirm
+                  v-if="canDelete"
+                  title="确定要删除该图片吗？"
+                  ok-text="确定"
+                  cancel-text="取消"
+                  @confirm="doDelete(resource.raw)"
+                >
+                  <a-tooltip title="删除">
+                    <button class="action-btn danger" @click="$event.stopPropagation()">
+                      <DeleteOutlined />
                     </button>
                   </a-tooltip>
-                  <a-tooltip title="分享">
-                    <button class="action-btn" @click="doShare(resource.raw, $event)">
-                      <ShareAltOutlined />
-                    </button>
-                  </a-tooltip>
-                  <a-tooltip v-if="canEdit" title="编辑">
-                    <button class="action-btn" @click="doEdit(resource.raw, $event)">
-                      <EditOutlined />
-                    </button>
-                  </a-tooltip>
-                  <a-popconfirm
-                    v-if="canDelete"
-                    title="确定要删除该图片吗？"
-                    ok-text="确定"
-                    cancel-text="取消"
-                    @confirm="doDelete(resource.raw)"
-                  >
-                    <a-tooltip title="删除">
-                      <button class="action-btn danger" @click="$event.stopPropagation()">
-                        <DeleteOutlined />
-                      </button>
-                    </a-tooltip>
-                  </a-popconfirm>
-                </div>
-              </div>
-              <div class="tag-line">
-                <span v-if="isCategoryEnabled(resource.raw.categoryId) && resource.category" class="category-tag">
-                  <svg class="tag-icon" viewBox="0 0 1024 1024" width="12" height="12">
-                    <path d="M512 64L960 512l-448 448L64 512 512 64z m0 134.4L198.4 512 512 825.6 825.6 512 512 198.4z" fill="currentColor"/>
-                    <path d="M512 384a128 128 0 1 0 0 256 128 128 0 0 0 0-256z" fill="currentColor"/>
-                  </svg>
-                  {{ resource.category }}
-                </span>
-                <span v-for="tag in resource.tags.slice(0, 3)" :key="tag" class="tag-item">
-                  <svg class="tag-icon" viewBox="0 0 1024 1024" width="10" height="10">
-                    <path d="M878.4 107.2H618c-22.4 0-44 9.6-59.2 24.8L145.6 545.6c-32 32-32 83.2 0 115.2l276 276c32 32 83.2 32 115.2 0l413.6-413.6c15.2-15.2 24.8-36.8 24.8-59.2V169.6c0-34.4-28-62.4-62.4-62.4zM704 352a96 96 0 1 1 0-192 96 96 0 0 1 0 192z" fill="currentColor"/>
-                  </svg>
-                  {{ tag }}
-                </span>
+                </a-popconfirm>
               </div>
             </div>
-          </article>
-        </a-list-item>
+            <div class="tag-line">
+              <span v-if="isCategoryEnabled(resource.raw.categoryId) && resource.category" class="category-tag">
+                <svg class="tag-icon" viewBox="0 0 1024 1024" width="12" height="12">
+                  <path d="M512 64L960 512l-448 448L64 512 512 64z m0 134.4L198.4 512 512 825.6 825.6 512 512 198.4z" fill="currentColor"/>
+                  <path d="M512 384a128 128 0 1 0 0 256 128 128 0 0 0 0-256z" fill="currentColor"/>
+                </svg>
+                {{ resource.category }}
+              </span>
+              <span v-for="tag in resource.tags.slice(0, 3)" :key="tag" class="tag-item">
+                <svg class="tag-icon" viewBox="0 0 1024 1024" width="10" height="10">
+                  <path d="M878.4 107.2H618c-22.4 0-44 9.6-59.2 24.8L145.6 545.6c-32 32-32 83.2 0 115.2l276 276c32 32 83.2 32 115.2 0l413.6-413.6c15.2-15.2 24.8-36.8 24.8-59.2V169.6c0-34.4-28-62.4-62.4-62.4zM704 352a96 96 0 1 1 0-192 96 96 0 0 1 0 192z" fill="currentColor"/>
+                </svg>
+                {{ tag }}
+              </span>
+            </div>
+          </div>
+        </article>
       </template>
-    </a-list>
+    </ResourceListLayout>
     <ShareModal ref="shareModalRef" title="分享资源" :link="shareLink || ''" />
   </div>
 </template>
 
 <script setup lang="ts">
+import ResourceListLayout from '@/components/resource/ResourceListLayout.vue'
 import { useRouter } from 'vue-router'
 import {
   DeleteOutlined,
@@ -130,6 +137,7 @@ onMounted(() => {
 interface Props {
   dataList?: API.PictureVO[]
   loading?: boolean
+  waterfall?: boolean
   showOp?: boolean
   canSearch?: boolean
   canEdit?: boolean

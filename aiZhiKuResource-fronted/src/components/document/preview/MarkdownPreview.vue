@@ -56,11 +56,14 @@ watch(() => props.content, render, { immediate: true })
 
 <style scoped>
 .markdown-preview {
-  padding: 24px;
+  padding: var(--document-reading-padding, clamp(16px, 3.6vw, 38px));
   color: var(--az-text-primary);
+  font-size: var(--document-reading-font, 14px);
   line-height: 1.75;
   overflow: auto;
-  max-height: 72vh;
+  max-height: var(--resource-preview-height, 72vh);
+  scrollbar-gutter: stable;
+  overflow-wrap: anywhere;
 }
 
 .markdown-preview :deep(h1),
@@ -68,6 +71,26 @@ watch(() => props.content, render, { immediate: true })
 .markdown-preview :deep(h3) {
   margin-top: 1.2em;
   letter-spacing: -0.02em;
+}
+
+.markdown-preview :deep(> :first-child) {
+  margin-top: 0;
+}
+
+.markdown-preview :deep(img) {
+  max-width: 100%;
+  height: auto;
+}
+
+.markdown-preview :deep(p),
+.markdown-preview :deep(li) {
+  max-inline-size: 76ch;
+}
+
+.markdown-preview :deep(table) {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 .markdown-preview :deep(pre) {

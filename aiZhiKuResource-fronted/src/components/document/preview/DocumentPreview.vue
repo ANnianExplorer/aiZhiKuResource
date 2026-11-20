@@ -1,128 +1,91 @@
 <template>
-  <div class="doc-preview-wrap">
-    <div v-if="loading" class="preview-loading">
-      <a-spin tip="加载预览中..." />
+  <DocumentPreviewContent v-bind="contentProps" @download="emit('download')" />
+  <a-modal
+    v-model:open="readerOpen"
+    :title="title || '文档阅读'"
+    width="min(1200px, calc(100vw - 20px))"
+    :footer="null"
+    centered
+    destroy-on-close
+  >
+    <div v-if="readerOpen" class="document-reader" aria-label="放大后的文档预览">
+      <DocumentPreviewContent v-bind="contentProps" @download="emit('download')" />
     </div>
-
-    <iframe
-      v-else-if="usesCiPreview && ciPreviewSrc"
-      :src="ciPreviewSrc"
-      class="preview-iframe"
-      allow="fullscreen"
-      :title="`${(format || '文档').toUpperCase()} 预览`"
-    />
-
-    <div v-else-if="usesCiPreview" class="preview-unsupported">
-      <FileOutlined class="unsupported-icon" />
-      <p>{{ (format || '文档').toUpperCase() }} 预览加载失败</p>
-      <a-button type="primary" shape="round" @click="emit('download')">下载文件</a-button>
-    </div>
-
-    <MarkdownPreview v-else-if="isMd" :content="textContent" />
-
-    <pre v-else-if="isTxt" class="txt-preview">{{ textContent }}</pre>
-
-    <div v-else class="preview-unsupported">
-      <FileOutlined class="unsupported-icon" />
-      <p>{{ (format || '未知').toUpperCase() }} 格式暂不支持在线预览</p>
-      <a-button type="primary" shape="round" @click="emit('download')">下载文件</a-button>
-    </div>
-  </div>
+  </a-modal>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import { FileOutlined } from '@ant-design/icons-vue'
-import MarkdownPreview from './MarkdownPreview.vue'
+import { computed, ref, watch } from 'vue'
+import DocumentPreviewContent from './DocumentPreviewContent.vue'
 
 const props = defineProps<{
-  /** 预览 URL（来自 GET /document/preview/url） */
   previewUrl?: string
   format?: string
   title?: string
 }>()
+const emit = defineEmits<{ download: [] }>()
 
-const emit = defineEmits<{
-  download: []
-}>()
-
+const readerOpen = ref(false)
 const loading = ref(false)
 const textContent = ref('')
+const textFailure = '预览加载失败，请尝试下载文件查看。'
 
-const normalizedFormat = computed(() => (props.format || '').toLowerCase())
+const kind = computed<'embed' | 'markdown' | 'text' | 'unsupported'>(() => {
+  const format = props.format?.toLowerCase() ?? ''
+  if (['pdf', 'doc', 'docx'].includes(format)) return 'embed'
+  if (format === 'md' || format === 'markdown') return 'markdown'
+  if (format === 'txt') return 'text'
+  return 'unsupported'
+})
 
-const isPdf = computed(() => normalizedFormat.value === 'pdf')
-const isMd = computed(() => ['md', 'markdown'].includes(normalizedFormat.value))
-const isTxt = computed(() => normalizedFormat.value === 'txt')
-const isOffice = computed(() => ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'].includes(normalizedFormat.value))
-const usesCiPreview = computed(() => isPdf.value || isOffice.value)
+const contentProps = computed(() => ({
+  kind: kind.value,
+  previewUrl: props.previewUrl,
+  format: props.format?.toUpperCase() || '文档',
+  loading: loading.value,
+  text: textContent.value,
+}))
 
-const ciPreviewSrc = computed(() => props.previewUrl || '')
-
-const loadTextContent = async () => {
-  if (!isMd.value && !isTxt.value) return
-  if (!props.previewUrl) {
-    textContent.value = '预览加载失败，请尝试下载文件查看。'
-    return
-  }
-  loading.value = true
-  try {
-    const res = await fetch(props.previewUrl)
-    textContent.value = await res.text()
-  } catch {
-    textContent.value = '预览加载失败，请尝试下载文件查看。'
-  } finally {
-    loading.value = false
-  }
+const openReader = () => {
+  if (props.previewUrl && kind.value !== 'unsupported') readerOpen.value = true
 }
 
-watch(() => props.previewUrl, loadTextContent)
-onMounted(loadTextContent)
+defineExpose({ openReader })
+
+watch([() => props.previewUrl, kind], async ([url, previewKind], _, onCleanup) => {
+  if (previewKind !== 'markdown' && previewKind !== 'text') {
+    loading.value = false
+    return
+  }
+  if (!url) {
+    loading.value = false
+    textContent.value = textFailure
+    return
+  }
+
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  loading.value = true
+  try {
+    const res = await fetch(url, { signal: controller.signal })
+    if (!res.ok) throw new Error('文档预览请求失败')
+    const text = await res.text()
+    if (!controller.signal.aborted) textContent.value = text
+  } catch {
+    if (!controller.signal.aborted) textContent.value = textFailure
+  } finally {
+    if (!controller.signal.aborted) loading.value = false
+  }
+}, { immediate: true })
 </script>
 
 <style scoped>
-@import '../document.css';
-
-.doc-preview-wrap {
-  min-height: 420px;
-  border-radius: 24px;
+.document-reader {
+  --resource-preview-height: 76svh;
+  --document-reading-padding: clamp(16px, 5vw, 58px);
+  --document-reading-font: 16px;
+  border: 1px solid #d6dfd7;
+  border-radius: 8px;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.5);
-  border: 1px solid var(--az-border-subtle);
-}
-
-.preview-iframe {
-  width: 100%;
-  min-height: 72vh;
-  border: none;
-  animation: az-fade-in 400ms var(--az-ease-soft);
-}
-
-.preview-loading,
-.preview-unsupported {
-  min-height: 420px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  color: var(--az-text-secondary);
-}
-
-.unsupported-icon {
-  font-size: 42px;
-  color: var(--az-accent);
-}
-
-.txt-preview {
-  margin: 0;
-  padding: 24px;
-  max-height: 72vh;
-  overflow: auto;
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 13px;
-  line-height: 1.7;
 }
 </style>

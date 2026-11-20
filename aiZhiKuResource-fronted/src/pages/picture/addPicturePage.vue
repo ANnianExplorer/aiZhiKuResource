@@ -1,19 +1,15 @@
 <template>
-  <div id="addPicturePage" class="az-page">
-    <section class="upload-hero az-glass">
-      <div>
-        <span class="az-pill">{{ route.query.id ? '编辑资源' : '创作上传' }}</span>
-        <h2>{{ route.query.id ? '完善这张图片的资源信息' : '上传一个新的图片' }}</h2>
+  <div id="addPicturePage" class="az-page resource-editor">
+    <header class="upload-hero">
+      <div class="editor-heading">
+        <span class="editor-kind-icon" aria-hidden="true"><PictureOutlined /></span>
+        <h1>{{ route.query.id ? '编辑图片' : '上传图片' }}</h1>
       </div>
-      <a-button shape="round" @click="goBack">返回上一页</a-button>
-    </section>
-
-    <div class="section-divider">
-      <svg viewBox="0 0 1440 60" preserveAspectRatio="none" class="wave-svg">
-        <path d="M0,30 C240,50 480,10 720,25 C960,40 1200,15 1440,30 L1440,60 L0,60 Z" class="wave-1" />
-        <path d="M0,35 C300,55 600,20 900,35 C1100,48 1300,25 1440,38 L1440,60 L0,60 Z" class="wave-2" />
-      </svg>
-    </div>
+      <a-button class="editor-back" @click="goBack">
+        <template #icon><ArrowLeftOutlined /></template>
+        返回
+      </a-button>
+    </header>
 
     <UploadTargetFloat
       resource-label="图片"
@@ -25,7 +21,7 @@
     <section class="upload-workspace">
       <div class="upload-card az-glass">
         <div class="panel-title">
-          <span>Step 01</span>
+          <CloudUploadOutlined aria-hidden="true" />
           <strong>选择上传方式</strong>
         </div>
         <a-tabs v-model:activeKey="uploadType">
@@ -40,10 +36,11 @@
 
       <div class="form-card az-glass">
         <div class="panel-title">
-          <span>Step 02</span>
+          <FormOutlined aria-hidden="true" />
           <strong>整理资源信息</strong>
         </div>
         <div v-if="!picture" class="empty-form-tip">
+          <FileAddOutlined aria-hidden="true" />
           <h3>上传成功后继续编辑</h3>
           <p>图片上传后会在这里填写名称、简介、分类和标签。</p>
         </div>
@@ -87,6 +84,7 @@
               <a-tree-select
                 v-model:value="pictureForm.categoryId"
                 :tree-data="categoryTreeForSelect"
+                tree-icon
                 placeholder="请选择分类"
                 allow-clear
                 tree-default-expand-all
@@ -121,7 +119,7 @@
               <p v-if="visibilityHint" class="visibility-hint">{{ visibilityHint }}</p>
             </a-form-item>
             <a-form-item>
-              <a-button type="primary" html-type="submit" block>
+              <a-button type="primary" html-type="submit" class="editor-save"><SaveOutlined aria-hidden="true" />
                 {{ route.query.id ? '保存修改' : '创建资源' }}
               </a-button>
             </a-form-item>
@@ -144,6 +142,7 @@ import VisibilityConfirmModal from '@/components/workflow/VisibilityConfirmModal
 import ImageOutPainting from '@/components/picture/outpainting/ImageOutPaintingModal.vue'
 import ImageCropperNew from '@/components/picture/cropper/ImageCropperNew.vue'
 import UrlPictureUpload from '@/components/picture/upload/URLPictureUpload.vue'
+import ResourceFilterIcon from '@/components/tag/ResourceFilterIcon.vue'
 import TagSelector from '@/components/tag/TagSelector.vue'
 import UploadTargetFloat from '@/components/upload/UploadTargetFloat.vue'
 import { MAX_TAGS_PER_RESOURCE } from '@/constants/tag'
@@ -152,6 +151,7 @@ import {
   getPictureVisibilityOptions,
   normalizePictureVisibility,
 } from '@/constants/picture'
+import '@/styles/resource-editor.css'
 import { computed, h, onMounted, reactive, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import router from '@/router'
@@ -162,7 +162,7 @@ import { useRoute } from 'vue-router'
 import { useLoginUserStore } from '@/stores/useLoginUserStore'
 import ACCESS_ENUM from '@/access/accessEnum'
 import { getSpaceVoById } from '@/api/spaceController'
-import { EditOutlined, FullscreenOutlined, GlobalOutlined, TeamOutlined, LockOutlined } from '@ant-design/icons-vue'
+import { ArrowLeftOutlined, CloudUploadOutlined, FormOutlined, FileAddOutlined, PictureOutlined, SaveOutlined, EditOutlined, FullscreenOutlined, GlobalOutlined, TeamOutlined, LockOutlined } from '@ant-design/icons-vue'
 import { SPACE_TYPE_ENUM } from '@/constants/space'
 
 const loginUserStore = useLoginUserStore()
@@ -314,10 +314,10 @@ const selectedTagNames = ref<string[]>([])
 /** 将 CategoryUserVO 树转换为 a-tree-select 所需格式（value = 分类 ID） */
 const buildTreeSelectData = (nodes: API.CategoryUserVO[]): any[] =>
   nodes.map((node) => {
-    const iconPart = node.icon ? `${node.icon} ` : ''
     const countPart = node.resourceCount != null && node.resourceCount > 0 ? ` (${node.resourceCount})` : ''
     return {
-      title: `${iconPart}${node.name}${countPart}`,
+      title: `${node.name}${countPart}`,
+      icon: () => h(ResourceFilterIcon, { kind: 'category', name: node.name, icon: node.icon }),
       value: node.id,
       key: node.id,
       children: node.children?.length ? buildTreeSelectData(node.children) : undefined,
@@ -430,206 +430,3 @@ onMounted(async () => {
   isInitializing.value = false
 })
 </script>
-
-<style scoped>
-#addPicturePage {
-  padding-bottom: 44px;
-}
-
-.section-divider {
-  width: 100%;
-  height: 50px;
-  overflow: hidden;
-  margin: -4px 0 10px;
-}
-.wave-svg {
-  width: 100%;
-  height: 100%;
-  animation: waveDrift 6s ease-in-out infinite alternate;
-}
-.wave-1 { fill: rgba(127,155,138,0.14); }
-.wave-2 { fill: rgba(181,166,203,0.10); }
-@keyframes waveDrift {
-  0% { transform: translateX(0) scaleY(1); }
-  100% { transform: translateX(2%) scaleY(0.92); }
-}
-
-.upload-hero,
-.upload-card,
-.form-card {
-  border-radius: 32px;
-  transition:
-    transform 320ms var(--az-ease-soft),
-    box-shadow 320ms ease,
-    border-color 320ms ease;
-}
-
-.upload-hero:hover,
-.upload-card:hover,
-.form-card:hover {
-  transform: translateY(-4px);
-  border-color: rgba(255, 255, 255, 0.9);
-  box-shadow: var(--az-shadow-float);
-}
-
-.upload-hero {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 24px;
-  padding: 34px;
-}
-
-.upload-hero h1 {
-  margin: 18px 0 12px;
-  color: var(--az-text-primary);
-  font-size: clamp(32px, 4vw, 52px);
-  line-height: 1.08;
-  letter-spacing: -0.05em;
-}
-
-.upload-hero p {
-  max-width: 720px;
-  margin: 0;
-  color: var(--az-text-secondary);
-  line-height: 1.8;
-}
-
-.space-target {
-  margin-left: auto;
-  color: var(--az-text-secondary);
-}
-
-.space-target a {
-  color: var(--az-accent-strong);
-  font-weight: 700;
-}
-
-.upload-workspace {
-  display: grid;
-  grid-template-columns: minmax(360px, 1.1fr) minmax(320px, 0.9fr);
-  gap: 20px;
-}
-
-.upload-card,
-.form-card {
-  padding: 22px;
-}
-
-.panel-title {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-bottom: 18px;
-}
-
-.panel-title span {
-  color: var(--az-text-tertiary);
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-
-.panel-title strong {
-  color: var(--az-text-primary);
-  font-size: 20px;
-}
-
-#addPicturePage .edit-bar {
-  margin-bottom: 18px;
-}
-
-.empty-form-tip {
-  min-height: 320px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding: 28px;
-  border: 1px dashed var(--az-border-subtle);
-  border-radius: 24px;
-  color: var(--az-text-secondary);
-  background: rgba(255, 255, 255, 0.34);
-}
-
-.empty-form-tip h3 {
-  margin: 0 0 8px;
-  color: var(--az-text-primary);
-}
-
-.visibility-hint {
-  margin: 10px 0 0;
-  color: var(--az-text-tertiary);
-  font-size: 12px;
-  line-height: 1.6;
-}
-
-.visibility-status-card {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 16px 18px;
-  margin-bottom: 14px;
-  border-radius: 16px;
-  border: 1px solid;
-  transition: all 0.3s ease;
-}
-
-.visibility-status-card .status-icon {
-  font-size: 28px;
-  flex-shrink: 0;
-}
-
-.visibility-status-card .status-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.visibility-status-card .status-text strong {
-  font-size: 16px;
-  font-weight: 700;
-}
-
-.visibility-status-card .status-text span {
-  font-size: 12px;
-  color: inherit;
-  opacity: 0.75;
-}
-
-/* 公开分享 — 橙色警示 */
-.card-shared {
-  background: linear-gradient(135deg, rgba(250, 140, 22, 0.12), rgba(250, 173, 20, 0.06));
-  border-color: rgba(250, 140, 22, 0.35);
-  color: #ad4e00;
-}
-
-/* 团队可见 — 蓝色 */
-.card-team {
-  background: linear-gradient(135deg, rgba(72, 124, 199, 0.1), rgba(72, 124, 199, 0.04));
-  border-color: rgba(72, 124, 199, 0.3);
-  color: #1f5a7a;
-}
-
-/* 仅自己 — 灰色 */
-.card-private {
-  background: linear-gradient(135deg, rgba(150, 150, 150, 0.08), rgba(150, 150, 150, 0.03));
-  border-color: rgba(150, 150, 150, 0.25);
-  color: #555;
-}
-
-
-@media (max-width: 960px) {
-  .upload-hero {
-    flex-direction: column;
-  }
-
-  .upload-workspace {
-    grid-template-columns: 1fr;
-  }
-
-  .space-target {
-    margin-left: 0;
-  }
-}
-</style>

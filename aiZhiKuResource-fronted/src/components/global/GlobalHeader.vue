@@ -1,7 +1,7 @@
 <template>
   <div class="global-header-root">
     <div class="global-header">
-      <RouterLink to="/" class="brand">
+      <RouterLink to="/" class="brand" aria-label="aiZhiKu 主页">
         <span class="brand-mark">
           <img class="logo" src="/logo.png" alt="logo" />
         </span>
@@ -11,17 +11,25 @@
         </span>
       </RouterLink>
 
-      <nav class="nav-links">
+      <nav class="nav-links" aria-label="主导航">
         <template v-for="item in visibleNavItems" :key="item.path">
           <a-dropdown v-if="item.children" trigger="hover">
-            <button class="nav-item" :class="{ active: isActive(item.path) }">
+            <button
+              class="nav-item"
+              :aria-label="item.label"
+              :class="{ active: isActive(item.path) }"
+            >
               <component :is="item.icon" />
               <span>{{ item.label }}</span>
               <CaretDownOutlined class="nav-sub-arrow" />
             </button>
             <template #overlay>
-              <a-menu @click="({ key }) => router.push(key as string)">
-                <a-menu-item v-for="child in item.children" :key="child.path">
+              <a-menu>
+                <a-menu-item
+                  v-for="child in item.children"
+                  :key="child.path"
+                  @click="router.push(child.path)"
+                >
                   <component :is="child.icon" />
                   <span>{{ child.label }}</span>
                 </a-menu-item>
@@ -31,6 +39,7 @@
           <button
             v-else
             class="nav-item"
+            :aria-label="item.label"
             :class="{ active: isActive(item.path), disabled: item.disabled }"
             @click="handleNavClick(item)"
           >
@@ -41,9 +50,47 @@
       </nav>
 
       <div class="header-actions">
-        <a-button type="primary" shape="round" @click="router.push('/about')">
+        <a-button class="desktop-about" type="primary" shape="round" @click="router.push('/about')">
           关于平台介绍
         </a-button>
+
+        <a-dropdown
+          v-model:open="mobileMenuOpen"
+          :trigger="['click']"
+          placement="bottomRight"
+          overlay-class-name="mobile-nav-overlay"
+        >
+          <button
+            class="mobile-nav-toggle"
+            type="button"
+            aria-label="主导航菜单"
+            aria-haspopup="menu"
+            :aria-expanded="mobileMenuOpen"
+          >
+            <MenuOutlined aria-hidden="true" />
+          </button>
+          <template #overlay>
+            <a-menu @click="mobileMenuOpen = false">
+              <template v-for="item in visibleNavItems" :key="item.path">
+                <a-menu-item-group v-if="item.children" :title="item.label">
+                  <a-menu-item
+                    v-for="child in item.children"
+                    :key="child.path"
+                    @click="router.push(child.path)"
+                  >
+                    <component :is="child.icon" />
+                    <span>{{ child.label }}</span>
+                  </a-menu-item>
+                </a-menu-item-group>
+                <a-menu-item v-else :key="item.path" @click="handleNavClick(item)">
+                  <component :is="item.icon" />
+                  <span>{{ item.label }}</span>
+                </a-menu-item>
+              </template>
+              <a-menu-item key="/about" @click="router.push('/about')">关于平台介绍</a-menu-item>
+            </a-menu>
+          </template>
+        </a-dropdown>
 
         <a-dropdown v-if="loginUserStore.loginUser.id" trigger="click">
           <a-tooltip
@@ -52,15 +99,24 @@
             placement="bottom"
             color="#ff4d4f"
           >
-            <button class="user-chip password-reset-btn">
+            <button
+              class="user-chip password-reset-btn"
+              type="button"
+              aria-label="账号菜单，请修改默认密码"
+            >
               <a-avatar :src="loginUserStore.loginUser.userAvatar" />
-              <span>{{ loginUserStore.loginUser.userName ?? '未登录' }}</span>
+              <span class="user-name">{{ loginUserStore.loginUser.userName ?? '未登录' }}</span>
               <ExclamationCircleFilled class="password-reset-icon" />
             </button>
           </a-tooltip>
-          <button v-else class="user-chip">
+          <button
+            v-else
+            class="user-chip"
+            type="button"
+            :aria-label="'账号菜单 ' + (loginUserStore.loginUser.userName ?? '')"
+          >
             <a-avatar :src="loginUserStore.loginUser.userAvatar" />
-            <span>{{ loginUserStore.loginUser.userName ?? '未登录' }}</span>
+            <span class="user-name">{{ loginUserStore.loginUser.userName ?? '未登录' }}</span>
           </button>
           <template #overlay>
             <a-menu>
@@ -111,8 +167,11 @@
             <h3 class="profile-username">{{ loginUserStore.loginUser.userName }}</h3>
             <p class="profile-account">@{{ loginUserStore.loginUser.userAccount }}</p>
             <div v-if="loginUserStore.loginUser.createTime" class="profile-join-info">
-              <span>加入于 {{ new Date(loginUserStore.loginUser.createTime).toLocaleDateString() }}</span>
-              <br>
+              <span
+                >加入于
+                {{ new Date(loginUserStore.loginUser.createTime).toLocaleDateString() }}</span
+              >
+              <br />
               <span class="profile-join-days">已经在这里生活过 {{ joinDays }} 天 🎉</span>
             </div>
           </div>
@@ -124,14 +183,24 @@
               <!-- 手机号 -->
               <div class="credential-item">
                 <div class="credential-icon phone-icon">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <rect x="5" y="2" width="14" height="20" rx="3"/>
-                    <circle cx="12" cy="18" r="1" fill="currentColor" stroke="none"/>
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                  >
+                    <rect x="5" y="2" width="14" height="20" rx="3" />
+                    <circle cx="12" cy="18" r="1" fill="currentColor" stroke="none" />
                   </svg>
                 </div>
                 <div class="credential-info">
                   <span class="credential-label">手机号</span>
-                  <span class="credential-value" :class="{ bound: hasCredential(CREDENTIAL_TYPE_ENUM.PHONE) }">
+                  <span
+                    class="credential-value"
+                    :class="{ bound: hasCredential(CREDENTIAL_TYPE_ENUM.PHONE) }"
+                  >
                     {{ getCredentialDisplay(CREDENTIAL_TYPE_ENUM.PHONE) }}
                   </span>
                 </div>
@@ -150,14 +219,24 @@
               <!-- 邮箱 -->
               <div class="credential-item">
                 <div class="credential-icon email-icon">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <rect x="2" y="4" width="20" height="16" rx="2"/>
-                    <polyline points="2,4 12,13 22,4"/>
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                  >
+                    <rect x="2" y="4" width="20" height="16" rx="2" />
+                    <polyline points="2,4 12,13 22,4" />
                   </svg>
                 </div>
                 <div class="credential-info">
                   <span class="credential-label">邮箱</span>
-                  <span class="credential-value" :class="{ bound: hasCredential(CREDENTIAL_TYPE_ENUM.EMAIL) }">
+                  <span
+                    class="credential-value"
+                    :class="{ bound: hasCredential(CREDENTIAL_TYPE_ENUM.EMAIL) }"
+                  >
                     {{ getCredentialDisplay(CREDENTIAL_TYPE_ENUM.EMAIL) }}
                   </span>
                 </div>
@@ -176,18 +255,34 @@
               <!-- 微信 -->
               <div class="credential-item">
                 <div class="credential-icon wechat-icon">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/>
-                    <path d="M15.5 7.5c3.2 0 5.5 2.1 5.5 4.8 0 1.4-.6 2.6-1.6 3.5l1.6 3-3.3-1.2a6 6 0 0 1-2.2.4c-3.2 0-5.5-2.1-5.5-4.8"/>
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                  >
+                    <path d="M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" />
+                    <path
+                      d="M15.5 7.5c3.2 0 5.5 2.1 5.5 4.8 0 1.4-.6 2.6-1.6 3.5l1.6 3-3.3-1.2a6 6 0 0 1-2.2.4c-3.2 0-5.5-2.1-5.5-4.8"
+                    />
                   </svg>
                 </div>
                 <div class="credential-info">
                   <span class="credential-label">微信</span>
-                  <span class="credential-value" :class="{ bound: hasCredential(CREDENTIAL_TYPE_ENUM.WECHAT_MP) }">
+                  <span
+                    class="credential-value"
+                    :class="{ bound: hasCredential(CREDENTIAL_TYPE_ENUM.WECHAT_MP) }"
+                  >
                     {{ getCredentialDisplay(CREDENTIAL_TYPE_ENUM.WECHAT_MP) }}
                   </span>
                 </div>
-                <button v-if="hasCredential(CREDENTIAL_TYPE_ENUM.WECHAT_MP)" class="credential-unbind-btn" @click="handleUnbind(CREDENTIAL_TYPE_ENUM.WECHAT_MP)">
+                <button
+                  v-if="hasCredential(CREDENTIAL_TYPE_ENUM.WECHAT_MP)"
+                  class="credential-unbind-btn"
+                  @click="handleUnbind(CREDENTIAL_TYPE_ENUM.WECHAT_MP)"
+                >
                   解绑
                 </button>
                 <button v-else class="credential-bind-btn" @click="router.push('/user/bindwechat')">
@@ -202,10 +297,18 @@
         <div class="profile-right">
           <a-form :model="updateUserForm" layout="vertical">
             <a-form-item label="账号名">
-              <a-input v-model:value="updateUserForm.userAccount" placeholder="请输入账号名" size="large" />
+              <a-input
+                v-model:value="updateUserForm.userAccount"
+                placeholder="请输入账号名"
+                size="large"
+              />
             </a-form-item>
             <a-form-item label="用户名">
-              <a-input v-model:value="updateUserForm.userName" placeholder="请输入用户名" size="large" />
+              <a-input
+                v-model:value="updateUserForm.userName"
+                placeholder="请输入用户名"
+                size="large"
+              />
             </a-form-item>
             <a-form-item label="头像">
               <div class="avatar-edit-row">
@@ -234,11 +337,17 @@
               </div>
             </a-form-item>
             <a-form-item label="简介">
-              <a-textarea v-model:value="updateUserForm.userProfile" placeholder="请输入简介" :rows="3" />
+              <a-textarea
+                v-model:value="updateUserForm.userProfile"
+                placeholder="请输入简介"
+                :rows="3"
+              />
             </a-form-item>
 
             <a-divider style="margin: 16px 0">
-              <span v-if="needResetPassword" style="color: #ff4d4f; font-weight: bold">⚠️ 请修改默认密码</span>
+              <span v-if="needResetPassword" style="color: #ff4d4f; font-weight: bold"
+                >⚠️ 请修改默认密码</span
+              >
               <span v-else>修改密码（不修改请留空）</span>
             </a-divider>
 
@@ -292,6 +401,7 @@ import {
   FileTextOutlined,
   HomeOutlined,
   LogoutOutlined,
+  MenuOutlined,
   PlayCircleOutlined,
   PlusOutlined,
   RobotOutlined,
@@ -303,11 +413,23 @@ import { useRoute, useRouter } from 'vue-router'
 import { useLoginUserStore } from '@/stores/useLoginUserStore'
 import { userLogout, updateByUser } from '@/api/userController'
 import { listCredentials, unbind } from '@/api/userBindController'
-import { CREDENTIAL_TYPE_ENUM, CREDENTIAL_TYPE_MAP, type CredentialType } from '@/constants/credential'
+import {
+  CREDENTIAL_TYPE_ENUM,
+  CREDENTIAL_TYPE_MAP,
+  type CredentialType,
+} from '@/constants/credential'
 
 const router = useRouter()
 const route = useRoute()
 const loginUserStore = useLoginUserStore()
+const mobileMenuOpen = ref(false)
+
+watch(
+  () => route.fullPath,
+  () => {
+    mobileMenuOpen.value = false
+  },
+)
 
 // 监听路由参数 openSettings，自动打开设置弹窗（从绑定页面返回时触发）
 onMounted(() => {
@@ -318,12 +440,15 @@ onMounted(() => {
   }
 })
 
-watch(() => route.query.openSettings, (val) => {
-  if (val === 'true' && loginUserStore.loginUser.id) {
-    showUpdateModal()
-    router.replace({ query: {} })
-  }
-})
+watch(
+  () => route.query.openSettings,
+  (val) => {
+    if (val === 'true' && loginUserStore.loginUser.id) {
+      showUpdateModal()
+      router.replace({ query: {} })
+    }
+  },
+)
 
 // 检查是否需要重置密码
 const needResetPassword = computed(() => {
@@ -339,12 +464,12 @@ const navItems = [
     icon: HomeOutlined,
     label: '主页',
   },
-  {
-    path: '/search_picture',
-    icon: AppstoreOutlined,
-    label: '资源库',
-    disabled: true,
-  },
+  // {
+  //   path: '/search_picture',
+  //   icon: AppstoreOutlined,
+  //   label: '资源库',
+  //   disabled: true,
+  // },
   {
     path: '/add_picture',
     icon: CloudUploadOutlined,
@@ -482,18 +607,20 @@ const showUpdateModal = async () => {
 
 /** 判断是否绑定了指定类型的凭证 */
 const hasCredential = (type: string) => {
-  return credentials.value.some(c => c.oauthType === type)
+  return credentials.value.some((c) => c.oauthType === type)
 }
 
 /** 获取凭证显示文本 */
 const getCredentialDisplay = (type: CredentialType) => {
-  const cred = credentials.value.find(c => c.oauthType === type)
+  const cred = credentials.value.find((c) => c.oauthType === type)
   if (!cred) return '未绑定'
 
   const value = cred.openId || ''
   if (type === CREDENTIAL_TYPE_ENUM.PHONE) {
     // 手机号脱敏：138****8888
-    return value.length >= 7 ? value.substring(0, 3) + '****' + value.substring(value.length - 4) : value
+    return value.length >= 7
+      ? value.substring(0, 3) + '****' + value.substring(value.length - 4)
+      : value
   }
   if (type === CREDENTIAL_TYPE_ENUM.EMAIL) {
     // 邮箱脱敏：q****@qq.com
@@ -561,8 +688,16 @@ const isPasswordEditing = computed(() => {
 })
 
 const handleUpdateUserInfo = async () => {
-  const { id, userAccount, userName, userAvatar, userProfile, oldPassword, newPassword, checkPassword } =
-    updateUserForm.value
+  const {
+    id,
+    userAccount,
+    userName,
+    userAvatar,
+    userProfile,
+    oldPassword,
+    newPassword,
+    checkPassword,
+  } = updateUserForm.value
 
   if (isPasswordEditing.value) {
     if (!oldPassword || !newPassword || !checkPassword) {
@@ -718,6 +853,10 @@ const handleUpdateUserInfo = async () => {
   gap: 10px;
 }
 
+.mobile-nav-toggle {
+  display: none;
+}
+
 .user-chip {
   height: 42px;
   display: inline-flex;
@@ -811,27 +950,87 @@ const handleUpdateUserInfo = async () => {
     display: none;
   }
 
-  .nav-item span {
+  .nav-item > span:not(.anticon) {
     display: none;
   }
-  .nav-sub-arrow { margin-left: 2px; font-size: 10px; opacity: 0.5; }
-.nav-item:hover .nav-sub-arrow { opacity: 0.8; }
+  .nav-sub-arrow {
+    margin-left: 2px;
+    font-size: 10px;
+    opacity: 0.5;
+  }
+  .nav-item:hover .nav-sub-arrow {
+    opacity: 0.8;
+  }
 
   .header-actions {
     min-width: auto;
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 960px) {
   .global-header {
-    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 10px;
   }
 
-  .nav-links {
-    order: 3;
-    width: 100%;
-    justify-content: flex-start;
-    overflow-x: auto;
+  .nav-links,
+  .desktop-about,
+  .user-chip .user-name {
+    display: none;
+  }
+
+  .brand {
+    gap: 7px;
+  }
+
+  .brand-mark,
+  .mobile-nav-toggle,
+  .user-chip {
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+  }
+
+  .logo {
+    width: 27px;
+    height: 27px;
+  }
+
+  .header-actions {
+    gap: 6px;
+  }
+
+  .user-chip {
+    justify-content: center;
+    padding: 0;
+  }
+
+  .password-reset-icon {
+    position: absolute;
+    inset: auto -2px -1px auto;
+    background: #fff;
+    border-radius: 50%;
+  }
+
+  .mobile-nav-toggle {
+    display: inline-grid;
+    place-items: center;
+    padding: 0;
+    border: 1px solid var(--az-border-subtle);
+    border-radius: 12px;
+    background: var(--az-surface-strong);
+    color: var(--az-text-primary);
+    font-size: 18px;
+    cursor: pointer;
+  }
+
+  :global(.mobile-nav-overlay .ant-dropdown-menu) {
+    max-height: min(70dvh, 440px);
+    overflow-y: auto;
+  }
+
+  :global(.mobile-nav-overlay .ant-dropdown-menu-title-content > .anticon) {
+    margin-inline-end: 6px;
   }
 }
 

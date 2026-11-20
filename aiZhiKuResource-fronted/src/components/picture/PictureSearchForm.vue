@@ -1,18 +1,11 @@
 <template>
   <div class="picture-search-form">
     <!-- 搜索表单 -->
-    <a-form layout="inline" :model="searchParams" @finish="doSearch">
-      <a-form-item label="关键词" name="searchText">
-        <a-input
-          v-model:value="searchParams.searchText"
-          placeholder="从名称和简介搜索"
-          allow-clear
-        />
-      </a-form-item>
+    <a-form layout="vertical" :model="searchParams" @finish="doSearch">
       <a-form-item label="分类" name="category">
         <a-tree-select
           v-model:value="searchParams.category"
-          style="min-width: 180px"
+          style="width: 100%"
           :tree-data="categoryTreeForSelect"
           placeholder="选择分类"
           allow-clear
@@ -22,7 +15,7 @@
       <a-form-item label="标签" name="tags">
         <a-select
           v-model:value="searchParams.tags"
-          style="min-width: 180px"
+          style="width: 100%"
           mode="tags"
           placeholder="请输入标签"
           allowClear
@@ -34,32 +27,39 @@
       <a-form-item label="简介" name="introduction">
         <a-input v-model:value="searchParams.introduction" placeholder="请输入简介" allow-clear />
       </a-form-item>
-      <a-form-item label="日期" name="">
-        <a-range-picker
-          style="width: 400px"
-          show-time
-          v-model:value="dateRange"
-          :placeholder="['编辑开始日期', '编辑结束时间']"
-          format="YYYY/MM/DD HH:mm:ss"
-          :presets="rangePresets"
-          @change="onRangeChange"
+      <a-form-item label="编辑日期" class="filter-wide">
+        <div class="filter-dates">
+          <label>
+            <span>开始时间</span>
+            <input v-model="startTime" type="datetime-local" :max="endTime || undefined" />
+          </label>
+          <label>
+            <span>结束时间</span>
+            <input v-model="endTime" type="datetime-local" :min="startTime || undefined" />
+          </label>
+        </div>
+        <a-select
+          size="small"
+          class="date-presets"
+          aria-label="快捷日期范围"
+          placeholder="快捷日期范围"
+          :options="rangePresets"
+          @select="selectRange"
         />
       </a-form-item>
       <a-form-item label="宽度" name="picWidth">
-        <a-input-number v-model:value="searchParams.picWidth" />
+        <a-input-number v-model:value="searchParams.picWidth" :min="1" style="width: 100%" />
       </a-form-item>
       <a-form-item label="高度" name="picHeight">
-        <a-input-number v-model:value="searchParams.picHeight" />
+        <a-input-number v-model:value="searchParams.picHeight" :min="1" style="width: 100%" />
       </a-form-item>
       <a-form-item label="格式" name="picFormat">
         <a-input v-model:value="searchParams.picFormat" placeholder="请输入格式" allow-clear />
       </a-form-item>
-      <a-form-item>
-        <span>
-          <a-button type="primary" html-type="submit" style="width: 96px; margin-right: 12px">搜索</a-button>
-          <a-button html-type="reset" style="width: 96px" @click="doClear">重置</a-button>
-        </span>
-      </a-form-item>
+      <div class="filter-actions filter-wide">
+        <a-button @click="doClear">清空筛选</a-button>
+        <a-button type="primary" html-type="submit" :disabled="!!startTime && !!endTime && startTime > endTime">应用筛选</a-button>
+      </div>
     </a-form>
   </div>
 </template>
@@ -81,41 +81,41 @@ const buildTreeSelectData = (nodes: API.CategoryUserVO[]): any[] =>
 
 const categoryTreeForSelect = computed(() => buildTreeSelectData(categoryTree.value))
 
-interface Props {
-  onSearch?: (searchParams: API.PictureQueryRequest) => void
+const props = defineProps<{
+  initialFilters?: API.PictureQueryRequest
+  onSearch: (filters: API.PictureQueryRequest) => void
+}>()
+
+const searchParams = reactive<API.PictureQueryRequest>({
+  ...props.initialFilters,
+  tags: props.initialFilters?.tags?.slice(),
+})
+const dateInputFormat = 'YYYY-MM-DDTHH:mm'
+const startTime = ref(searchParams.startEditTime ? dayjs(searchParams.startEditTime).format(dateInputFormat) : '')
+const endTime = ref(searchParams.endEditTime ? dayjs(searchParams.endEditTime).format(dateInputFormat) : '')
+const rangePresets = [
+  { label: '过去 7 天', value: 7 },
+  { label: '过去 14 天', value: 14 },
+  { label: '过去 30 天', value: 30 },
+  { label: '过去 90 天', value: 90 },
+]
+
+const selectRange = (days: number) => {
+  const now = dayjs()
+  startTime.value = now.subtract(days, 'day').format(dateInputFormat)
+  endTime.value = now.format(dateInputFormat)
 }
 
-const props = defineProps<Props>()
-// 搜索条件
-const searchParams = reactive<API.PictureQueryRequest>({})
-
-// 获取数据
 const doSearch = () => {
-  props.onSearch?.(searchParams)
-}
-const dateRange = ref<[]>([])
-
-/**
- * 日期范围更改时触发
- * @param dates
- * @param dateStrings
- */
-const onRangeChange = (dates: any[], dateStrings: string[]) => {
-  if (dates.length < 2) {
-    searchParams.startEditTime = undefined
-    searchParams.endEditTime = undefined
-  } else {
-    searchParams.startEditTime = dates[0].toDate()
-    searchParams.endEditTime = dates[1].toDate()
-  }
+  if (startTime.value && endTime.value && startTime.value > endTime.value) return
+  props.onSearch({
+    ...searchParams,
+    startEditTime: startTime.value ? dayjs(startTime.value).toISOString() : undefined,
+    endEditTime: endTime.value ? dayjs(endTime.value).toISOString() : undefined,
+  })
 }
 
-const rangePresets = ref([
-  { label: '过去 7 天', value: [dayjs().add(-7, 'd'), dayjs()] },
-  { label: '过去 14 天', value: [dayjs().add(-14, 'd'), dayjs()] },
-  { label: '过去 30 天', value: [dayjs().add(-30, 'd'), dayjs()] },
-  { label: '过去 90 天', value: [dayjs().add(-90, 'd'), dayjs()] },
-])
+const doClear = () => props.onSearch({})
 
 // 通过接口得到分类树
 const getCategoryList = async () => {
@@ -128,27 +128,36 @@ const getCategoryList = async () => {
     // 降级
   }
 }
-// 重置搜索条件
-const doClear = () => {
-  // 因为searchParams是响应式对象，所以要将每一个属性都设为undefined，原因是响应式对象不能直接设为{}
-  Object.keys(searchParams).forEach((key) => {
-    searchParams[key] = undefined
-  })
-  // 又因为dayjs的对象不能直接设为undefined，所以要设为空数组
-  dateRange.value = []
-  // 重置搜索
-  props.onSearch?.(searchParams)
+onMounted(getCategoryList)
+</script>
+
+<style scoped>
+.filter-dates {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 6px 12px;
 }
 
-// 页面加载时获取数据，请求一次
-onMounted(() => {
-  getCategoryList()
-})
+.filter-dates label {
+  display: grid;
+  gap: 3px;
+  color: var(--az-text-secondary);
+  font-size: 12px;
+}
 
-</script>
-<style scoped>
-.picture-search-form .ant-form-item {
-  margin-top: 16px;
-  margin-bottom: 10px;
+.filter-dates input {
+  width: 100%;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid #d9d9d9;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--az-text-primary);
+  font: inherit;
+}
+
+.date-presets {
+  width: 132px;
+  margin-top: 6px;
 }
 </style>

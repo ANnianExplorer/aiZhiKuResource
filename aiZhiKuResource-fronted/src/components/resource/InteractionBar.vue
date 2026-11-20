@@ -1,46 +1,68 @@
 <template>
-  <section class="interaction-bar">
-    <div class="like-wrapper">
-      <button
-        ref="likeBtnRef"
-        class="action-btn"
-        :class="{ active: status.liked, pending: likeBusy }"
-        :disabled="likeBusy"
-        @click="handleLike"
-      >
-        <LoadingOutlined v-if="likeBusy" />
-        <LikeOutlined v-else />
-        <strong>{{ status.likeCount ?? 0 }}</strong>
-      </button>
-      <button
-        v-if="likeAwaitingResult"
-        class="like-pending-chip"
-        :disabled="likeBusy"
-        title="查询上次点赞请求的结果；再次点击点赞按钮可用原请求重试"
-        @click="handleQueryLikePending"
-      >
-        {{ likeBusy ? '查询中…' : '结果待确认' }}
-      </button>
-      <button v-if="isAuthor" class="liker-peek-btn" @click="openLikersModal" title="查看点赞用户">
-        <UserOutlined />
-      </button>
-    </div>
+  <div class="interaction-bar">
+    <button
+      ref="likeBtnRef"
+      type="button"
+      class="action-btn like-action"
+      :class="{ active: status.liked }"
+      :disabled="likeBusy"
+      :aria-pressed="!!status.liked"
+      :aria-label="(status.liked ? '取消点赞' : '点赞') + ' ' + (status.likeCount ?? 0)"
+      @click="handleLike"
+    >
+      <LoadingOutlined v-if="likeBusy" class="action-icon" aria-hidden="true" />
+      <LikeFilled v-else-if="status.liked" class="action-icon" aria-hidden="true" />
+      <LikeOutlined v-else class="action-icon" aria-hidden="true" />
+      <strong class="action-value">{{ status.likeCount ?? 0 }}</strong>
+      <span class="action-label" aria-hidden="true">{{ status.liked ? '取消点赞' : '点赞' }}</span>
+    </button>
+    <button
+      v-if="likeAwaitingResult"
+      type="button"
+      class="action-btn utility-action pending-action"
+      :disabled="likeBusy"
+      aria-label="查询点赞结果"
+      @click="handleQueryLikePending"
+    >
+      <SyncOutlined class="action-icon" aria-hidden="true" />
+      <span class="action-label" aria-hidden="true">查询点赞结果</span>
+    </button>
     <button
       ref="favBtnRef"
-      class="action-btn"
+      type="button"
+      class="action-btn favorite-action"
       :class="{ active: status.favorited }"
+      :disabled="favoriteLoading"
+      :aria-pressed="!!status.favorited"
+      :aria-label="(status.favorited ? '取消收藏' : '收藏') + ' ' + (status.favoriteCount ?? 0)"
       @click="handleFavoriteClick"
     >
-      <StarOutlined />
-      <strong>{{ status.favoriteCount ?? 0 }}</strong>
+      <StarFilled v-if="status.favorited" class="action-icon" aria-hidden="true" />
+      <StarOutlined v-else class="action-icon" aria-hidden="true" />
+      <strong class="action-value">{{ status.favoriteCount ?? 0 }}</strong>
+      <span class="action-label" aria-hidden="true">{{ status.favorited ? '取消收藏' : '收藏' }}</span>
     </button>
-    <button class="action-btn" @click="scrollToComments">
-      <CommentOutlined />
-      <strong>评论</strong>
+    <button
+      type="button"
+      class="action-btn comment-action"
+      :class="{ active: commentsOpen }"
+      :aria-expanded="commentsOpen"
+      aria-label="打开评论"
+      @click="emit('open-comments')"
+    >
+      <CommentOutlined class="action-icon" aria-hidden="true" />
+      <span class="action-value">评论</span>
+      <span class="action-label" aria-hidden="true">打开评论</span>
     </button>
-    <button class="action-btn" @click="handleShare">
-      <ShareAltOutlined />
-      <strong>分享</strong>
+    <button
+      v-if="isAuthor"
+      type="button"
+      class="action-btn utility-action"
+      aria-label="查看点赞用户"
+      @click="openLikersModal"
+    >
+      <UserOutlined class="action-icon" aria-hidden="true" />
+      <span class="action-label" aria-hidden="true">查看点赞用户</span>
     </button>
 
     <!-- 收藏夹选择弹窗 -->
@@ -135,7 +157,7 @@
         </div>
       </div>
     </a-modal>
-  </section>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -146,9 +168,11 @@ import {
   FolderOutlined,
   InboxOutlined,
   LikeOutlined,
+  LikeFilled,
   LoadingOutlined,
-  ShareAltOutlined,
   StarOutlined,
+  StarFilled,
+  SyncOutlined,
   UserOutlined,
 } from '@ant-design/icons-vue'
 import { message } from 'ant-design-vue'
@@ -159,14 +183,19 @@ import { useLikeCommand } from '@/utils/useLikeCommand'
 
 const props = defineProps<{
   targetType: string
-  targetId: number
-  authorId?: number
+  targetId: number | string
+  authorId?: number | string
+  commentsOpen?: boolean
 }>()
 
+const emit = defineEmits<{ 'open-comments': [] }>()
+
+// 后端将 Long 序列化为字符串，提交时保留原始 ID 精度。
+const apiTargetId = computed(() => props.targetId as number)
 const loginUserStore = useLoginUserStore()
 const isAuthor = computed(() => {
   const uid = loginUserStore.loginUser.id
-  return uid && props.authorId && uid === props.authorId
+  return uid != null && props.authorId != null && String(uid) === String(props.authorId)
 })
 const likeBtnRef = ref<HTMLButtonElement>()
 const favBtnRef = ref<HTMLButtonElement>()
@@ -179,7 +208,7 @@ const PETAL_COLORS = [
   'rgba(160,220,255,0.75)', 'rgba(255,130,170,0.8)', 'rgba(255,210,140,0.8)',
 ]
 const triggerSparkle = (btn?: HTMLButtonElement) => {
-  if (!btn) return
+  if (!btn || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
   btn.classList.remove('spark-active')
   void btn.offsetWidth
   btn.classList.add('spark-active')
@@ -255,7 +284,7 @@ const loadLikers = async (page = 1) => {
   try {
     const res = await getLikers({
       targetType: props.targetType,
-      targetId: props.targetId,
+      targetId: apiTargetId.value,
       current: page,
       pageSize: 10,
     })
@@ -280,16 +309,16 @@ const openLikersModal = () => {
 const fetchStatus = async () => {
   if (!loginUserStore.loginUser.id) return
   try {
-    const res = await getStatus({ targetType: props.targetType, targetId: props.targetId })
+    const res = await getStatus({ targetType: props.targetType, targetId: apiTargetId.value })
     if (res.data.code === 0 && res.data.data) {
       const data = res.data.data
       // 收藏状态只有旧接口提供
       status.favorited = data.favorited ?? false
-      status.favoriteCount = data.favoriteCount ?? 0
+      status.favoriteCount = Number(data.favoriteCount) || 0
       // 点赞字段以 /like/state 为准；initialize 返回前先用旧接口兜底
       if (!likeManaged.value) {
         status.liked = data.liked ?? false
-        status.likeCount = data.likeCount ?? 0
+        status.likeCount = Number(data.likeCount) || 0
       }
     }
   } catch {
@@ -329,7 +358,7 @@ const handleLike = async () => {
   status.likeCount = prevCount + (status.liked ? 1 : -1)
   triggerSparkle(likeBtnRef.value)
   try {
-    const res = await toggleLike({ targetType: props.targetType, targetId: props.targetId })
+    const res = await toggleLike({ targetType: props.targetType, targetId: apiTargetId.value })
     if (res.data.code !== 0) {
       status.liked = prevLiked
       status.likeCount = prevCount
@@ -399,7 +428,7 @@ const doToggleFavorite = async (folderId?: number) => {
   try {
     const res = await toggleFavorite({
       targetType: props.targetType,
-      targetId: props.targetId,
+      targetId: apiTargetId.value,
       folderId,
     })
     if (res.data.code === 0) {
@@ -449,20 +478,6 @@ const handleCreateAndSelect = async () => {
   }
 }
 
-const scrollToComments = () => {
-  const commentSection = document.querySelector('.comment-section')
-  if (commentSection) {
-    commentSection.scrollIntoView({ behavior: 'smooth' })
-  }
-}
-
-const handleShare = () => {
-  if (navigator.clipboard) {
-    navigator.clipboard.writeText(window.location.href)
-    message.success('链接已复制到剪贴板')
-  }
-}
-
 onMounted(() => {
   fetchStatus()
   // 读取 managed 判定，并恢复刷新前的 pending 命令
@@ -484,111 +499,162 @@ watch(
 <style scoped>
 .interaction-bar {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 0;
-  background: transparent;
-  border: none;
-  box-shadow: none;
-  backdrop-filter: none;
+  gap: 10px;
 }
 
 .action-btn {
-  height: 36px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0 12px;
-  border: 1px solid var(--az-border-subtle);
-  border-radius: var(--az-radius-pill);
-  color: var(--az-text-secondary);
-  background: rgba(255, 255, 255, 0.46);
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  width: 46px;
+  min-height: 48px;
+  padding: 4px 1px;
+  border: 1px solid #d7e0d9;
+  border-radius: 15px;
+  background: #f9fbf8;
+  color: #4b6256;
   cursor: pointer;
-  font-size: 13px;
-  transition: all var(--az-duration-base) var(--az-ease-soft);
+  transition: background-color 160ms, border-color 160ms, color 160ms;
 }
 
-.action-btn:hover {
-  color: var(--az-text-primary);
-  background: rgba(255, 255, 255, 0.82);
-  transform: translateY(-1px);
+.action-icon {
+  font-size: 19px;
+  transition: transform 180ms cubic-bezier(0.2, 0.75, 0.35, 1.35);
 }
 
-.action-btn.active {
-  color: var(--az-accent-strong);
-  background: rgba(127, 155, 138, 0.12);
-  border-color: var(--az-accent);
+.action-btn:is(:hover, :focus-visible) {
+  z-index: 1;
+  border-color: #9db4a7;
+  background: #eaf1eb;
+  color: #254f3d;
 }
 
-.action-btn.pending,
+.action-btn:is(:hover, :focus-visible) .action-icon {
+  transform: translateY(-2px) scale(1.17);
+}
+
+.action-btn:focus-visible {
+  outline: 2px solid #42715a;
+  outline-offset: 2px;
+}
+
+.like-action.active {
+  border-color: #e2aab5;
+  background: #fff0f3;
+  color: #a73551;
+}
+
+.favorite-action.active {
+  border-color: #dfc78f;
+  background: #fff6dd;
+  color: #805c14;
+}
+
+.comment-action.active {
+  border-color: #9db4a7;
+  background: #dfece3;
+  color: #254f3d;
+}
+
 .action-btn:disabled {
-  opacity: 0.7;
+  opacity: 0.68;
   cursor: wait;
 }
 
-/* 结果待确认：查询入口与点赞按钮分离，避免误产生新命令 */
-.like-pending-chip {
-  height: 24px;
-  padding: 0 8px;
-  border: 1px dashed var(--az-border-subtle);
-  border-radius: var(--az-radius-pill);
-  background: rgba(255, 210, 140, 0.18);
-  color: #a46b00;
+.action-value {
+  width: 100%;
+  overflow: hidden;
+  color: inherit;
   font-size: 11px;
-  cursor: pointer;
-  transition: all var(--az-duration-base) var(--az-ease-soft);
+  font-weight: 650;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
-.like-pending-chip:hover:not(:disabled) {
-  background: rgba(255, 210, 140, 0.32);
-}
-
-.like-pending-chip:disabled {
-  cursor: wait;
-  opacity: 0.6;
-}
-
-/* 持续浮动动效 */
-.action-btn {
-  animation: floatBob 3s ease-in-out infinite;
-}
-
-.action-btn:nth-child(2) {
-  animation-delay: 0.4s;
-}
-
-.action-btn:nth-child(3) {
-  animation-delay: 0.8s;
-}
-
-.action-btn:nth-child(4) {
-  animation-delay: 1.2s;
-}
-
-@keyframes floatBob {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-4px); }
-}
-
-/* 按钮缩放 */
-.action-btn.spark-active {
-  animation: floatBob 3s ease-in-out infinite, btnPop 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-@keyframes btnPop {
-  0% { transform: scale(1); }
-  30% { transform: scale(1.12); }
-  60% { transform: scale(0.96); }
-  100% { transform: scale(1); }
-}
-
-.action-btn strong {
+.action-label {
+  position: absolute;
+  inset: 50% auto auto calc(100% + 7px);
+  padding: 4px 7px;
+  border-radius: 5px;
+  background: #23362e;
+  color: #fff;
+  opacity: 0;
   font-size: 12px;
   font-weight: 500;
+  pointer-events: none;
+  white-space: nowrap;
+  transform: translate(-4px, -50%);
+  transition: opacity 140ms, transform 140ms;
 }
 
-.action-btn.active strong {
-  color: var(--az-accent-strong);
+.action-btn:is(:hover, :focus-visible) .action-label {
+  opacity: 1;
+  transform: translate(0, -50%);
+}
+
+.utility-action {
+  width: 36px;
+  min-height: 36px;
+  border-radius: 11px;
+}
+
+.utility-action .action-icon {
+  font-size: 15px;
+}
+
+.pending-action {
+  border-style: dashed;
+  color: #805c14;
+}
+
+.action-btn.spark-active .action-icon {
+  animation: iconPop 400ms ease-out;
+}
+
+@keyframes iconPop {
+  0%, 100% { transform: scale(1); }
+  35% { transform: scale(1.28); }
+}
+
+@media (max-width: 620px) {
+  .interaction-bar {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .action-btn {
+    width: 40px;
+    min-height: 40px;
+    gap: 2px;
+    border-radius: 11px;
+  }
+
+  .action-icon {
+    font-size: 16px;
+  }
+
+  .action-label {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .action-btn,
+  .action-icon,
+  .action-label {
+    transition: none;
+  }
+
+  .action-btn:is(:hover, :focus-visible) .action-icon {
+    transform: none;
+  }
 }
 
 /* 收藏夹选择弹窗 */
@@ -680,33 +746,6 @@ watch(
 
 .clickable-count:hover {
   color: var(--az-accent-strong);
-}
-
-.like-wrapper {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.liker-peek-btn {
-  height: 36px;
-  width: 32px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--az-border-subtle);
-  border-radius: var(--az-radius-pill);
-  color: var(--az-text-tertiary);
-  background: rgba(255, 255, 255, 0.36);
-  cursor: pointer;
-  font-size: 12px;
-  transition: all 0.2s ease;
-}
-
-.liker-peek-btn:hover {
-  color: var(--az-accent-strong);
-  background: rgba(127, 155, 138, 0.12);
-  border-color: var(--az-accent);
 }
 
 .likers-list {
