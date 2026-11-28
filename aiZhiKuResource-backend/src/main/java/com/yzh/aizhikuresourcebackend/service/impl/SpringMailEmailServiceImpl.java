@@ -3,6 +3,7 @@ package com.yzh.aizhikuresourcebackend.service.impl;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.service.EmailService;
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import jakarta.annotation.Resource;
 import jakarta.mail.internet.MimeMessage;
 import lombok.extern.slf4j.Slf4j;
@@ -47,6 +48,7 @@ public class SpringMailEmailServiceImpl implements EmailService {
      * @param code    验证码
      */
     @Override
+    @CircuitBreaker(name = "email")
     public void send(String to, String code) {
         try {
             // 创建邮件对象

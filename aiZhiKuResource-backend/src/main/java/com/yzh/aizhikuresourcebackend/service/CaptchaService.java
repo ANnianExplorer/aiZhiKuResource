@@ -71,6 +71,17 @@ public class CaptchaService {
     }
 
     /**
+     * 主动丢弃旧图形验证码（用户点击刷新切换新图时调用，及时释放 Redis 内存）
+     *
+     * @param captchaKey 旧验证码 key
+     */
+    public void discardCaptcha(String captchaKey) {
+        if (StrUtil.isNotBlank(captchaKey) && captchaKey.length() <= 64) {
+            stringRedisTemplate.delete(CAPTCHA_KEY_PREFIX + captchaKey);
+        }
+    }
+
+    /**
      * 校验验证码
      * @param captchaKey 验证码 key
      * @param captchaCode 用户输入的验证码

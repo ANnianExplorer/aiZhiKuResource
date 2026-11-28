@@ -518,8 +518,10 @@ const handleLoginSuccess = (accessToken: string, user: any) => {
   loginUserStore.setLoginUser(user)
 
   if (user.needResetPassword === 1) {
-    message.warning('您的账号使用默认密码，请尽快修改密码以保障账号安全')
+    message.warning('可在个人资料中设置密码，以后也能用密码登录')
     localStorage.setItem('needResetPassword', '1')
+  } else {
+    localStorage.removeItem('needResetPassword')
   }
 
   message.success('登录成功')

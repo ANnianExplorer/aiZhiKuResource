@@ -1,7 +1,5 @@
 package com.yzh.aizhikuresourcebackend.utils;
 
-import com.github.benmanes.caffeine.cache.Cache;
-import com.github.benmanes.caffeine.cache.Caffeine;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
@@ -22,21 +20,19 @@ import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.*;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 /**
  * JWT 工具类
  * 设计思路：
- * 1. AccessToken（15 分钟短效，无状态）：
- *    - 负载（Claims）包含 userId、userRole、type=access 等信息，供业务使用
- *    - 不存 Redis，无法撤销，过期后自动失效
- * 2. RefreshToken（7 天长效，jti 存 Redis）：jti全称是 JWT ID 的简称，用于标识 JWT，防止重复使用
- *    - 负载（Claims）包含 userId、type=refresh 等信息，供业务使用
- *    - 存 Redis，支持撤销（jti 存 Redis，支持强制撤销）
- *    - 撤销方式：消费时原子检查 jti 是否存在，存在则删除（防并发重放），不存在则拒绝（可能是重放攻击）
- *    - 强制撤销方式：删除 Redis 中该用户的所有 jti（退出登录 / 账号异常时使用）
- * 工具类是通过 jjwt  实现的，使用 HMAC SHA-256 签名算法，密钥长度至少 256 bit（32 字节），可以在 @PostConstruct 中校验。
+ * 1. AccessToken（15 分钟短效，校验时实时核对 DB 权威状态）：
+ *    - 负载（Claims）包含 sub(userId)、role、type=access、tokenVersion、deviceId、credentialLogin、freshCredentialLogin
+ *    - 不存 Redis；解析时查库核对存在性、封禁、角色一致、tokenVersion 及未设密策略，确保改密/降权/封禁全集群零延迟生效
+ * 2. RefreshToken（7 天长效，jti 存 Redis Hash）：jti 全称 JWT ID，用于标识一次性刷新令牌
+ *    - 负载（Claims）包含 sub(userId)、type=refresh、tokenVersion、deviceId、credentialLogin、jti
+ *    - 存储结构：Redis Hash refresh:tokens:{userId}，field={deviceId}:{jti}，支持按设备精准隔离与 O(1) 全端吊销
+ *    - 旋转消费：Lua 脚本原子执行 HGET+HDEL（防并发重放）；若已消费或撤销，则精准吊销当前异常设备的全部 RT
+ * 工具类基于 JJWT 0.12.x 实现，使用 HMAC SHA-256 签名算法，密钥长度至少 256 bit（32 字节），在 @PostConstruct 中校验。
  * @author yzh
  * @since 2026/6/1
  **/
@@ -58,7 +54,7 @@ public class JwtUtils {
     private StringRedisTemplate stringRedisTemplate;
 
     /**
-     * 注入 UserService 用于 parseAccessToken 中的 tokenVersion 校验
+     * 注入 UserService 用于 parseAccessToken 中的实时权威状态校验（角色、封禁、tokenVersion、未设密策略）
      * 注意：UserService 不得反向依赖 JwtUtils，避免循环注入
      */
     @Resource
@@ -73,18 +69,7 @@ public class JwtUtils {
             new DefaultRedisScript<>(CONSUME_JTI_SCRIPT,
                     Long.class);
 
-    /**
-     * tokenVersion 本地缓存（Caffeine）
-     *
-     * 避免每次 API 请求都触发 SELECT user WHERE id=? 查 tokenVersion。
-     * 缓存 5 分钟：AT 本身只有 15 分钟，5 分钟延迟在安全性上可接受。
-     * ⚠️ 修改 tokenVersion（改密码/强制退出）后必须调用 evictTokenVersionCache() 主动失效，
-     *    否则旧缓存在窗口期内仍会放行已废弃的 AT。
-     */
-    private final Cache<Long, Integer> tokenVersionCache = Caffeine.newBuilder()
-            .maximumSize(10_000)
-            .expireAfterWrite(5, TimeUnit.MINUTES)
-            .build();
+
 
     /**
      * Lua 原子脚本（Hash 版本）
@@ -109,20 +94,26 @@ public class JwtUtils {
 
     // ======================== Token 生成 ========================
     /**
-     * 生成 AccessToken（15 分钟，无状态）
+     * 生成 AccessToken（默认 15 分钟短效）
      *
-     * 载荷：{ sub: userId, role, type:"access", tokenVersion, deviceId, jti, iat, exp }
+     * 载荷：{ sub: userId, role, type:"access", tokenVersion, deviceId, credentialLogin, freshCredentialLogin, jti, iat, exp }
      *
-     * @param tokenVersion 用户当前令牌版本号（来自 user.tokenVersion），用于修改密码后使旧 Token 失效
-     * @param deviceId     设备标识（Phase 6.3 前默认传 "default"）
+     * @param userId               用户 ID
+     * @param userRole             用户角色
+     * @param tokenVersion         用户当前令牌版本号（来自 user.tokenVersion），用于改密/改角色后使旧 Token 立即失效
+     * @param deviceId             设备唯一标识（未传时由 LoginServiceImpl 分配独立 UUID）
+     * @param credentialLogin      是否为未设密账号通过已绑定凭证（手机/邮箱/微信）建立的会话
+     * @param freshCredentialLogin 是否为本次刚完成凭证登录签发的首张 AT（仅 true 允许首次设密，刷新后置 false）
      */
-    public String generateAccessToken(Long userId, String userRole, int tokenVersion, String deviceId) {
+    public String generateAccessToken(Long userId, String userRole, int tokenVersion, String deviceId, boolean credentialLogin, boolean freshCredentialLogin) {
         Date now = new Date();
         return Jwts.builder()
                 .subject(String.valueOf(userId))
                 .claim("role", userRole)
                 .claim("type", "access")
                 .claim("tokenVersion", tokenVersion)
+                .claim("freshCredentialLogin", freshCredentialLogin)
+                .claim("credentialLogin", credentialLogin)
                 .claim("deviceId", deviceId)
                 .id(UUID.randomUUID().toString())
                 .issuedAt(now)
@@ -134,12 +125,12 @@ public class JwtUtils {
     /**
      * 生成 RefreshToken（7 天，有状态，jti 写入 Redis Hash）
      *
-     * 载荷：{ sub: userId, type:"refresh", tokenVersion, deviceId, jti, iat, exp }
+     * 载荷：{ sub: userId, type:"refresh", tokenVersion, deviceId, credentialLogin, jti, iat, exp }
      * Redis：HSET refresh:tokens:{userId} {deviceId}:{jti} loginTimestamp  +  EXPIRE 7d
      *
      * ⚠️ 必须先 HSET 再 EXPIRE，不可用 opsForValue().set() 设置 TTL（类型冲突）
      */
-    public String generateRefreshToken(Long userId, int tokenVersion, String deviceId) {
+    public String generateRefreshToken(Long userId, int tokenVersion, String deviceId, boolean credentialLogin) {
         String jti = UUID.randomUUID().toString();
         long expireSeconds = refreshTokenExpireDays * 24 * 3600;
         Date now = new Date();
@@ -148,6 +139,7 @@ public class JwtUtils {
                 .subject(String.valueOf(userId))
                 .claim("type", "refresh")
                 .claim("tokenVersion", tokenVersion)
+                .claim("credentialLogin", credentialLogin)
                 .claim("deviceId", deviceId)
                 .id(jti)
                 .issuedAt(now)
@@ -166,10 +158,10 @@ public class JwtUtils {
     // ======================== Token 校验与消费 ========================
 
     /**
-     * 校验 AccessToken：验证签名 + 过期 + tokenVersion
+     * 校验 AccessToken：验签 + 过期时间 + 实时 DB 权威校验
      *
-     * tokenVersion 校验：从 DB 查用户当前版本号，若与 JWT 载荷不一致则说明已踢号/改密码
-     * 性能建议：为 userService.getById() 加 Caffeine 缓存，避免每次 API 请求查 DB
+     * 直接核对数据库中的存在性、封禁状态、角色一致性、tokenVersion 以及未设密账号的 credentialLogin 约束，
+     * 避免本地缓存延迟导致改密、封禁或管理员降权在多实例下未能即时生效。
      */
     public Claims parseAccessToken(String token) {
         Claims claims = parseToken(token);
@@ -177,16 +169,16 @@ public class JwtUtils {
             throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR, "类型错误");
         }
 
-        // ← tokenVersion 校验（带 Caffeine 缓存，避免每次请求查 DB）
+        // 权限撤销对所有实例生效，直接核对数据库中的角色及版本。
         Long userId = Long.parseLong(claims.getSubject());
         int jwtVersion = claims.get("tokenVersion", Integer.class);
-        // 缓存加载器：命中则直接返回，未命中才查 DB
         // ⚠️ DB 字段有 DEFAULT 0，但旧数据可能为 null，需防御处理
-        int currentVersion = tokenVersionCache.get(userId, id -> {
-            User u = userService.getById(id);
-            return (u != null && u.getTokenVersion() != null) ? u.getTokenVersion() : 0;
-        });
-        if (currentVersion != jwtVersion) {
+        User current = userService.getById(userId);
+        if (current == null || "ban".equals(current.getUserRole())
+                || !java.util.Objects.equals(current.getUserRole(), claims.get("role", String.class))
+                || jwtVersion != (current.getTokenVersion() == null ? 0 : current.getTokenVersion())
+                || (Integer.valueOf(1).equals(current.getNeedResetPassword())
+                    && !Boolean.TRUE.equals(claims.get("credentialLogin", Boolean.class)))) {
             throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR, "登录失效，请重新登录");
         }
 
@@ -197,12 +189,12 @@ public class JwtUtils {
      * 原子消费 RefreshToken（Refresh Token Rotation 核心）
      *
      * 流程：解析 JWT → 提取 userId/jti/deviceId → Lua 原子 HGET+HDEL
-     *       → 存在(返回1)：正常消费，返回 userId
-     *       → 不存在(返回0)：重放攻击，吊销该用户所有 Token
+     *       → 存在(返回 1)：正常消费，返回完整 Claims（供上层透传 deviceId、credentialLogin 并校验 tokenVersion）
+     *       → 不存在(返回 0)：疑似重放或已撤销，仅精准吊销当前异常设备的 RT，不误伤其他在线设备
      *
-     * @return userId（消费成功后用于生成新 Token）
+     * @return 解析后的 RefreshToken Claims
      */
-    public Long consumeRefreshToken(String token) {
+    public Claims consumeRefreshToken(String token) {
         Claims claims;
         try {
             // 1. 解析 JWT，验证签名和过期（不做业务校验）
@@ -235,46 +227,27 @@ public class JwtUtils {
                 field // field 作为 ARGV[1] 传递给 Lua 脚本
         );
 
-        // 5. 根据结果判断是否重放攻击
-        // 当 result = 0 时，说明该 RefreshToken 已被消费，返回 0，表示redis中不存在该 RefreshToken，说明是可能是重放攻击
+        // 5. 根据结果判断是否重放或已撤销：返回 0 时仅精准吊销当前异常设备的全部 RT
         if (!Long.valueOf(1L).equals(result)) {
-            log.warn("检测到 RefreshToken 重放攻击，吊销用户所有 Token: userId={}", userId);
-            // 吊销用户所有 RefreshToken（强制退出所有设备），同时主动清除 tokenVersion 本地缓存，确保安全生效
-            revokeAllRefreshTokens(userId);
-            throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR, "检测到异常登录，已强制退出所有设备，请重新登录");
+            log.warn("刷新凭证已消费或已撤销: userId={}, deviceId={}", userId, deviceId);
+            revokeDeviceRefreshTokens(userId, deviceId);
+            throw new BusinessException(ErrorCode.NOT_LOGIN_ERROR, "当前设备需要重新登录");
         }
 
-        // 6. 成功消费，返回 userId 供后续生成新 Token 使用
-        return userId;
+        // 6. 成功消费，返回完整 Claims 供上层透传 deviceId、credentialLogin 并校验 tokenVersion
+        return claims;
     }
 
     /**
-     * 吊销用户所有 RefreshToken（退出所有设备 / 密码修改 / 账号封禁）
-     * Hash 结构直接删整个 Key，O(1)，取代旧版 SCAN O(N)
-     *
-     * 同时主动清除 tokenVersion 本地缓存：
-     * 强制退出通常伴随 tokenVersion 自增，若不清缓存，
-     * 旧缓存仍会在 5 分钟窗口内放行已废弃的 AT。
+     * 吊销用户所有 RefreshToken（退出所有设备 / 密码修改 / 角色变更 / 账号封禁）
+     * Hash 结构直接删整个 Key，时间复杂度 O(1)，取代旧版 SCAN O(N)
      */
     public void revokeAllRefreshTokens(Long userId) {
         stringRedisTemplate.delete(buildRefreshHashKey(userId));
-        // 主动失效本地缓存，确保下次请求立即从 DB 加载最新 tokenVersion
-        evictTokenVersionCache(userId);
         log.info("已吊销用户所有 RefreshToken: userId={}", userId);
     }
 
-    /**
-     * 主动失效指定用户的 tokenVersion 缓存
-     *
-     * 调用时机：
-     *   1. 修改密码（tokenVersion + 1）
-     *   2. 强制退出所有设备（tokenVersion + 1）
-     * 不调用则需等 5 分钟缓存自然过期才能生效，存在安全窗口期。
-     */
-    public void evictTokenVersionCache(Long userId) {
-        tokenVersionCache.invalidate(userId);
-        log.debug("tokenVersion 缓存已失效: userId={}", userId);
-    }
+
 
     /**
      * 吊销指定设备的 RefreshToken（精准踢出单台设备）
@@ -397,7 +370,7 @@ public class JwtUtils {
 //     * @param token RefreshToken 字符串
 //     * @return userId 登录用户 ID
 //     */
-//    public Long consumeRefreshToken(String token) {
+//    public Claims consumeRefreshToken(String token) {
 //        Claims claims;
 //        try {
 //            claims = parseToken(token);

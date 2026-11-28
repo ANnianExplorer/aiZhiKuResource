@@ -55,8 +55,15 @@ public interface LoginService {
     LoginResult createSession(User user, String deviceId);
 
     /**
-     * 吊销所有 RefreshToken
-     * 用户修改密码后，吊销所有 RefreshToken，强制用户重新登录
+     * 清理用户所有在线会话（吊销全部 RefreshToken + 退出 Sa-Token SPACE 会话）
+     * 适用于调用方已在 DB 条件更新中同步递增 tokenVersion 的场景（如改密、管理员改角色）
+     *
+     * @param userId 用户id
+     */
+    void clearSessions(Long userId);
+
+    /**
+     * 修改密码后独立吊销所有会话（自增 tokenVersion + 吊销全部 RefreshToken + 清除 Sa-Token SPACE 会话）
      *
      * @param userId 用户id
      */

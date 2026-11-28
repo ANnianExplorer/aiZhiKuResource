@@ -80,15 +80,18 @@ public class JwtInterceptor implements HandlerInterceptor {
         Long userId = Long.parseLong(claims.getSubject());// 获取 JWT 中的用户 ID，通常存储在 subject 字段中，如果解析失败会抛出异常
         String userRole = claims.get("role", String.class);// 获取 JWT 中的用户角色，通常存储在 role 字段中，如果解析失败会抛出异常
 
-        // 4. 设置线程级用户上下文（业务层直接使用 UserContext.getUserId() 获取用户 ID）
-        UserContext.set(userId, userRole);// 将用户 ID 和角色存储在 UserContext 中，UserContext 是一个线程级的上下文，可以在业务层通过 UserContext.getUserId() 获取当前用户的 ID
+        // 4. 透传设备 ID 与新鲜凭证登录标记至 request 属性（供单设备登出与未设密用户首次设密校验）
+        request.setAttribute("loginDeviceId", claims.get("deviceId", String.class));
+        request.setAttribute("freshCredentialLogin", Boolean.TRUE.equals(claims.get("freshCredentialLogin", Boolean.class)));
+        // 设置线程级用户上下文（业务层直接使用 UserContext.getUserId() 获取当前用户 ID）
+        UserContext.set(userId, userRole);
 
 
         // ── SPACE Session 自动恢复 ─────────────────────────────────────────
         // JWT 校验已通过 = 用户身份合法，若 SPACE Session 意外过期则透明重建
         // isLogin(userId) 返回 false 时：session 已过期或从未创建
         if (!StpKit.SPACE.isLogin(userId)) {
-            User user = userService.getById(userId); // Caffeine 缓存命中，几乎无 IO
+            User user = userService.getById(userId);
             if (user != null && !UserEnums.BAN.getValue().equals(user.getUserRole())) {
                 StpKit.SPACE.login(userId);
                 StpKit.SPACE.getSession().set(UserConstant.USER_LOGIN_STATE, user);

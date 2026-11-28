@@ -204,17 +204,20 @@ public class WxMpUseServiceImpl implements WxMpUseService {
             return Map.of("status", WechatLoginStatus.WAITING.getValue());
         }
 
-        // done：删除会话，避免重复使用
-        stringRedisTemplate.delete(key);
+        // done：以 Redis delete 返回值作为一次性原子消费门禁，防止并发轮询重复消费同一二维码签发多组 Token
+        if (!Boolean.TRUE.equals(stringRedisTemplate.delete(key))) {
+            return Map.of("status", WechatLoginStatus.EXPIRED.getValue());
+        }
 
         if (isLogin) {
-            // 登录模式：签发 token
+            // 登录模式：签发双 Token（refreshToken 由 Controller 剥离写入 HttpOnly Cookie）
             Long userId = Long.valueOf(map.get("userId").toString());
             User user = userService.getById(userId);
             LoginResult loginResult = loginService.createSession(user);
             return Map.of(
                     "status", WechatLoginStatus.DONE.getValue(),
                     "accessToken", loginResult.getAccessToken(),
+                    "refreshToken", loginResult.getRefreshToken(),
                     "user", loginResult.getUser()
             );
         } else {
@@ -242,7 +245,7 @@ public class WxMpUseServiceImpl implements WxMpUseService {
 //            if (existing != null) {
 //                return userService.getById(existing.getUserId());
 //            }
-//            return userOauthService.registerByCredential(LoginOauthType.WX.getValue(), openId, UserConstant.DEFAULT_REGISTER_PASSWORD);
+//            return userOauthService.registerByCredential(LoginOauthType.WX.getValue(), openId);
 //        }
         Object lock = WX_LOCK_MAP.computeIfAbsent(openId, k -> new Object());
         synchronized (lock) {
@@ -254,7 +257,7 @@ public class WxMpUseServiceImpl implements WxMpUseService {
                 );
             }
             User user = userOauthService.registerByCredential(
-                    LoginOauthType.WX.getValue(), openId, UserConstant.DEFAULT_REGISTER_PASSWORD);
+                    LoginOauthType.WX.getValue(), openId);
             WX_LOCK_MAP.remove(openId); // 注册完即时清理
             return userService.getUserLoginVO(user);
         }

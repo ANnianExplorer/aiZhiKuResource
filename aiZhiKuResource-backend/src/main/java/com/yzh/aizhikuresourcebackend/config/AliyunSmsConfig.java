@@ -37,9 +37,14 @@ public class AliyunSmsConfig {
     @Value("${sms.aliyun.access-key-secret}")
     private String accessKeySecret;
 
+    @Value("${sms.aliyun.connect-timeout-ms:2000}")
+    private Integer connectTimeoutMs;
+
+    @Value("${sms.aliyun.read-timeout-ms:5000}")
+    private Integer readTimeoutMs;
+
     /**
-     * 阿里云短信客户端 Bean
-     * 单例，线程安全，由 Spring 容器保证
+     * 阿里云短信客户端 Bean（配置显式连接与读取超时，防止外部网络抖动长期阻塞 Tomcat 工作线程）
      */
     @Bean
     public Client smsClient() {
@@ -48,7 +53,9 @@ public class AliyunSmsConfig {
             config.setAccessKeyId(accessKeyId);
             config.setAccessKeySecret(accessKeySecret);
             config.setEndpoint("dysmsapi.aliyuncs.com");
-            log.info("初始化阿里云短信 Client 成功");
+            config.setConnectTimeout(connectTimeoutMs);
+            config.setReadTimeout(readTimeoutMs);
+            log.info("初始化阿里云短信 Client 成功 (connectTimeout={}ms, readTimeout={}ms)", connectTimeoutMs, readTimeoutMs);
             return new Client(config);
         } catch (Exception e) {
             log.error("初始化阿里云短信 Client 失败", e);

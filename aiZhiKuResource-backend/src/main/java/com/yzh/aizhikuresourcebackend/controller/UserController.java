@@ -23,7 +23,8 @@ import com.yzh.aizhikuresourcebackend.service.LoginService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
 import com.yzh.aizhikuresourcebackend.service.VerifyCodeService;
 import com.yzh.aizhikuresourcebackend.utils.CookieUtils;
-import com.yzh.aizhikuresourcebackend.utils.IpUtils;
+import com.yzh.aizhikuresourcebackend.utils.RateLimitUtils;
+import com.yzh.aizhikuresourcebackend.utils.TrustedClientIpResolver;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -60,6 +61,12 @@ public class UserController {
     @Resource
     private VerifyCodeService verifyCodeService;
 
+    @Resource
+    private TrustedClientIpResolver trustedClientIpResolver;
+
+    @Resource
+    private RateLimitUtils rateLimitUtils;
+
     /**
      * Cookie Secure 配置：开发环境为 false，生产环境为 true
      * 通过 application.yml 中的 cookie.secure 配置
@@ -72,24 +79,31 @@ public class UserController {
 
     /**
      * 获取图形验证码（密码登录/注册前调用）
+     * 按可信客户端 IP 限流（30 次/分钟）防高频刷图耗尽 CPU 与 Redis 内存；若传入 oldKey 则顺带销毁旧验证码。
      */
     @GetMapping("/captcha")
-    public BaseResponse<CaptchaVO> getCaptcha() {
+    public BaseResponse<CaptchaVO> getCaptcha(@RequestParam(required = false) String oldKey,
+                                              HttpServletRequest request) {
+        String ip = trustedClientIpResolver.resolve(request);
+        ThrowUtils.throwIf(!rateLimitUtils.checkAllowed("rate:captcha:ip:" + ip, 30, 60),
+                ErrorCode.OPERATION_ERROR, "获取验证码过于频繁，请稍后再试");
+        if (StringUtils.hasText(oldKey)) {
+            captchaService.discardCaptcha(oldKey);
+        }
         return ResultUtils.success(captchaService.generateCaptcha());
     }
 
     /**
      * 发送短信/邮箱验证码
-     * @param type  验证码类型，"phone" 或 "email"
-     * @param target 手机号或邮箱地址
-     * @param request 用于获取客户端 IP 进行限流
+     * @param type    验证码类型，"phone" 或 "email"
+     * @param target  手机号或邮箱地址
+     * @param request 用于通过可信代理解析客户端真实 IP 进行限流（防伪造 X-Forwarded-For 绕过）
      */
     @PostMapping("/send-verify-code")
     public BaseResponse<Boolean> sendVerifyCode(@RequestParam String type,
                                                 @RequestParam String target,
                                                 HttpServletRequest request) {
-        // 获取客户端 IP
-        String ip = IpUtils.getClientIp(request);
+        String ip = trustedClientIpResolver.resolve(request);
         verifyCodeService.send(type, target, ip);
         return ResultUtils.success(true);
     }
@@ -184,15 +198,16 @@ public class UserController {
      /**
       * 用户注销接口（退出当前设备）
       *
-      * 吊销当前设备的 RefreshToken；AccessToken 无状态，15 分钟后自然过期。
-      * 如需立即失效所有设备，调用 /logout/all 接口。
-      * deviceId 从请求参数中获取，默认 "default"。
+      * 未显式传 deviceId 时，自动从 JwtInterceptor 注入的 loginDeviceId 读取本设备 UUID，
+      * 精准吊销该设备的 RefreshToken，并由服务端清除 HttpOnly refresh_token Cookie（不影响其他在线设备）。
       */
      @PostMapping("/logout")
      public BaseResponse<Boolean> userLogout(
-             @RequestParam(defaultValue = "default") String deviceId) {
+             @RequestParam(required = false) String deviceId, HttpServletRequest request, HttpServletResponse response) {
+         if (deviceId == null) deviceId = java.util.Objects.toString(request.getAttribute("loginDeviceId"), "default");
          Long userId = UserContext.getUserId();
          loginService.logout(userId, deviceId);
+         CookieUtils.clearRefreshTokenCookie(response);
          return ResultUtils.success(true);
      }
 
@@ -229,7 +244,7 @@ public class UserController {
       *       新实现只要 JWT 有效即可正常访问，与整体认证架构保持一致。
       */
      @PostMapping("/update")
-     public BaseResponse<UserVO> updateByUser(@RequestBody UserUpdateWrapperRequest wRequest) {
+     public BaseResponse<UserVO> updateByUser(@RequestBody UserUpdateWrapperRequest wRequest, HttpServletRequest request) {
          UserPasswordEditRequest editRequest = wRequest.getEditRequest();
          UserOnlyUpdateRequest updateRequest = wRequest.getUpdateRequest();
          ThrowUtils.throwIf(updateRequest == null, ErrorCode.PARAMS_ERROR);
@@ -248,40 +263,38 @@ public class UserController {
              ThrowUtils.throwIf(accountExist, ErrorCode.OPERATION_ERROR, "账号已存在，请更换修改内容");
          }
 
-         BeanUtils.copyProperties(updateRequest, user);
-         // 3. 修改密码
-         boolean passwordChanged = false;
+         // 3. 构造增量更新（避免全实体 updateById 覆写 tokenVersion）
+         User changes = new User();
+         BeanUtils.copyProperties(updateRequest, changes);
+         var update = userService.lambdaUpdate().eq(User::getId, userId);
          if (editRequest != null) {
-             ThrowUtils.throwIf(editRequest.getOldPassword() == null || editRequest.getNewPassword() == null,
-                     ErrorCode.PARAMS_ERROR, "密码不能为空");
-//             ThrowUtils.throwIf(!user.getUserPassword().equals(userService.getEncryptPassword(editRequest.getOldPassword())),
-//                     ErrorCode.PARAMS_ERROR, "旧密码错误");
-             // 静默升级密码，如果是 旧 MD5 格式，升级为 BCrypt格式
-             ThrowUtils.throwIf(verifyPassword(editRequest.getOldPassword(), user.getUserPassword()) == false,
-                     ErrorCode.PARAMS_ERROR, "旧密码错误");
-             ThrowUtils.throwIf(!editRequest.getNewPassword().equals(editRequest.getCheckPassword()),
-                     ErrorCode.PARAMS_ERROR, "新密码与确认密码不相同");
-//             user.setUserPassword(userService.getEncryptPassword(editRequest.getNewPassword()));
-
-             user.setUserPassword(BCrypt.hashpw(editRequest.getNewPassword(), BCrypt.gensalt())); // 使用 BCrypt 加密新密码
-
-             passwordChanged = true;
+             String password = editRequest.getNewPassword();
+             ThrowUtils.throwIf(password == null || password.length() < 6
+                             || !password.equals(editRequest.getCheckPassword()),
+                     ErrorCode.PARAMS_ERROR, "新密码至少六位且两次输入须一致");
+             if (Integer.valueOf(1).equals(user.getNeedResetPassword())) {
+                 // 未设密账号首次设密：必须持有本次凭证登录刚签发的首张 AT（freshCredentialLogin=true），防静默刷新会话越权设密
+                 ThrowUtils.throwIf(!Boolean.TRUE.equals(request.getAttribute("freshCredentialLogin")),
+                         ErrorCode.NO_AUTH_ERROR, "请先通过已绑定的方式重新登录，再设置密码");
+             } else {
+                 // 已设密账号改密：校验旧密码（兼容历史 MD5 与 BCrypt）
+                 ThrowUtils.throwIf(!StringUtils.hasText(editRequest.getOldPassword())
+                                 || !verifyPassword(editRequest.getOldPassword(), user.getUserPassword()),
+                         ErrorCode.PARAMS_ERROR, "旧密码错误");
+             }
+             // CAS 比对旧密文防止并发双改密，同时在 SQL 层原子递增 tokenVersion 使全端旧 AT 立即失效
+             update.eq(User::getUserPassword, user.getUserPassword())
+                     .setSql("tokenVersion = COALESCE(tokenVersion, 0) + 1");
+             changes.setUserPassword(BCrypt.hashpw(password, BCrypt.gensalt()));
+             changes.setNeedResetPassword(0);
          }
-
-         // ⚠️ 修改密码后必须立即使所有 Token 失效：tokenVersion++ + 吊销所有 RT + 清 Sa-Token 会话
-         // 否则攻击者持有的旧 AccessToken 在 15 分钟内仍可使用
-         if (passwordChanged) {
-
-             // 用于 手机号或邮箱登录 的强制重置密码标记，用户主动修改密码后取消强制重置标记
-             user.setNeedResetPassword(0); // 用户主动改过密码，取消强制重置标记
-
-             loginService.revokeAllAfterPasswordChange(user.getId());
+         changes.setId(null);
+         ThrowUtils.throwIf(!update.update(changes), ErrorCode.OPERATION_ERROR, "更新失败，请刷新后重试");
+         if (editRequest != null) {
+             // 密码已变更且 tokenVersion 已递增，回收全端 Redis RT 与 Sa-Token SPACE 会话
+             loginService.clearSessions(userId);
          }
-
-         boolean update = userService.updateById(user);
-         ThrowUtils.throwIf(!update, ErrorCode.OPERATION_ERROR, "更新失败");
-
-
+         user = userService.getById(userId);
          return ResultUtils.success(userService.getUserVO(user));
      }
 

@@ -107,7 +107,7 @@ public class PhoneLoginStrategy implements LoginStrategy {
 //                return userService.getById(existing.getUserId());
 //            }
 //            // 不存在，委托给 userOauthService 的public方法，确保事务正确提交
-//            return userOauthService.registerByCredential(LoginOauthType.PHONE.getValue(), phone, UserConstant.DEFAULT_REGISTER_PASSWORD);
+//            return userOauthService.registerByCredential(LoginOauthType.PHONE.getValue(), phone);
 //        }
         Object lock = PHONE_LOCK_MAP.computeIfAbsent(phone, k -> new Object());
         synchronized (lock) {
@@ -117,7 +117,7 @@ public class PhoneLoginStrategy implements LoginStrategy {
                 return userService.getById(existing.getUserId());
             }
             User user = userOauthService.registerByCredential(
-                    LoginOauthType.PHONE.getValue(), phone, UserConstant.DEFAULT_REGISTER_PASSWORD);
+                    LoginOauthType.PHONE.getValue(), phone);
             PHONE_LOCK_MAP.remove(phone); // 注册完即时清理
             return user;
         }

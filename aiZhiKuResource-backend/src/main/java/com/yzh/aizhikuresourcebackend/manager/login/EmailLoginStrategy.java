@@ -123,7 +123,7 @@ public class EmailLoginStrategy implements LoginStrategy {
 //                return userService.getById(existing.getUserId());
 //            }
 //            // 不存在，委托给 userOauthService 的public方法，确保事务正确提交
-//            return userOauthService.registerByCredential(LoginOauthType.EMAIL.getValue(), email, UserConstant.DEFAULT_REGISTER_PASSWORD);
+//            return userOauthService.registerByCredential(LoginOauthType.EMAIL.getValue(), email);
 //        }
         Object lock = EMAIL_LOCK_MAP.computeIfAbsent(email, k -> new Object());
         synchronized (lock) {
@@ -133,7 +133,7 @@ public class EmailLoginStrategy implements LoginStrategy {
                 return userService.getById(existing.getUserId());
             }
             User user = userOauthService.registerByCredential(
-                    LoginOauthType.EMAIL.getValue(), email, UserConstant.DEFAULT_REGISTER_PASSWORD);
+                    LoginOauthType.EMAIL.getValue(), email);
             EMAIL_LOCK_MAP.remove(email); // 注册完即时清理
             return user;
         }

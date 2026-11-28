@@ -244,7 +244,7 @@ public class WechatMpServiceImpl implements WechatMpService {
 //            if (existing != null) {
 //                return userService.getById(existing.getUserId());
 //            }
-//            return userOauthService.registerByCredential(LoginOauthType.WX.getValue(), openId, UserConstant.DEFAULT_REGISTER_PASSWORD);
+//            return userOauthService.registerByCredential(LoginOauthType.WX.getValue(), openId);
 //        }
         Object lock = WX_LOCK_MAP.computeIfAbsent(openId, k -> new Object());
         synchronized (lock) {
@@ -254,7 +254,7 @@ public class WechatMpServiceImpl implements WechatMpService {
                 return userService.getById(existing.getUserId());
             }
             User user = userOauthService.registerByCredential(
-                    LoginOauthType.WX.getValue(), openId, UserConstant.DEFAULT_REGISTER_PASSWORD);
+                    LoginOauthType.WX.getValue(), openId);
             WX_LOCK_MAP.remove(openId); // 注册完即时清理
             return user;
         }

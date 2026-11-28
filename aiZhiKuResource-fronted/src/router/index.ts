@@ -20,7 +20,6 @@ import MySpacePage from '@/pages/space/MySpacePage.vue'
 import SpaceDetailPage from '@/pages/space/SpaceDetailPage.vue'
 import SpaceAnalyzePage from '@/pages/analyze/SpaceAnalyzePage.vue'
 import SpaceUserManagePage from '@/pages/admin/SpaceUserManagePage.vue'
-import AdminLoginPage from '@/pages/admin/AdminLoginPage.vue'
 import AdminDashboardPage from '@/pages/admin/AdminDashboardPage.vue'
 // 9 - 架构优化：系统可观测性优化
 import SystemMonitorPage from '@/pages/admin/SystemMonitorPage.vue'
@@ -132,7 +131,11 @@ const router = createRouter({
     {
       path: '/admin/login',
       name: '管理员登录',
-      component: AdminLoginPage,
+      redirect: to => ({
+        path: '/user/login',
+        query: { redirect: typeof to.query.redirect === 'string' && to.query.redirect.startsWith('/admin/')
+          ? to.query.redirect : '/admin/dashboard' },
+      }),
       meta: {
         layout: 'standalone',
       },

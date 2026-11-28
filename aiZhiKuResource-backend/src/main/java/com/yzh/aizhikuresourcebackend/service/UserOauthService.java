@@ -27,7 +27,7 @@ public interface UserOauthService extends IService<UserOauth> {
      * 此方法为 public，确保 @Transactional Spring AOP 能正确代理生效。
      * （@Transactional 加在 private 方法上不生效，是常见陷阱）
      */
-    User registerByCredential(String oauthType, String identifier, String defaultPassword);
+    User registerByCredential(String oauthType, String identifier);
 
     /**
      * 绑定新凭证到已有用户（设置页使用）

@@ -11,6 +11,7 @@ import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.service.CaptchaService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
 import jakarta.annotation.Resource;
+import com.yzh.aizhikuresourcebackend.exception.ThrowUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.bcrypt.BCrypt;
 import org.springframework.stereotype.Component;
@@ -70,6 +71,7 @@ public class PasswordLoginStrategy implements LoginStrategy {
         }
         // 5. 用户账号状态检查
         checkAccountLock(user); // 账号锁定检查
+        ThrowUtils.throwIf(Integer.valueOf(1).equals(user.getNeedResetPassword()), ErrorCode.PARAMS_ERROR, "请使用已绑定的登录方式登录并设置密码");
         checkBanStatus(user);  // 账号封禁检查
 
         // 6. 密码校验 （兼容旧 MD5 和 BCrypt）

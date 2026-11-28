@@ -38,3 +38,7 @@ Z-plan
 CLAUDE.md
 .claude
 docs
+!/docs/
+/docs/*
+!/docs/system-atlas/
+/docs/system-atlas/

@@ -1,5 +1,9 @@
 package com.yzh.aizhikuresourcebackend.controller;
 
+import com.yzh.aizhikuresourcebackend.utils.CookieUtils;
+
+import jakarta.servlet.http.HttpServletResponse;
+
 import com.yzh.aizhikuresourcebackend.common.BaseResponse;
 import com.yzh.aizhikuresourcebackend.common.ResultUtils;
 import com.yzh.aizhikuresourcebackend.config.wx.WxChatConfig;
@@ -44,12 +48,21 @@ public class WechatController {
         return ResultUtils.success(wechatMpService.createLoginQrCode());
     }
 
+    @Value("${cookie.secure:false}")
+    private boolean cookieSecure;
+
     /**
-     * 轮询扫码状态
+     * 轮询扫码登录状态
+     * 扫码成功时将 refreshToken 从响应体剥离并写入 HttpOnly Cookie，仅在 Body 返回 accessToken 与用户信息
      */
     @GetMapping("/login-status")
-    public BaseResponse<Map<String, Object>> checkLoginStatus(@RequestParam String sceneId) {
-        return ResultUtils.success(wechatMpService.checkLoginStatus(sceneId));
+    public BaseResponse<Map<String, Object>> checkLoginStatus(@RequestParam String sceneId, HttpServletResponse response) {
+        var result = new HashMap<>(wechatMpService.checkLoginStatus(sceneId));
+        String refreshToken = (String) result.remove("refreshToken");
+        if (refreshToken != null) {
+            CookieUtils.setRefreshTokenCookie(response, refreshToken, 7, cookieSecure);
+        }
+        return ResultUtils.success(result);
     }
 
     /**

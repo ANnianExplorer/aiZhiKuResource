@@ -1179,6 +1179,10 @@ declare namespace API {
     isPrivate?: number
   }
 
+  type getCaptchaParams = {
+    oldKey?: string
+  }
+
   type getCategoryDetailParams = {
     id: number
   }

@@ -82,6 +82,9 @@ spring:
     properties:
       mail.smtp.auth: true
       mail.smtp.starttls.enable: true
+      mail.smtp.connectiontimeout: 3000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
   # 空间图片分表
 #  shardingsphere:
 #    datasource:
@@ -145,7 +148,7 @@ knife4j:
 # JWT 配置（生产环境 secret 必须从环境变量读取，不可硬编码）
 jwt:
   secret: ${JWT_SECRET:please-set-a-real-secret-key-in-production-env}
-  access-token-expire-minutes: 2
+  access-token-expire-minutes: 15
   refresh-token-expire-days: 7
 
 # 微信公众号配置
@@ -185,6 +188,10 @@ sa-token:
 # 生产环境（HTTPS）：secure=true
 cookie:
   secure: false
+
+# 全局安全可信代理配置（验证码与登录限流使用；命中 remoteAddr 才读取 X-Forwarded-For，空=仅信任 TCP 来源）
+security:
+  trusted-proxy-regex: ${SECURITY_TRUSTED_PROXY_REGEX:}
 
 
 # 点赞读路径缓存与写命令限流（Stage 2）
@@ -314,6 +321,22 @@ resilience4j:
         minimum-number-of-calls: 5        # 至少 5 次才评估
         failure-rate-threshold: 50        # 失败率 ≥50% 触发熔断
         wait-duration-in-open-state: 30s  # 熔断 30s 后进 half-open
+        permitted-number-of-calls-in-half-open-state: 2
+        automatic-transition-from-open-to-half-open-enabled: true
+      sms:
+        sliding-window-type: count_based
+        sliding-window-size: 5
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 30s
+        permitted-number-of-calls-in-half-open-state: 2
+        automatic-transition-from-open-to-half-open-enabled: true
+      email:
+        sliding-window-type: count_based
+        sliding-window-size: 5
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 30s
         permitted-number-of-calls-in-half-open-state: 2
         automatic-transition-from-open-to-half-open-enabled: true
 

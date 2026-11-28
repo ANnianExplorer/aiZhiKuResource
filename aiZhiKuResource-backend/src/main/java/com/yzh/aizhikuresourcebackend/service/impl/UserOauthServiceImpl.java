@@ -1,5 +1,7 @@
 package com.yzh.aizhikuresourcebackend.service.impl;
 
+import com.yzh.aizhikuresourcebackend.service.SpaceService;
+
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.yzh.aizhikuresourcebackend.constant.UserConstant;
@@ -37,6 +39,9 @@ public class UserOauthServiceImpl extends ServiceImpl<UserOauthMapper, UserOauth
     @Resource
     private UserService userService;
 
+    @Resource
+    private SpaceService spaceService;
+
     // ── 查询 ─────────────────────────────────────────────────────────────
     @Override
     @Transactional(readOnly = true)  // 只读事务：告知 DB 驱动此查询不会做写操作，可走只读副本 / 关闭锁等优化
@@ -63,12 +68,11 @@ public class UserOauthServiceImpl extends ServiceImpl<UserOauthMapper, UserOauth
      *
      * @param oauthType       登录凭证类型（如：phone、email）
      * @param identifier      第三方平台唯一标识（如：手机号、邮箱等）
-     * @param defaultPassword 默认密码（注册时使用，后续可修改）
      * @return 注册成功的 User 对象
      */
     @Override
     @Transactional(rollbackFor = Exception.class, propagation = Propagation.REQUIRES_NEW)
-    public User registerByCredential(String oauthType, String identifier, String defaultPassword) {
+    public User registerByCredential(String oauthType, String identifier) {
         // 1. 事务内外双重检查（防止 synchronized 外的跨 JVM 并发）
         UserOauth existing = this.findByTypeAndIdentifier(oauthType, identifier);
         if (existing != null) return userService.getById(existing.getUserId());
@@ -102,7 +106,8 @@ public class UserOauthServiceImpl extends ServiceImpl<UserOauthMapper, UserOauth
         }
 
         user.setUserRole(UserEnums.USER.getValue());
-        user.setUserPassword(BCrypt.hashpw(defaultPassword, BCrypt.gensalt()));
+        // 不设默认弱密码，写入不可登录占位符；由 PasswordLoginStrategy 拦阻账密登录，引导用户在新鲜凭证登录后首次设密
+        user.setUserPassword("PASSWORD_UNSET");
         user.setNeedResetPassword(1);
         // 若 save 抛出异常，当前方法上的 @Transactional 会将整个事务回滚，
         // 已写入的数据（包括后续凭证）会一并撤销，不会产生孤儿数据。
@@ -116,14 +121,17 @@ public class UserOauthServiceImpl extends ServiceImpl<UserOauthMapper, UserOauth
         try {
             this.save(credential);
         } catch (DuplicateKeyException e) {
-            // 跨 JVM 极端并发：凭证已被其他节点写入，返回已存在的用户
+            // 跨 JVM 极端并发：凭证已被其他节点写入，显式回滚本次新插入的孤儿 user 后返回已存在的用户
             UserOauth dup = findByTypeAndIdentifier(oauthType, identifier);
             if (dup == null) {
                 throw new BusinessException(ErrorCode.SYSTEM_ERROR, "注册异常，请稍后重试");
             }
+            org.springframework.transaction.interceptor.TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
             return userService.getById(dup.getUserId());
         }
         log.info("自动注册成功: userId={}, type={}, identifier={}", user.getId(), oauthType, identifier);
+        // 4. 自动初始化默认私人空间（与账密注册保持一致）
+        spaceService.createDefaultPrivateSpace(user);
         return user;
     }
 

@@ -1,5 +1,4 @@
-import axios, { type AxiosRequestConfig } from 'axios'
-import { message } from 'ant-design-vue'
+import axios from 'axios'
 import { useLoginUserStore } from '@/stores/useLoginUserStore'
 
 // 区分开发和生产环境
@@ -33,122 +32,71 @@ myAxios.interceptors.request.use(
   },
 )
 
-// ── 无感刷新状态（模块级变量，所有请求共享）────────────────────────────────
-// isRefreshing：标记当前是否有刷新请求正在进行，防止并发多次刷新
-// pendingQueue：刷新期间其他 AT 过期的请求暂存队列，刷新完成后统一重放
-let isRefreshing = false
-let pendingQueue: Array<{
-  resolve: (token: string) => void
-  reject: (err: unknown) => void
-}> = []
+// ── 无感刷新状态（同页共享单 Promise + 跨标签页浏览器锁）──────────────────
+// 同标签页并发 40100 复用同一个 refreshInFlight Promise；
+// 跨标签页通过 Web Locks API (navigator.locks) 串行化 HttpOnly RefreshToken 旋转，
+// 避免多标签页同时过期并发刷新触发后端重放检测。
+let refreshInFlight: Promise<string> | undefined
 
-/**
- * 刷新完成后通知队列中所有等待的请求
- * @param error  有错误则 reject 所有，无错误则 resolve 并传入新 token
- * @param token  新 AccessToken
- */
-const flushQueue = (error: unknown, token?: string) => {
-  pendingQueue.forEach((p) => (error ? p.reject(error) : p.resolve(token!)))
-  pendingQueue = []
+/** 提取 JWT 中的 [sub, deviceId] 会话指纹，用于识别刷新期间是否发生了切换账号/设备 */
+function sessionOf(token: string): string | undefined {
+  try {
+    const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
+    const { sub, deviceId } = JSON.parse(atob(payload))
+    return JSON.stringify([sub, deviceId ?? 'default'])
+  } catch {
+    return undefined
+  }
 }
 
-// ── 响应拦截器：处理 40100（未登录/Token 过期） ──────────────────────────
-myAxios.interceptors.response.use(
-  function (response) {
-    const { data } = response
+/** 串行执行 AccessToken 刷新；若拿锁后发现已被其他标签页刷出新 AT 且属于同一会话，直接复用 */
+function refreshAccessToken(expired: string): Promise<string> {
+  async function rotate() {
+    const current = localStorage.getItem('accessToken')
+    if (!current || sessionOf(current) !== sessionOf(expired)) throw new Error('登录账号已切换')
+    if (current !== expired) return current
+    // 使用原生 axios 绕过 myAxios 拦截器，HttpOnly Cookie 通过 withCredentials 自动携带
+    const response = await axios.post('/api/user/refresh-token', null, { withCredentials: true })
+    const token = response.data?.data?.accessToken
+    if (response.data?.code !== 0 || typeof token !== 'string') throw new Error('请重新登录')
+    if (localStorage.getItem('accessToken') !== expired) throw new Error('登录状态已变更')
+    localStorage.setItem('accessToken', token)
+    return token
+  }
+  if (!refreshInFlight) {
+    const rotation = navigator.locks
+      ? navigator.locks.request('aizhiku-refresh', rotate)
+      : rotate()
+    refreshInFlight = rotation.finally(() => { refreshInFlight = undefined })
+  }
+  return refreshInFlight
+}
 
-    // 业务成功或其他非鉴权错误，直接返回，由调用方处理
-    if (data.code !== 40100) {
-      return response
-    }
+// ── 响应拦截器：处理 40100（Token 过期无感刷新与重放）────────────────────────
+myAxios.interceptors.response.use(async response => {
+  if (response.data.code !== 40100) return response
+  const config = response.config as typeof response.config & { _retry?: boolean }
+  const sent = String(config.headers.Authorization ?? '').replace(/^Bearer /, '')
+  // 游客未携带 AT 或本请求已重试过一次，直接返回防死循环
+  if (!sent || config._retry) return response
+  config._retry = true
+  let token: string
+  try {
+    token = await refreshAccessToken(sent)
+  } catch (error) {
+    // 仅当本地仍是本次发送的旧 AT 时才触发登出，避免覆盖并发新登录态
+    if (localStorage.getItem('accessToken') === sent) handleLogout(window.location.pathname)
+    throw error
+  }
+  if (sessionOf(token) !== sessionOf(sent)) throw new Error('登录账号已切换，请重试')
+  config.headers.Authorization = 'Bearer ' + token
+  return myAxios(config)
+})
 
-    // ── 以下处理 code === 40100（Token 过期或未登录） ──
-
-    const originalConfig = response.config as AxiosRequestConfig & { _retry?: boolean }
-
-    // 防止刷新接口本身返回 40100 时无限循环
-    if (originalConfig.url?.includes('/user/refresh-token')) {
-      handleLogout(window.location.pathname)
-      return Promise.reject(new Error('会话已过期，请重新登录'))
-    }
-
-    // ── 防御检查：localStorage 中没有 AT ─────────────────────────────────────
-    // 若用户主动退出（或从未登录），localStorage 中不存在 AT。
-    // 此时收到任何 40100 均属于"未登录访问受保护接口"，不应触发刷新/跳转逻辑，
-    // 否则在公开页面（主页等）访问未被排除的接口时会误跳转到登录页。
-    // 直接 reject，由业务调用方决定如何处理（通常是忽略或展示空数据）。
-    if (!localStorage.getItem('accessToken')) {
-      return Promise.reject(response)
-    }
-
-    if (isRefreshing) {
-      // 当前已有刷新请求进行中，将本次请求加入等待队列
-      // 刷新完成后会用新 token 重放队列里的所有请求
-      return new Promise((resolve, reject) => {
-        pendingQueue.push({ resolve, reject })
-      }).then((newToken) => {
-        originalConfig.headers = {
-          ...originalConfig.headers,
-          Authorization: `Bearer ${newToken}`,
-        }
-        return myAxios(originalConfig)
-      })
-    }
-
-    // 发起刷新 Token 请求（使用原始 axios 避免触发本拦截器）
-    // RefreshToken 存在 HttpOnly Cookie 中，withCredentials: true 会自动携带
-    isRefreshing = true
-    return new Promise((resolve, reject) => {
-      axios
-        .post('/api/user/refresh-token', null, { withCredentials: true })
-        .then((refreshRes) => {
-          if (refreshRes.data?.code === 0) {
-            // 刷新成功：存新 AT，通知等待队列，重放当前请求
-            const { accessToken } = refreshRes.data.data
-            localStorage.setItem('accessToken', accessToken)
-            flushQueue(null, accessToken)
-            originalConfig.headers = {
-              ...originalConfig.headers,
-              Authorization: `Bearer ${accessToken}`,
-            }
-            resolve(myAxios(originalConfig))
-          } else {
-            // 刷新失败（RefreshToken 也过期或被吊销）：清空队列，强制登出
-            flushQueue(new Error('刷新失败'))
-            handleLogout(window.location.pathname)
-            reject(new Error('会话已过期，请重新登录'))
-          }
-        })
-        .catch((err) => {
-          flushQueue(err)
-          handleLogout(window.location.pathname)
-          reject(err)
-        })
-        .finally(() => {
-          isRefreshing = false
-        })
-    })
-  },
-  function (error) {
-    // HTTP 层面的错误（网络断开、5xx 等），直接 reject
-    return Promise.reject(error)
-  },
-)
-
-/**
- * 清除登录态并跳转到登录页
- *
- * 保留 redirect 参数，与 access/index.ts 路由守卫逻辑兼容：
- *   next(`${loginPath}?redirect=${to.fullPath}`)
- * 登录成功后会自动跳回原页面。
- *
- * @param currentPath 当前页面路径，用于区分普通用户登录页和管理员登录页
- */
+/** 清理前端本地登录态并跳转登录页（HttpOnly RT Cookie 由后端 /user/logout 负责清理） */
 function handleLogout(currentPath: string) {
   localStorage.removeItem('accessToken')
   localStorage.removeItem('needResetPassword')
-  // HttpOnly Cookie 无法通过 JS 直接清除，安全依赖后端 Redis jti 删除（logout 接口中已处理）
-  // RT Cookie 会在 7 天后自然过期，或用户下次登录时被覆盖
   const store = useLoginUserStore()
   // 重置为未登录态（与 store 初始值 { userName: '未登录' } 保持一致）
   store.setLoginUser({ userName: '未登录' })

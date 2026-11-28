@@ -6,6 +6,7 @@ import com.aliyun.dysmsapi20170525.models.SendSmsResponse;
 import com.yzh.aizhikuresourcebackend.exception.BusinessException;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.service.SmsService;
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -48,26 +49,25 @@ public class AliyunSmsServiceImpl implements SmsService {
      * @param code  验证码
      */
     @Override
+    @CircuitBreaker(name = "sms")
     public void send(String phone, String code) {
         try {
-            // 已经注入短信客户端 Bean，此处不再创建请求对象，直接调用客户端发送短信
             SendSmsRequest sendSmsRequest = new SendSmsRequest()
                     .setPhoneNumbers(phone)
                     .setSignName(signName)
                     .setTemplateCode(templateCode)
-                    // 模板参数，阿里云短信模板中定义了一个变量 ${code}，这里将验证码传入
-                    // {"code":"123456"} 对应模板中的 ${code} 变量
                     .setTemplateParam("{\"code\":\"" + code + "\"}");
-            log.info("发送短信验证码成功，手机号：{}", phone);
 
-            // 发送短信，并获取响应结果（可选，根据需要处理响应结果）
             SendSmsResponse sendSmsResponse = smsClient.sendSms(sendSmsRequest);
 
-            if (!sendSmsResponse.getBody().getCode().equals("OK")) {
+            if (!"OK".equals(sendSmsResponse.getBody().getCode())) {
                 log.error("短信发送失败：phone={}, bizId={}, code={}, message={}",
                         phone, sendSmsResponse.getBody().getBizId(), sendSmsResponse.getBody().getCode(), sendSmsResponse.getBody().getMessage());
                 throw new BusinessException(ErrorCode.OPERATION_ERROR, "短信发送失败" + sendSmsResponse.getBody().getMessage());
             }
+            log.info("发送短信验证码成功，手机号：{}", phone);
+        } catch (BusinessException e) {
+            throw e;
         } catch (Exception e) {
             log.error("短信发送异常，手机号：{}", phone, e);
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "短信服务暂时不可用，请稍后重试");

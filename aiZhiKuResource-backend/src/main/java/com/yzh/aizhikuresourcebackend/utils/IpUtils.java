@@ -5,14 +5,17 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.Arrays;
 
 /**
- * IP 地址工具类（Lambda 风格）
- * 支持反向代理环境，优先使用 X-Real-IP（Nginx 设置，不可伪造）
+ * IP 地址工具类（仅限非安全展示/日志场景使用）
  *
- * 参考 <a href="脚本之家">https://www.jb51.net/program/362059kwl.htm</a>
+ * <p>⚠️ 安全警告：本类无条件读取转发头（{@code X-Real-IP}/{@code X-Forwarded-For}），
+ * 在直连或未剥离外部头的网关下可被客户端请求头伪造。
+ * <b>所有涉及限流、防刷、配额准入的安全场景请统一使用 {@link TrustedClientIpResolver}！</b>
  *
  * @author yzh
  * @since 2026/6/9
+ * @deprecated 限流与安全准入请改用 {@link TrustedClientIpResolver}
  */
+@Deprecated
 public class IpUtils {
 
     private static final String UNKNOWN = "unknown";

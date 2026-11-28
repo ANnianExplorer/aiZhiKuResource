@@ -95,14 +95,14 @@
         <a-dropdown v-if="loginUserStore.loginUser.id" trigger="click">
           <a-tooltip
             v-if="needResetPassword"
-            title="⚠️ 请尽快修改默认密码！"
+            title="⚠️ 请设置登录密码！"
             placement="bottom"
             color="#ff4d4f"
           >
             <button
               class="user-chip password-reset-btn"
               type="button"
-              aria-label="账号菜单，请修改默认密码"
+              aria-label="账号菜单，请设置登录密码"
             >
               <a-avatar :src="loginUserStore.loginUser.userAvatar" />
               <span class="user-name">{{ loginUserStore.loginUser.userName ?? '未登录' }}</span>
@@ -346,24 +346,24 @@
 
             <a-divider style="margin: 16px 0">
               <span v-if="needResetPassword" style="color: #ff4d4f; font-weight: bold"
-                >⚠️ 请修改默认密码</span
+                >⚠️ 请设置登录密码</span
               >
               <span v-else>修改密码（不修改请留空）</span>
             </a-divider>
 
             <a-alert v-if="needResetPassword" type="warning" show-icon style="margin-bottom: 16px">
               <template #message>
-                <span>检测到您正在使用默认密码，请立即修改！</span>
+                <span>您尚未设置登录密码</span>
               </template>
               <template #description>
-                <span style="color: #666">旧密码已自动填充为默认密码</span>
+                <span style="color: #666">设置后可使用账号密码登录</span>
               </template>
             </a-alert>
 
-            <a-form-item label="旧密码" :required="isPasswordEditing">
+            <a-form-item v-if="!needResetPassword" label="旧密码" :required="isPasswordEditing">
               <a-input-password
                 v-model:value="updateUserForm.oldPassword"
-                :placeholder="needResetPassword ? '已自动填充默认密码' : '请输入旧密码'"
+                placeholder="请输入旧密码"
                 size="large"
               />
             </a-form-item>
@@ -560,12 +560,11 @@ const handleNavClick = (item: (typeof navItems)[number]) => {
 
 // 用户注销
 const doLogout = async () => {
-  const res = await userLogout()
+  const res = await userLogout({})
   console.log(res)
   // 无论后端返回成功还是失败，都清除前端登录态（后端 RT 已被吊销，本地残留无意义）
   localStorage.removeItem('accessToken')
   localStorage.removeItem('needResetPassword')
-  document.cookie = 'refreshToken=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;'
   loginUserStore.setLoginUser({ userName: '未登录' })
   if (res.data.code === 0) {
     message.success('退出登录成功')
@@ -580,17 +579,12 @@ const isUpdateModalVisible = ref(false)
 const updateUserForm = ref<any>({})
 const credentials = ref<API.UserOauthVO[]>([])
 
-const DEFAULT_PASSWORD = 'aiZhiKu@2026'
 
 /** 打开弹窗并加载凭证列表 */
 const showUpdateModal = async () => {
   // 回显当前登录用户信息
   updateUserForm.value = { ...loginUserStore.loginUser }
 
-  // 如果需要重置密码，自动填充默认密码到旧密码字段
-  if (needResetPassword.value) {
-    updateUserForm.value.oldPassword = DEFAULT_PASSWORD
-  }
 
   isUpdateModalVisible.value = true
 
@@ -700,8 +694,8 @@ const handleUpdateUserInfo = async () => {
   } = updateUserForm.value
 
   if (isPasswordEditing.value) {
-    if (!oldPassword || !newPassword || !checkPassword) {
-      message.error('修改密码时，旧密码、新密码和确认密码均不能为空')
+    if ((!needResetPassword.value && !oldPassword) || !newPassword || !checkPassword) {
+      message.error('请填写所需的密码字段')
       return
     }
     if (newPassword !== checkPassword) {
@@ -738,7 +732,7 @@ const handleUpdateUserInfo = async () => {
     if (isPasswordEditing.value) {
       // 清除重置密码提示
       localStorage.removeItem('needResetPassword')
-      await userLogout()
+      localStorage.removeItem('accessToken')
       loginUserStore.setLoginUser({
         userName: '未登录',
       })

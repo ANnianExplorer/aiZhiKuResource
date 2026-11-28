@@ -1,5 +1,7 @@
 package com.yzh.aizhikuresourcebackend.controller.admin;
 
+import com.yzh.aizhikuresourcebackend.service.LoginService;
+
 import cn.hutool.core.util.ObjUtil;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.yzh.aizhikuresourcebackend.annotation.AuthCheck;
@@ -33,6 +35,9 @@ import java.util.List;
 public class AdminUserController {
     @Resource
     private UserService userService;
+
+    @Resource
+    private LoginService loginService;
 
     /**
      * 添加用户
@@ -92,7 +97,7 @@ public class AdminUserController {
     }
 
     /**
-     * 更新用户
+     * 更新用户（若变更角色则 CAS 递增 tokenVersion 并清理全端会话，确保降权/封禁零延迟生效）
      */
     @PostMapping("/update")
     @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
@@ -102,7 +107,24 @@ public class AdminUserController {
         }
         User user = new User();
         BeanUtils.copyProperties(userUpdateRequest, user);
-        boolean result = userService.updateById(user);
+        User previous = userService.getById(user.getId());
+        ThrowUtils.throwIf(previous == null, ErrorCode.NOT_FOUND_ERROR);
+        boolean roleChanged = user.getUserRole() != null && !user.getUserRole().equals(previous.getUserRole());
+        var update = userService.lambdaUpdate().eq(User::getId, previous.getId());
+        if (user.getUserRole() != null) {
+            // CAS 校验旧角色，避免并发修改角色互相覆盖
+            update.eq(User::getUserRole, previous.getUserRole());
+        }
+        if (roleChanged) {
+            // 角色变化时原子递增 tokenVersion，使目标用户旧 AT 立即失效
+            update.setSql("tokenVersion = COALESCE(tokenVersion, 0) + 1");
+        }
+        user.setId(null);
+        boolean result = update.update(user);
+        if (result && roleChanged) {
+            // 同步回收目标用户的 Redis RT 与 Sa-Token SPACE 会话
+            loginService.clearSessions(previous.getId());
+        }
         ThrowUtils.throwIf(!result, ErrorCode.OPERATION_ERROR);
         return ResultUtils.success(true);
     }

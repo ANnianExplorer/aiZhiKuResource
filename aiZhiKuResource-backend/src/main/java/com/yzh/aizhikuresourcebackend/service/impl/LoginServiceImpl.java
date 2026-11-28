@@ -41,10 +41,10 @@ public class LoginServiceImpl implements LoginService {
     // ======================== 统一登录入口 ========================
 
     /**
-     * * 策略模式登录入口（密码/手机/邮箱）
-     * * deviceId 默认 "default"，Phase 6.3 完成后可由前端传入
+     * 策略模式统一登录入口（密码 / 手机 / 邮箱）
+     *
      * @param loginType 登录类型
-     * @param request   登录请求
+     * @param request   登录请求（未传或为 "default" 的 deviceId 将在 createSession 中分配独立 UUID）
      * @return 登录结果
      */
     @Override
@@ -56,13 +56,13 @@ public class LoginServiceImpl implements LoginService {
                         new BusinessException(ErrorCode.PARAMS_ERROR, "不支持的登录类型: " + loginType)
                 );
         User user = loginStrategy.execute(request);
-        // 从 LoginRequest 中获取 deviceId，默认值 "default" 由 LoginRequest.getDeviceId() 兜底
+        // 传入前端 deviceId（若为空或 "default"，createSession 会生成独立 UUID 做多设备隔离）
         return createSession(user, request.getDeviceId());
     }
 
     // ======================== 会话创建 ========================
     /**
-     * 简化入口：deviceId 默认 "default"（微信扫码、旧版调用兼容）
+     * 简化入口：未指定 deviceId（如微信扫码登录），内部自动分配独立 UUID
      */
 
     @Override
@@ -71,31 +71,34 @@ public class LoginServiceImpl implements LoginService {
     }
 
     /**
-     * 创建完整会话（v2.1：含 tokenVersion + deviceId）
+     * 创建完整会话（含多设备 UUID 隔离 + tokenVersion + credentialLogin/freshCredentialLogin）
      *
-     * 流程：Sa-Token SPACE 登录 → 读取 tokenVersion → 签发 JWT 双 Token
+     * 流程：封禁校验 → 分配独立 deviceId → Sa-Token SPACE 登录 → 签发 JWT 双 Token
      *
-     * @param user      用户
-     * @param deviceId 设备标识（"default" 或前端传入的真实指纹）
+     * @param user     用户
+     * @param deviceId 设备标识（为空或 "default" 时自动生成 UUID）
      * @return 登录结果（包含 accessToken 和 refreshToken）
      */
     @Override
     public LoginResult createSession(User user, String deviceId) {
         ThrowUtils.throwIf(user == null, ErrorCode.PARAMS_ERROR, "用户信息不能为空");
+        ThrowUtils.throwIf(UserEnums.BAN.getValue().equals(user.getUserRole()), ErrorCode.NO_AUTH_ERROR);
+        if (deviceId == null || "default".equals(deviceId)) {
+            deviceId = java.util.UUID.randomUUID().toString();
+        }
         Long userId = user.getId();
 
-        // 1. Sa-Token SPACE 登录，创建会话
-        // 空间级 RBAC ，与用户级的 JWT 并存
+        // 1. Sa-Token SPACE 登录，创建会话（空间级 RBAC，与用户级 JWT 并存）
         StpKit.SPACE.login(userId);
         StpKit.SPACE.getSession().set(UserConstant.USER_LOGIN_STATE, user);
 
-        // 2. 读取 tokenVersion（用于 JWT 双 Token 策略）
-        // 存量数据可能为 null，默认 0，后续新用户创建时默认 0
+        // 2. 读取 tokenVersion（存量数据可能为 null，默认 0）
         int tokenVersion = user.getTokenVersion() != null ? user.getTokenVersion() : 0;
 
-        // 3. 签发 JWT 双 Token （含 tokenVersion + deviceId）
-        String accessToken = jwtUtils.generateAccessToken(userId, user.getUserRole(), tokenVersion, deviceId);
-        String refreshToken = jwtUtils.generateRefreshToken(userId, tokenVersion, deviceId);
+        // 3. 签发 JWT 双 Token：未设密账号通过绑定凭证登录时，首张 AT 标记 credentialLogin=true 且 freshCredentialLogin=true
+        boolean credentialLogin = Integer.valueOf(1).equals(user.getNeedResetPassword());
+        String accessToken = jwtUtils.generateAccessToken(userId, user.getUserRole(), tokenVersion, deviceId, credentialLogin, credentialLogin);
+        String refreshToken = jwtUtils.generateRefreshToken(userId, tokenVersion, deviceId, credentialLogin);
 
         // 4. 返回登录结果
         LoginResult result = new LoginResult();
@@ -112,20 +115,18 @@ public class LoginServiceImpl implements LoginService {
     /**
      * 刷新 Token（Refresh Token Rotation）
      *
-     * consumeRefreshToken 原子消费旧 jti，检测到重放则吊销所有 Token
-     * 新 Token 沿用旧 Token 中的 deviceId，保持设备一致性
-     *
-     * ⚠️ 必须同时续期 Sa-Token SPACE Session：
-     *   JWT RefreshToken = 7 天，但 Sa-Token 默认 timeout 可能更短。
-     *   若不续期，SPACE Session 过期后，用户虽持有有效 JWT，但空间权限校验（SpaceUserAuthManager）
-     *   会抛 NotLoginException，导致上传/团队空间等功能异常。
+     * 1. consumeRefreshToken 原子消费旧 jti；若已消费或撤销，仅精准吊销当前异常设备；
+     * 2. 强校验旧 RT 的 tokenVersion 与 DB 一致，防止旧版本 RT 换出新版本令牌；
+     * 3. 沿用旧 RT 的 deviceId 与 credentialLogin，但新 AT 的 freshCredentialLogin 强制置为 false（静默刷新不可用于首次设密）；
+     * 4. 同步续期 Sa-Token SPACE Session，防止空间会话先于 7 天 RT 过期。
      */
     @Override
     public LoginResult refreshToken(String oldRefreshToken) {
-        // 1. consumeRefreshToken 原子消费旧 jti
-        Long userId = jwtUtils.consumeRefreshToken(oldRefreshToken);
+        // 1. consumeRefreshToken 原子消费旧 jti 并返回完整 Claims
+        var claims = jwtUtils.consumeRefreshToken(oldRefreshToken);
+        Long userId = Long.valueOf(claims.getSubject());
 
-        // 2. 参数校验
+        // 2. 校验用户存在性、封禁状态、tokenVersion 及未设密策略
         ThrowUtils.throwIf(userId == null, ErrorCode.PARAMS_ERROR, "RefreshToken 无效");
         User user = userService.getById(userId);
         if (user == null || user.getIsDelete() == 1) {
@@ -135,20 +136,20 @@ public class LoginServiceImpl implements LoginService {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "账号已封禁");
         }
 
-        // 3. 续期 Sa-Token SPACE Session
-        // 续期 Sa-Token SPACE Session（防止 Session 先于 RefreshToken 过期导致空间功能异常）
+        int tokenVersion = user.getTokenVersion() == null ? 0 : user.getTokenVersion();
+        boolean credentialLogin = Boolean.TRUE.equals(claims.get("credentialLogin", Boolean.class));
+        ThrowUtils.throwIf(!java.util.Objects.equals(claims.get("tokenVersion", Integer.class), tokenVersion)
+                || (Integer.valueOf(1).equals(user.getNeedResetPassword()) && !credentialLogin),
+                ErrorCode.NOT_LOGIN_ERROR, "请重新登录");
+
+        // 3. 续期 Sa-Token SPACE Session（与 7 天 RefreshToken 生命周期对齐）
         StpKit.SPACE.login(userId);
         StpKit.SPACE.getSession().set(UserConstant.USER_LOGIN_STATE, user);
 
-        // 4. 签发新 Token
-        /**
-         * consumeRefreshToken 已消费旧 jti 并提取了 deviceId（内部逻辑）
-         *         // 新 Token 通过 createSession 重新签发（deviceId 与旧 Token 保持一致）
-         *         // 简化处理：刷新时 deviceId 沿用 "default"（Phase 6.3 后可从旧 Token claims 传入）
-         */
-        int tokenVersion = user.getTokenVersion() != null ? user.getTokenVersion() : 0;
-        String newAccessToken  = jwtUtils.generateAccessToken(userId, user.getUserRole(), tokenVersion, "default");
-        String newRefreshToken = jwtUtils.generateRefreshToken(userId, tokenVersion, "default");
+        // 4. 透传原 deviceId 与 credentialLogin 签发新双 Token（刷新产生的 AT 强制 freshCredentialLogin=false）
+        String deviceId = java.util.Objects.toString(claims.get("deviceId"), "default");
+        String newAccessToken  = jwtUtils.generateAccessToken(userId, user.getUserRole(), tokenVersion, deviceId, credentialLogin, false);
+        String newRefreshToken = jwtUtils.generateRefreshToken(userId, tokenVersion, deviceId, credentialLogin);
 
         // 5. 返回结果
         LoginResult result = new LoginResult();
@@ -215,15 +216,27 @@ public class LoginServiceImpl implements LoginService {
     }
 
     /**
-     * 修改密码后调用：tokenVersion 自增 + 吊销所有 RefreshToken + 清除 Sa-Token SPACE 会话
+     * 清理用户所有在线会话（不修改 DB tokenVersion）
      *
-     * - tokenVersion 自增 → 旧 AT 在下次请求时立即被拦截（无需等 15 分钟过期）
+     * 适用场景：调用方已在单条 CAS SQL 中顺带递增 tokenVersion（如 UserController 改密、AdminUserController 改角色），
+     * 此处仅负责回收 Redis 中的全部 RT 与 Sa-Token SPACE 会话。
+     */
+    @Override
+    public void clearSessions(Long userId) {
+        jwtUtils.revokeAllRefreshTokens(userId);
+        StpKit.SPACE.logout(userId);
+    }
+
+    /**
+     * 独立触发全端吊销：tokenVersion 自增 + 吊销所有 RefreshToken + 清除 Sa-Token SPACE 会话
+     *
+     * - tokenVersion 自增 → 旧 AT 在下次实时核验时立即被拦截（无需等 15 分钟过期）
      * - SPACE.logout    → 回收 Redis 会话资源，保持会话状态干净
      */
     @Override
     public void revokeAllAfterPasswordChange(Long userId) {
-        userService.incrementTokenVersion(userId);  // ← 必须有！旧 AT 立即失效
-        jwtUtils.revokeAllRefreshTokens(userId);    // 吊销所有设备 RT（内部已清 tokenVersion 缓存）
+        userService.incrementTokenVersion(userId);  // 旧 AT 立即失效
+        jwtUtils.revokeAllRefreshTokens(userId);    // 吊销所有设备 RT
         StpKit.SPACE.logout(userId);                // 回收 Sa-Token SPACE 会话资源
         log.info("密码修改，已吊销所有 Token: userId={}", userId);
     }
