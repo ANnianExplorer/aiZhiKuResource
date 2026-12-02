@@ -977,6 +977,10 @@ declare namespace API {
     requestId?: string
   }
 
+  type createPictureEditTicketParams = {
+    pictureId: number
+  }
+
   type CreatePictureOutPaintingTaskRequest = {
     pictureId?: number
     parameters?: Parameters

@@ -14,6 +14,7 @@ import com.yzh.aizhikuresourcebackend.common.BaseResponse;
 import com.yzh.aizhikuresourcebackend.common.DeleteRequest;
 import com.yzh.aizhikuresourcebackend.common.ResultUtils;
 import com.yzh.aizhikuresourcebackend.config.CosClientConfig;
+import com.yzh.aizhikuresourcebackend.config.auth.UserContext;
 import com.yzh.aizhikuresourcebackend.constant.UserConstant;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.*;
 import com.yzh.aizhikuresourcebackend.domain.dto.picture.aliKuoTu.CreatePictureOutPaintingTaskRequest;
@@ -39,13 +40,17 @@ import com.yzh.aizhikuresourcebackend.manager.spaceAuth.SpaceUserAuthManager;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.StpKit;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.annotation.SaSpaceCheckPermission;
 import com.yzh.aizhikuresourcebackend.manager.spaceAuth.constant.SpaceUserPermissionConstant;
+import com.yzh.aizhikuresourcebackend.manager.websocket.PictureEditTicketService;
 import com.yzh.aizhikuresourcebackend.service.PictureService;
 import com.yzh.aizhikuresourcebackend.service.SpaceService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.beans.BeanUtils;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import com.yzh.aizhikuresourcebackend.mapper.ResourceSpaceApplyMapper;
@@ -88,6 +93,26 @@ public class PictureController {
 
     @Resource
     private ResourceSpaceApplyMapper resourceSpaceApplyMapper;
+
+    @Resource
+    private PictureEditTicketService pictureEditTicketService;
+
+    /**
+     * 签发团队空间图片协同编辑 WebSocket 一次性票据
+     * <p>
+     * 走 JWT 鉴权获取当前用户，校验团队空间与编辑权限后生成 30s 短命票据；
+     * 通过 HttpServletResponse 设置 Cache-Control: no-store，避免代理或浏览器缓存一次性票据。
+     *
+     * @param pictureId 图片 ID
+     * @param response  HTTP 响应对象
+     * @return 一次性协同编辑票据
+     */
+    @PostMapping("/{pictureId}/edit-ticket")
+    public BaseResponse<String> createPictureEditTicket(@PathVariable Long pictureId, HttpServletResponse response) {
+        String ticket = pictureEditTicketService.issue(pictureId, UserContext.getUserId());
+        response.setHeader(HttpHeaders.CACHE_CONTROL, CacheControl.noStore().getHeaderValue());
+        return ResultUtils.success(ticket);
+    }
 
     /**
      * 上传图片接口

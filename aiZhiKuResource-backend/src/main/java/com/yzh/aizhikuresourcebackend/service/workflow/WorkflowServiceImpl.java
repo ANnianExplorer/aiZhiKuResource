@@ -48,7 +48,7 @@ import java.util.concurrent.TimeUnit;
  */
 @Service
 @Slf4j
-public class WorkflowServiceImpl implements WorkflowService {
+public class    WorkflowServiceImpl implements WorkflowService {
     @Resource
     private WorkflowDefinitionService definitionService;
     @Resource
@@ -136,12 +136,13 @@ public class WorkflowServiceImpl implements WorkflowService {
         try {
             int insert = instanceMapper.insert(instance);
         } catch (DuplicateKeyException e) {
-            WorkflowInstance existing = instanceMapper.selectOne(
-                    new LambdaQueryWrapper<WorkflowInstance>()
-                            .eq(WorkflowInstance::getBizType, bizType)
-                            .eq(WorkflowInstance::getBizId, bizId)
-                            .eq(WorkflowInstance::getStatus, WorkFlowInstanceStatusEnum.PENDING.getValue())
-            );
+            // 使用当前读（FOR SHARE）按唯一索引 pendingKey 反查，避免 RR 隔离级别下快照读看不到并发刚提交的行
+            String pendingKey = bizType + "-" + bizId;
+            WorkflowInstance existing = instanceMapper.selectPendingByKeyForShare(pendingKey);
+            if (existing == null) {
+                log.warn("触发唯一约束但未查到 pending 实例（可能已被并发审批或取消）: bizType={}, bizId={}", bizType, bizId);
+                throw new BusinessException(ErrorCode.OPERATION_ERROR, "工作流状态已变更，请重试");
+            }
             log.info("工作流实例已存在，复用: bizType={}, bizId={}, instanceId={}", bizType, bizId, existing.getId());
             return existing;
         }
@@ -245,20 +246,14 @@ public class WorkflowServiceImpl implements WorkflowService {
                 workflowInstance.setStatus(WorkFlowInstanceStatusEnum.APPROVED.getValue());
                 int update = instanceMapper.updateById(workflowInstance);
                 ThrowUtils.throwIf(update != 1, ErrorCode.SYSTEM_ERROR, "更新工作流实例失败");
-                registerAfterCommit(() -> {
-                            eventPublisher.publishEvent(new WorkflowCompleteEvent(this, workflowInstance, true));
-                        }
-                );
+                eventPublisher.publishEvent(new WorkflowCompleteEvent(this, workflowInstance, true));
             }
         } else {
             // 拒绝，工作流结束
             workflowInstance.setStatus(WorkFlowInstanceStatusEnum.REJECTED.getValue());
             int update = instanceMapper.updateById(workflowInstance);
             ThrowUtils.throwIf(update != 1, ErrorCode.SYSTEM_ERROR, "更新工作流实例失败");
-            registerAfterCommit(() -> {
-                        eventPublisher.publishEvent(new WorkflowCompleteEvent(this, workflowInstance, false));
-                    }
-            );
+            eventPublisher.publishEvent(new WorkflowCompleteEvent(this, workflowInstance, false));
         }
 
     }

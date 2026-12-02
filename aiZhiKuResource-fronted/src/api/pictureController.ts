@@ -2,6 +2,20 @@
 /* eslint-disable */
 import request from '@/request'
 
+/** 此处后端没有提供注释 POST /picture/${param0}/edit-ticket */
+export async function createPictureEditTicket(
+  // 叠加生成的Param类型 (非body参数swagger默认没有生成对象)
+  params: API.createPictureEditTicketParams,
+  options?: { [key: string]: any }
+) {
+  const { pictureId: param0, ...queryParams } = params
+  return request<API.BaseResponseString>(`/picture/${param0}/edit-ticket`, {
+    method: 'POST',
+    params: { ...queryParams },
+    ...(options || {}),
+  })
+}
+
 /** 此处后端没有提供注释 POST /picture/delete */
 export async function deletePicture(body: API.DeleteRequest, options?: { [key: string]: any }) {
   return request<API.BaseResponseBoolean>('/picture/delete', {

@@ -95,6 +95,7 @@
     <!-- 协同编辑操作 -->
     <div class="image-edit-actions" v-if="isTeamSpace" style="text-align: center">
       <a-space>
+        <a-button v-if="!collaborationConnected" disabled>协同编辑未连接</a-button>
         <a-button v-if="editingUser" disabled> {{ editingUser.userName }}正在编辑</a-button>
         <a-button v-if="canEnterEdit" type="primary" ghost @click="enterEdit">进入编辑</a-button>
         <a-button v-if="canExitEdit" danger ghost @click="exitEdit">退出编辑</a-button>
@@ -132,7 +133,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, nextTick, watchEffect, onUnmounted } from 'vue'
+import { ref, computed, nextTick, watch } from 'vue'
 import { uploadPicture } from '@/api/pictureController'
 import { message } from 'ant-design-vue'
 import { VueCropper } from 'cropper-next-vue'
@@ -186,11 +187,6 @@ const openModal = () => {
 // 关闭弹窗
 const closeModal = () => {
   visible.value = false
-  // 断开连接
-  if (websocket) {
-    websocket.disconnect()
-  }
-  editingUser.value = undefined
 }
 
 /**
@@ -384,64 +380,68 @@ const handleUpload = async ({ file }: any) => {
 
 // --------------- WebSocket 协同实时编辑 --------------
 const loginUserStore = useLoginUserStore()
-const loginUser = loginUserStore.loginUser
-// 正在编辑的用户
+// 当前持有图片编辑权的用户
 const editingUser = ref<API.UserVO>()
-// 没有用户正在编辑中，可进入编辑
+// 协同编辑 WebSocket 是否已建立连接（未连接时禁用进入编辑操作）
+const collaborationConnected = ref(false)
+// 已连接且当前无人编辑时，可点击进入编辑
 const canEnterEdit = computed(() => {
-  return !editingUser.value
+  return collaborationConnected.value && !editingUser.value
 })
-// 正在编辑的用户是本人，可退出编辑
+// 已连接且当前编辑者为本人时，可点击退出编辑（实时读取 store 防止登录态变更后闭包陈旧）
 const canExitEdit = computed(() => {
-  return editingUser.value?.id === loginUser.id
+  const userId = loginUserStore.loginUser.id
+  return collaborationConnected.value && userId != null && editingUser.value?.id === userId
 })
-// 可以编辑
+// 可以编辑（非团队空间直接允许，团队空间仅当前编辑者允许）
 const canEdit = computed(() => {
   // 不是团队空间，则默认可编辑
   if (!isTeamSpace.value) {
     return true
   }
-  return editingUser.value?.id === loginUser.id
+  return canExitEdit.value
 })
 
-let websocket: PictureEditWebSocket | null
+let websocket: PictureEditWebSocket | null = null
 
-// 初始化 WebSocket 连接，绑定事件
-const initWebsocket = () => {
-  const pictureId = props.picture?.id
-  if (!pictureId || !visible.value) {
-    return
-  }
-  // 防止之前的连接未释放
-  if (websocket) {
-    websocket.disconnect()
-  }
-  // 创建 WebSocket 实例
-  websocket = new PictureEditWebSocket(pictureId)
-  // 建立 WebSocket 连接
-  websocket.connect()
+// 创建并绑定单次 WebSocket 协同连接（由下方 watch 的 onCleanup 统一负责断开与状态重置）
+const createWebsocket = (pictureId: number) => {
+  const connection = new PictureEditWebSocket(pictureId)
+  connection.on('open', () => {
+    collaborationConnected.value = true
+  })
+  connection.on('close', () => {
+    if (collaborationConnected.value) message.warning('协同编辑连接已断开，请重新打开编辑窗口')
+    collaborationConnected.value = false
+    editingUser.value = undefined
+  })
+  connection.on('error', (error) => {
+    collaborationConnected.value = false
+    editingUser.value = undefined
+    message.error(error instanceof Error ? error.message : '协同编辑连接失败')
+  })
 
   // 监听通知消息
-  websocket.on(PICTURE_EDIT_MESSAGE_TYPE_ENUM.INFO, (msg) => {
+  connection.on(PICTURE_EDIT_MESSAGE_TYPE_ENUM.INFO, (msg) => {
     console.log('收到通知消息：', msg)
     message.info(msg.message)
   })
 
   // 监听错误消息
-  websocket.on(PICTURE_EDIT_MESSAGE_TYPE_ENUM.ERROR, (msg) => {
+  connection.on(PICTURE_EDIT_MESSAGE_TYPE_ENUM.ERROR, (msg) => {
     console.log('收到错误消息：', msg)
     message.error(msg.message)
   })
 
   // 监听进入编辑状态消息
-  websocket.on(PICTURE_EDIT_MESSAGE_TYPE_ENUM.ENTER_EDIT, (msg) => {
+  connection.on(PICTURE_EDIT_MESSAGE_TYPE_ENUM.ENTER_EDIT, (msg) => {
     console.log('收到进入编辑状态消息：', msg)
     message.info(msg.message)
     editingUser.value = msg.user
   })
 
   // 监听编辑操作消息
-  websocket.on(PICTURE_EDIT_MESSAGE_TYPE_ENUM.EDIT_ACTION, (msg) => {
+  connection.on(PICTURE_EDIT_MESSAGE_TYPE_ENUM.EDIT_ACTION, (msg) => {
     console.log('收到编辑操作消息：', msg)
     message.info(msg.message || '接收到了协同编辑操作')
     switch (msg.editAction) {
@@ -475,11 +475,12 @@ const initWebsocket = () => {
   })
 
   // 监听退出编辑状态消息
-  websocket.on(PICTURE_EDIT_MESSAGE_TYPE_ENUM.EXIT_EDIT, (msg) => {
+  connection.on(PICTURE_EDIT_MESSAGE_TYPE_ENUM.EXIT_EDIT, (msg) => {
     console.log('收到退出编辑状态消息：', msg)
     message.info(msg.message)
     editingUser.value = undefined
   })
+  return connection
 }
 
 // 进入编辑状态
@@ -518,20 +519,24 @@ const isTeamSpace = computed(() => {
 })
 
 
-watchEffect(() => {
-  // 团队空间才初始化
-  if (isTeamSpace.value) {
-    initWebsocket()
-  }
-})
-
-onUnmounted(() => {
-  // 断开连接
-  if (websocket) {
-    websocket.disconnect()
-  }
-  editingUser.value = undefined
-})
+// 监听弹窗显隐、团队空间状态、图片与登录用户变化，统一管理 WebSocket 生命周期（sync 确保关闭弹窗立即释放连接）
+watch(
+  [visible, isTeamSpace, () => props.picture?.id, () => loginUserStore.loginUser.id],
+  ([open, team, pictureId], _previous, onCleanup) => {
+    if (!open || !team || !pictureId) return
+    const connection = createWebsocket(pictureId)
+    websocket = connection
+    // 依赖变化或组件卸载时自动中止换票/关闭连接并重置协同状态
+    onCleanup(() => {
+      connection.disconnect()
+      websocket = null
+      collaborationConnected.value = false
+      editingUser.value = undefined
+    })
+    void connection.connect()
+  },
+  { flush: 'sync' },
+)
 
 defineExpose({
   openModal

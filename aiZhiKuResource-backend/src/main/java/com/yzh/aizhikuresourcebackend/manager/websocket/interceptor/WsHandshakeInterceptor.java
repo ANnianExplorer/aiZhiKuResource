@@ -1,20 +1,15 @@
 package com.yzh.aizhikuresourcebackend.manager.websocket.interceptor;
 
-import cn.hutool.core.util.ObjUtil;
-import com.yzh.aizhikuresourcebackend.domain.entity.Picture;
-import com.yzh.aizhikuresourcebackend.domain.entity.Space;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
-import com.yzh.aizhikuresourcebackend.domain.enums.SpaceRoleEnum;
-import com.yzh.aizhikuresourcebackend.domain.enums.SpaceTypeEnum;
-import com.yzh.aizhikuresourcebackend.manager.spaceAuth.SpaceUserAuthManager;
-import com.yzh.aizhikuresourcebackend.manager.spaceAuth.constant.SpaceUserPermissionConstant;
-import com.yzh.aizhikuresourcebackend.service.PictureService;
-import com.yzh.aizhikuresourcebackend.service.SpaceService;
+import com.yzh.aizhikuresourcebackend.domain.enums.UserEnums;
+import com.yzh.aizhikuresourcebackend.manager.websocket.PictureEditTicketService;
+import com.yzh.aizhikuresourcebackend.manager.websocket.PictureEditTicketService.TicketClaims;
 import com.yzh.aizhikuresourcebackend.service.UserService;
 import jakarta.annotation.Resource;
-import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.constraints.NotNull;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.http.server.ServletServerHttpRequest;
@@ -22,42 +17,36 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.socket.WebSocketHandler;
 import org.springframework.web.socket.server.HandshakeInterceptor;
 
-import java.util.List;
 import java.util.Map;
 
 /**
- * WebSocket的连接校验拦截器
- * 在WebSocket连接建立之前，可以通过实现HandshakeInterceptor接口来进行连接的校验，例如验证用户身份、检查请求参数等。
- * 由于 HTTP 和 WebSocket 的不同，我们不能在后续收到前端消息时直接从request对象中获取到登录用户信息
- * 因此也需要通过 WebSocket 的拦截器来获取用户信息，为即将建立的 WebSocket 会话指定一些属性，比如登录用户信息，资源id等（暂时是pictureId）
+ * WebSocket 握手校验拦截器
+ * <p>
+ * 负责在 WebSocket 协议升级前原子消费一次性协同编辑票据，校验用户有效性与非封禁状态，
+ * 并将票据绑定的 user、userId、pictureId 写入 WebSocketSession 属性中，
+ * 供后续跨线程（WebSocket I/O 线程 / Disruptor 消费线程）处理消息时直接读取。
  *
  * @author yzh
  * @since 2026/5/9
- **/
+ */
 @Component
 @Slf4j
 public class WsHandshakeInterceptor implements HandshakeInterceptor {
 
     @Resource
+    private PictureEditTicketService pictureEditTicketService;
+
+    @Resource
     private UserService userService;
 
-    @Resource
-    private PictureService pictureService;
-
-    @Resource
-    private SpaceService spaceService;
-
-    @Resource
-    private SpaceUserAuthManager spaceUserAuthManager;
-
     /**
-     * WebSocket连接建立之前，可以通过实现HandshakeInterceptor接口的beforeHandshake方法来处理连接前的逻辑，例如验证用户身份、检查请求参数等。
+     * WebSocket 握手前校验：消费一次性票据并绑定会话身份与图片房间
      *
-     * @param request    请求
-     * @param response   响应
-     * @param wsHandler  处理器
-     * @param attributes 属性，可以用于存储连接信息，例如登录用户信息，资源id等
-     * @return true 表示继续处理连接，false 表示拒绝连接
+     * @param request    握手请求
+     * @param response   握手响应
+     * @param wsHandler  目标 WebSocket 处理器
+     * @param attributes WebSocket 会话属性容器
+     * @return true 表示校验通过允许升级连接，false 表示拒绝握手
      */
     @Override
     public boolean beforeHandshake(
@@ -65,66 +54,44 @@ public class WsHandshakeInterceptor implements HandshakeInterceptor {
             @NotNull ServerHttpResponse response,
             @NotNull WebSocketHandler wsHandler,
             @NotNull Map<String, Object> attributes) {
-        // 这里在 SpringBoot中 需要的是从 HttpServletRequest 中获取参数，而不是 ServerHttpRequest
-        // 1. 因此需要将 ServerHttpRequest 转换为 HttpServletRequest
-        if (request instanceof ServletServerHttpRequest) {
-            // 如果是 ServletServerHttpRequest 类型，则可以直接获取 HttpServletRequest 对象
-            HttpServletRequest httpServletRequest = ((ServletServerHttpRequest) request).getServletRequest();
-            // 2. 获取到登录用户信息
-            User currentUser = userService.getCurrentUser(httpServletRequest);
-            if (ObjUtil.isEmpty(currentUser)) {
-                log.error("用户未登录，无法建立 WebSocket 连接");
-                return false;
-            }
-            // 3. 校验picture
-            String pictureIdStr = httpServletRequest.getParameter("pictureId");
-            if (ObjUtil.isEmpty(pictureIdStr)) {
-                log.error("请求参数 pictureId 为空，无法建立 WebSocket 连接");
-                return false;
-            }
-            Long pictureId = Long.valueOf(pictureIdStr);
-            Picture picture = pictureService.getById(pictureId);
-            if (ObjUtil.isEmpty(picture)) {
-                log.error("图片不存在，无法建立 WebSocket 连接");
-                return false;
-            }
-            // 4. 检验space
-            Long spaceId = picture.getSpaceId();
-            Space space = null;
-            if (spaceId != null) {
-                // 5. 判断是否是团队空间
-                space = spaceService.getById(spaceId);
-                if (ObjUtil.isEmpty(space)) {
-                    log.error("空间不存在，无法建立 WebSocket 连接");
-                    return false;
-                }
-                if (!ObjUtil.equals(space.getSpaceType(), SpaceTypeEnum.TEAM.getValue())) {
-                    log.info("不是团队空间，拒绝握手");
-                    return false;
-                }
-            }
-            // 6. 校验空间权限
-            // 必须具备编辑权限才可以访问，建立WebSocket连接
-            List<String> permissionList = spaceUserAuthManager.getPermissionList(space, currentUser);
-            if (!permissionList.contains(SpaceUserPermissionConstant.RESOURCE_EDIT)) {
-                log.info("用户没有编辑权限，拒绝握手");
-                return false;
-            }
-            // 7. 设置 WebSocket 会话属性
-            attributes.put("user", currentUser);
-            attributes.put("userId", currentUser.getId());
-            attributes.put("pictureId", pictureId);
+        // 1. 转换为 Servlet 请求以读取查询参数中的一次性票据
+        if (!(request instanceof ServletServerHttpRequest servletRequest)) {
+            response.setStatusCode(HttpStatus.BAD_REQUEST);
+            return false;
         }
-        return true;
+        try {
+            // 2. 原子消费一次性票据（仅信任票据绑定的 userId 与 pictureId，忽略客户端传来的其他房间参数）
+            String ticket = servletRequest.getServletRequest().getParameter("ticket");
+            TicketClaims claims = pictureEditTicketService.consume(ticket);
+            if (claims == null) {
+                response.setStatusCode(HttpStatus.UNAUTHORIZED);
+                return false;
+            }
+            // 3. 回查用户最新状态，拦截不存在或已被封禁的账号（防止签票到握手 30s 窗口内被封禁）
+            User currentUser = userService.getById(claims.userId());
+            if (currentUser == null || UserEnums.BAN.getValue().equals(currentUser.getUserRole())) {
+                response.setStatusCode(HttpStatus.UNAUTHORIZED);
+                return false;
+            }
+            // 4. 绑定会话属性，后续帧处理与 Disruptor 消费不再依赖 ThreadLocal(UserContext)
+            attributes.put("user", currentUser);
+            attributes.put("userId", claims.userId());
+            attributes.put("pictureId", claims.pictureId());
+            return true;
+        } catch (DataAccessException e) {
+            log.warn("协同编辑握手暂不可用 ({})", e.getClass().getSimpleName());
+            response.setStatusCode(HttpStatus.SERVICE_UNAVAILABLE);
+            return false;
+        }
     }
 
     /**
-     * WebSocket连接建立成功后，可以通过实现HandshakeInterceptor接口的afterHandshake方法来处理连接成功后的逻辑，例如记录日志、发送欢迎消息等。
+     * WebSocket 握手完成后回调
      *
-     * @param request   请求
-     * @param response  响应
-     * @param wsHandler 处理器
-     * @param exception 异常
+     * @param request   握手请求
+     * @param response  握手响应
+     * @param wsHandler 目标 WebSocket 处理器
+     * @param exception 握手阶段异常（若有）
      */
     @Override
     public void afterHandshake(
@@ -132,6 +99,5 @@ public class WsHandshakeInterceptor implements HandshakeInterceptor {
             @NotNull ServerHttpResponse response,
             @NotNull WebSocketHandler wsHandler,
             Exception exception) {
-
     }
 }

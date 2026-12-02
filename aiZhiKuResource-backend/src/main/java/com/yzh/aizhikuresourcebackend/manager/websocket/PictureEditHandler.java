@@ -4,8 +4,6 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.json.JSONUtil;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.module.SimpleModule;
-import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import com.yzh.aizhikuresourcebackend.domain.entity.User;
 import com.yzh.aizhikuresourcebackend.manager.websocket.disruptor.PictureEditEventProducer;
 import com.yzh.aizhikuresourcebackend.manager.websocket.enums.PictureEditActionEnum;
@@ -14,6 +12,7 @@ import com.yzh.aizhikuresourcebackend.manager.websocket.model.PictureEditRequest
 import com.yzh.aizhikuresourcebackend.manager.websocket.model.PictureEditResponseMessage;
 import com.yzh.aizhikuresourcebackend.service.UserService;
 import jakarta.annotation.Resource;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
@@ -25,65 +24,87 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-
 /**
- * 图片编辑处理器
- * 定义 WebSocket 处理器类，在连接成功、连接关闭、接收到客户端消息时进行相应的处理
- * 可以实现 TextWebSocketHandler 接口，这样就能以字符串 (JSON) 的方式发送和接受消息了
+ * 图片协同编辑 WebSocket 处理器
+ * <p>
+ * 按 pictureId 维护房间内的在线会话集合与唯一当前编辑者，接收文本消息后投递至 Disruptor 异步分发，
+ * 将进入编辑、旋转/缩放动作、退出编辑等消息实时广播给同图协作者。
  *
  * @author yzh
  * @since 2026/5/9
  */
 @Component
+@Slf4j
 public class PictureEditHandler extends TextWebSocketHandler {
 
     @Resource
     private UserService userService;
 
+    /**
+     * 复用 JsonConfig 中注册的全局 ObjectMapper Bean（已统一配置 Long -> String 序列化，避免前端 JS 精度丢失且线程安全）
+     */
+    @Resource
+    private ObjectMapper objectMapper;
+
     @Resource
     @Lazy
     private PictureEditEventProducer pictureEditEventProducer;
 
-    // 每张图片的编辑状态，key: pictureId, value: 当前正在编辑的用户 ID
+    /**
+     * 每张图片的当前编辑者，key: pictureId, value: 当前持有编辑权的用户 ID
+     */
     private final Map<Long, Long> pictureEditingUsers = new ConcurrentHashMap<>();
 
     /**
-     * 注意，由于可能同时有多个 WebSocket 客户端建立连接和发送消息，
-     * 集合要使用并发包（JUC）中的 `ConcurrentHashMap`，来保证线程安全
+     * 每张图片的在线协作会话集合，key: pictureId, value: 线程安全的 WebSocketSession 集合
      */
-
-    // 保存所有连接的会话，key: pictureId, value: 用户会话集合
     private final Map<Long, Set<WebSocketSession>> pictureSessions = new ConcurrentHashMap<>();
 
     /**
-     * 连接成功时调用
-     * 是通知创建连接成功
+     * 连接建立成功时调用：登记房间会话、向全员广播进入通知，并向当前新连接同步已有编辑者状态
      *
      * @param session WebSocketSession
      * @throws Exception 抛出异常
      */
     @Override
     public void afterConnectionEstablished(WebSocketSession session) throws Exception {
-        // 1. 保存会话
+        // 1. 取出握手阶段通过票据绑定的用户信息与图片 ID
         User user = (User) session.getAttributes().get("user");
         Long pictureId = (Long) session.getAttributes().get("pictureId");
-        // 当没有用户会话，需要初始化一个集合，所以使用`putIfAbsent`方法
-        pictureSessions.putIfAbsent(pictureId, ConcurrentHashMap.newKeySet());
-        pictureSessions.get(pictureId).add(session);
+        if (user == null || pictureId == null) {
+            return;
+        }
+        // 2. 原子登记房间会话，避免与空房间清理竞态
+        pictureSessions.compute(pictureId, (key, sessions) -> {
+            Set<WebSocketSession> target = sessions != null ? sessions : ConcurrentHashMap.newKeySet();
+            target.add(session);
+            return target;
+        });
 
-        // 2. 构造响应消息
+        // 3. 若当前图片已有其他协作者正在编辑，单播同步 ENTER_EDIT 状态给新进入者（避免后进协作者误以为无人编辑）
+        Long editingUserId = pictureEditingUsers.get(pictureId);
+        if (editingUserId != null) {
+            User editingUser = userService.getById(editingUserId);
+            if (editingUser != null) {
+                PictureEditResponseMessage syncMessage = new PictureEditResponseMessage();
+                syncMessage.setType(PictureEditMessageTypeEnum.ENTER_EDIT.getValue());
+                syncMessage.setMessage(String.format("用户 %s 正在编辑图片 %d", editingUser.getUserName(), pictureId));
+                syncMessage.setUser(userService.getUserVO(editingUser));
+                sendToSession(session, syncMessage);
+            }
+        }
+
+        // 4. 构造并广播进入协作房间通知
         PictureEditResponseMessage pictureEditResponseMessage = new PictureEditResponseMessage();
         pictureEditResponseMessage.setType(PictureEditMessageTypeEnum.INFO.getValue());
         String message = String.format("用户 %s 进入图片 %d 的编辑状态", user.getUserName(), pictureId);
         pictureEditResponseMessage.setMessage(message);
         pictureEditResponseMessage.setUser(userService.getUserVO(user));
-
-        // 3. 广播消息
         broadcastToPicture(pictureId, pictureEditResponseMessage);
     }
 
     /**
-     * 接收到客户端消息时调用，根据消息类别处理消息
+     * 接收到客户端文本消息时调用：反序列化后投递到 Disruptor 无锁队列异步处理，避免阻塞 WebSocket I/O 线程
      *
      * @param session WebSocketSession
      * @param message TextMessage
@@ -91,85 +112,60 @@ public class PictureEditHandler extends TextWebSocketHandler {
      */
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage message) throws Exception {
-        // 1. 解析消息
-        // 前端传过来的就是JSON字符串，所以直接将 JSON 字符串转换为 PictureEditRequestMessage 对象即可，不需要再进行一次 JSON 序列化了
+        // 1. 解析客户端 JSON 消息体
         PictureEditRequestMessage editRequestMessage = JSONUtil.toBean(message.getPayload(), PictureEditRequestMessage.class);
-        // 2. 获取消息类型
-        String type = editRequestMessage.getType();
-        PictureEditMessageTypeEnum editMessageTypeEnum = PictureEditMessageTypeEnum.getEnumByValue(type);
-        // 3. 获取公共参数
-        // 从 Session 属性中获取公共参数
+        // 2. 从握手阶段绑定的会话属性中获取当前用户与图片 ID
         Map<String, Object> attributes = session.getAttributes();
         User user = (User) attributes.get("user");
         Long pictureId = (Long) attributes.get("pictureId");
-
-        // 4. 通过 Disruptor 模式处理消息，避免线程阻塞
-        // 将消息发布到 Disruptor 中，由消费者异步处理，避免在 WebSocket 线程中进行耗时操作，造成线程阻塞
+        if (user == null || pictureId == null) {
+            return;
+        }
+        // 3. 发布事件到 Disruptor，由消费线程异步分发处理与广播
         pictureEditEventProducer.publishEvent(editRequestMessage, session, user, pictureId);
-
-//        // 4. 根据消息类型处理消息
-//        // Java 14+ 引入的现代化语法，使用 switch 表达式来处理不同的消息类型，代码更简洁清晰
-//        switch (editMessageTypeEnum) {
-//            case ENTER_EDIT -> handleEnterEditMessage(editRequestMessage, session, user, pictureId);
-//            case EDIT_ACTION -> handleEditActionMessage(editRequestMessage, session, user, pictureId);
-//            case EXIT_EDIT -> handleExitEditMessage(editRequestMessage, session, user, pictureId);
-//            default -> {
-//                PictureEditResponseMessage responseMessage = new PictureEditResponseMessage();
-//                responseMessage.setType(PictureEditMessageTypeEnum.ERROR.getValue());
-//                responseMessage.setUser(userService.getUserVO(user));
-//                responseMessage.setMessage("未知的消息类型: " + type);
-//                session.sendMessage(new TextMessage(getMessageJson(responseMessage)));
-//            }
-//        }
     }
 
     /**
-     * 进入编辑时调用
+     * 进入编辑状态：原子抢占图片编辑权，抢占成功后广播给房间所有协作者
      *
      * @param editRequestMessage 编辑请求消息
      * @param session            会话
-     * @param user               User
+     * @param user               操作用户
      * @param pictureId          图片 ID
      */
     public void handleEnterEditMessage(PictureEditRequestMessage editRequestMessage, WebSocketSession session, User user, Long pictureId) throws Exception {
-        // 1. 没有正在编辑的的用户，才允许进入编辑
-        if (!pictureEditingUsers.containsKey(pictureId)) {
-
-            // 2. 添加正在编辑的用户
-            pictureEditingUsers.put(pictureId, user.getId());
-
-            // 3. 构造响应消息
+        // 1. 原子抢占编辑权（putIfAbsent 替代 containsKey + put，防止多消费者扩展时的竞态）
+        if (pictureEditingUsers.putIfAbsent(pictureId, user.getId()) == null) {
+            // 2. 构造进入编辑响应消息
             PictureEditResponseMessage pictureEditResponseMessage = new PictureEditResponseMessage();
             pictureEditResponseMessage.setType(PictureEditMessageTypeEnum.ENTER_EDIT.getValue());
             String message = String.format("用户 %s 开始编辑图片 %d", user.getUserName(), pictureId);
             pictureEditResponseMessage.setMessage(message);
             pictureEditResponseMessage.setUser(userService.getUserVO(user));
 
-            // 4. 广播消息
+            // 3. 广播给房间内全部协作者（含本人，用于确认进入编辑态）
             broadcastToPicture(pictureId, pictureEditResponseMessage);
         }
     }
 
     /**
-     * 编辑动作时调用
+     * 执行编辑动作：仅当前编辑者允许操作，广播给房间内其他协作者（排除本人防重复渲染）
      *
      * @param editRequestMessage 编辑请求消息
      * @param session            会话
-     * @param user               User
+     * @param user               操作用户
      * @param pictureId          图片 ID
      */
     public void handleEditActionMessage(PictureEditRequestMessage editRequestMessage, WebSocketSession session, User user, Long pictureId) throws Exception {
-        // 1. 获取参数
+        // 1. 校验动作枚举合法性
         Long editingUserId = pictureEditingUsers.get(pictureId);
         String editAction = editRequestMessage.getEditAction();
         PictureEditActionEnum actionEnum = PictureEditActionEnum.getEnumByValue(editAction);
         if (actionEnum == null) {
             return;
         }
-        // 2. 确认是当前编辑者
+        // 2. 仅允许当前持有编辑权的用户广播动作
         if (editingUserId != null && editingUserId.equals(user.getId())) {
-
-            // 3. 构造响应消息，发送编辑动作的消息通知
             PictureEditResponseMessage pictureEditResponseMessage = new PictureEditResponseMessage();
             pictureEditResponseMessage.setType(PictureEditMessageTypeEnum.EDIT_ACTION.getValue());
             String message = String.format("用户 %s 正在执行 %s", user.getUserName(), actionEnum.getText());
@@ -177,40 +173,34 @@ public class PictureEditHandler extends TextWebSocketHandler {
             pictureEditResponseMessage.setEditAction(editAction);
             pictureEditResponseMessage.setUser(userService.getUserVO(user));
 
-            // 4. 广播消息
-            // 广播给除了当前客户端之外的其他用户，否则会造成重复编辑
+            // 3. 排除编辑者本人会话，避免本人前端重复执行同一旋转/缩放操作
             broadcastToPicture(pictureId, pictureEditResponseMessage, session);
         }
     }
 
     /**
-     * 退出编辑时调用
+     * 退出编辑状态：仅释放当前用户持有的编辑权并广播给房间全员
      *
      * @param editRequestMessage 编辑请求消息
      * @param session            会话
-     * @param user               User
+     * @param user               操作用户
      * @param pictureId          图片 ID
      */
     public void handleExitEditMessage(PictureEditRequestMessage editRequestMessage, WebSocketSession session, User user, Long pictureId) throws Exception {
-        Long editingUserId = pictureEditingUsers.get(pictureId);
-        if (editingUserId != null && editingUserId.equals(user.getId())) {
-            // 移除当前用户的编辑状态
-            pictureEditingUsers.remove(pictureId);
-            // 构造响应，发送退出编辑的消息通知
+        // 原子校验并移除当前用户的编辑权，防止并发下误删其他用户的编辑锁
+        if (pictureEditingUsers.remove(pictureId, user.getId())) {
             PictureEditResponseMessage pictureEditResponseMessage = new PictureEditResponseMessage();
             pictureEditResponseMessage.setType(PictureEditMessageTypeEnum.EXIT_EDIT.getValue());
             String message = String.format("%s退出编辑图片", user.getUserName());
             pictureEditResponseMessage.setMessage(message);
             pictureEditResponseMessage.setUser(userService.getUserVO(user));
 
-            // 广播
             broadcastToPicture(pictureId, pictureEditResponseMessage);
         }
     }
 
-
     /**
-     * 连接关闭时调用，释放资源，发送消息给所有会话，通知用户退出编辑状态
+     * 连接关闭时调用：自动释放编辑权、原子清理房间会话集合，并广播离开通知
      *
      * @param session WebSocketSession
      * @param status  CloseStatus
@@ -221,95 +211,103 @@ public class PictureEditHandler extends TextWebSocketHandler {
         Map<String, Object> attributes = session.getAttributes();
         Long pictureId = (Long) attributes.get("pictureId");
         User user = (User) attributes.get("user");
-        // 移除当前用户的编辑状态
+        if (pictureId == null || user == null) {
+            return;
+        }
+        // 1. 若断连者正持有编辑权，先释放编辑状态并广播 EXIT_EDIT
         handleExitEditMessage(null, session, user, pictureId);
 
-        Set<WebSocketSession> webSocketSessions = pictureSessions.get(pictureId);
-        // 释放资源
-        if (webSocketSessions != null) {
-            webSocketSessions.remove(session);
-            if (webSocketSessions.isEmpty()) {
-                pictureSessions.remove(pictureId);
-            }
-        }
-        // 构造消息
-        // 响应
+        // 2. 原子摘除会话并在房间为空时清理 key，防止内存泄漏与建连竞态
+        pictureSessions.computeIfPresent(pictureId, (key, sessions) -> {
+            sessions.remove(session);
+            return sessions.isEmpty() ? null : sessions;
+        });
+
+        // 3. 构造并广播离开房间通知
         PictureEditResponseMessage pictureEditResponseMessage = new PictureEditResponseMessage();
         pictureEditResponseMessage.setType(PictureEditMessageTypeEnum.INFO.getValue());
         String message = String.format("用户 %s 退出图片 %d 的编辑", user.getUserName(), pictureId);
         pictureEditResponseMessage.setMessage(message);
         pictureEditResponseMessage.setUser(userService.getUserVO(user));
-
-        // 广播
         broadcastToPicture(pictureId, pictureEditResponseMessage);
     }
 
-
     /**
-     * 接下来很多消息都需要传递给所有协作者，所以先编写一个 **广播消息** 的方法。
-     * 该方法会根据 pictureId，将响应消息发送给编辑该图片的所有会话
-     * 考虑到可能会有消息不需要发送给编辑者本人的情况，
-     * 该方法还可以接受 excludeSession 参数，支持排除掉向某个会话发送消息
+     * 向同一图片房间内的协作者广播响应消息（支持排除指定会话，且隔离单个连接发送异常）
      *
      * @param pictureId                  图片 ID
      * @param pictureEditResponseMessage 响应消息
-     * @param excludeSession             需要被排除的会话
+     * @param excludeSession             需要排除的会话（可为 null）
      */
-    // 这里排除会话的原因是：当正在编辑的人，不需要发送给编辑者本人，所以排除掉编辑者本人的会话即可
     private void broadcastToPicture(Long pictureId,
                                     PictureEditResponseMessage pictureEditResponseMessage,
                                     WebSocketSession excludeSession)
             throws Exception {
-        // 1. 获取该图片的所有WebSocket会话
         Set<WebSocketSession> sessions = pictureSessions.get(pictureId);
-        if (CollUtil.isNotEmpty(sessions)) {
-            // 2. 由于 PictureEditResponseMessage 中含有 UserVO 对象，包含id（Long）
-            // 前端 JS 的长整数可能会丢失精度，所以使用 Jackson 自定义序列化器
-            // 3. 获取 JSON 字符串
-            String messageJson = getMessageJson(pictureEditResponseMessage);
-            TextMessage textMessage = new TextMessage(messageJson);
+        if (CollUtil.isEmpty(sessions)) {
+            return;
+        }
+        String messageJson = getMessageJson(pictureEditResponseMessage);
+        TextMessage textMessage = new TextMessage(messageJson);
 
-            // 4. 遍历所有会话，广播发送消息
-            for (WebSocketSession session : sessions) {
-                // 排除掉的 session 不发送
-                if (excludeSession != null && excludeSession.equals(session)) {
-                    continue;
-                }
-                if (session.isOpen()) {
-                    session.sendMessage(textMessage);
-                }
+        for (WebSocketSession session : sessions) {
+            if (excludeSession != null && excludeSession.equals(session)) {
+                continue;
             }
+            sendTextSafely(session, textMessage, pictureId);
         }
     }
 
     /**
-     * 重载广播方法，默认不排除任何会话
+     * 重载广播方法，默认向房间内所有在线协作者广播
      *
      * @param pictureId                  图片 ID
      * @param pictureEditResponseMessage 响应消息
-     * @throws Exception 抛出异常
      */
-    // 默认不排除任何会话，进入和退出编辑的会话都需要发送消息，本人也可以收到消息，所以不排除任何会话即可
     private void broadcastToPicture(Long pictureId, PictureEditResponseMessage pictureEditResponseMessage) throws Exception {
         broadcastToPicture(pictureId, pictureEditResponseMessage, null);
     }
 
     /**
-     * 获取 ObjectMapper 对象， 用于将对象转换为 JSON 字符串，并且配置 Long 类型转换为 String 类型，避免前端 JS 长整数丢失精度的问题
+     * 向单个会话发送响应消息
      *
-     * @return ObjectMapper 对象
+     * @param session                    目标会话
+     * @param pictureEditResponseMessage 响应消息
      */
-    public static String getMessageJson(PictureEditResponseMessage pictureEditResponseMessage) throws JsonProcessingException {
-        // 在将对象转换为 JSON 字符串时，将 Long 类型转换为 String 类型 （参考config.JacksonConfig.java）
-        ObjectMapper objectMapper = new ObjectMapper();
-        // 配置序列化
-        SimpleModule simpleModule = new SimpleModule();
-        simpleModule.addSerializer(Long.class, ToStringSerializer.instance);
-        simpleModule.addSerializer(Long.TYPE, ToStringSerializer.instance);
-        objectMapper.registerModule(simpleModule);
-
-        // 3. 序列化为JSON字符串
-        return objectMapper.writeValueAsString(pictureEditResponseMessage);
+    public void sendToSession(WebSocketSession session, PictureEditResponseMessage pictureEditResponseMessage) throws JsonProcessingException {
+        if (session == null || !session.isOpen()) {
+            return;
+        }
+        TextMessage textMessage = new TextMessage(getMessageJson(pictureEditResponseMessage));
+        Long pictureId = (Long) session.getAttributes().get("pictureId");
+        sendTextSafely(session, textMessage, pictureId);
     }
 
+    /**
+     * 安全发送文本帧：捕获单个异常断开连接引发的 IOException，避免中断同房间其他协作者的广播循环
+     */
+    private void sendTextSafely(WebSocketSession session, TextMessage textMessage, Long pictureId) {
+        if (!session.isOpen()) {
+            return;
+        }
+        try {
+            session.sendMessage(textMessage);
+        } catch (Exception e) {
+            log.warn("协同编辑消息推送失败，已跳过该会话: pictureId={}, sessionId={}, err={}",
+                    pictureId, session.getId(), e.getMessage());
+        }
+    }
+
+    /**
+     * 使用全局 ObjectMapper Bean 序列化协同编辑响应消息
+     * <p>
+     * 复用 JsonConfig 中已配置好的 ToStringSerializer（Long -> String），
+     * 避免前端 JS 解析 19 位雪花 ID 丢失精度，同时消除反复创建或修改 ObjectMapper 的并发与内存隐患。
+     *
+     * @param pictureEditResponseMessage 响应消息对象
+     * @return JSON 字符串
+     */
+    public String getMessageJson(PictureEditResponseMessage pictureEditResponseMessage) throws JsonProcessingException {
+        return objectMapper.writeValueAsString(pictureEditResponseMessage);
+    }
 }

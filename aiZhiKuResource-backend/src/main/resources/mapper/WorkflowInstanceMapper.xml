@@ -38,4 +38,13 @@
         AND isDelete = 0
         FOR UPDATE NOWAIT
     </select>
+
+    <select id="selectPendingByKeyForShare" resultMap="BaseResultMap">
+        SELECT
+        <include refid="Base_Column_List"/>
+        FROM workflow_instance
+        WHERE pendingKey = #{pendingKey}
+        AND isDelete = 0
+        FOR SHARE
+    </select>
 </mapper>

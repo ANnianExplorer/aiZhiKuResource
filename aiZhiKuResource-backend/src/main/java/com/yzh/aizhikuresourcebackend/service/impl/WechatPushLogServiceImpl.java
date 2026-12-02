@@ -248,6 +248,7 @@ public class WechatPushLogServiceImpl extends ServiceImpl<WechatPushLogMapper, W
             int retry = pushLog.getRetryCount() + 1;
             pushLog.setStatus(2);
             pushLog.setErrorMsg(e.getMessage());
+            pushLog.setRetryCount(retry);
             pushLog.setNextRetryTime(nextRetry(retry));
             boolean b = updateById(pushLog);
             log.error("微信推送异常: userId={}, error={}", receiverUserId, e.getMessage(), e);

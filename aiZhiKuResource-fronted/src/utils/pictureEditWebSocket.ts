@@ -1,100 +1,106 @@
+import request from '@/request'
+
+/**
+ * 团队空间图片协同编辑 WebSocket 客户端封装
+ * 负责先通过受 JWT 保护的 HTTP 接口申请一次性短命票据，再建立 WebSocket 长连接并管理事件分发与防竞态清理。
+ */
 export default class PictureEditWebSocket {
-  private pictureId: number
-  private socket: WebSocket | null
-  private eventHandlers: any
+  /** 当前活跃的 WebSocket 实例 */
+  private socket: WebSocket | null = null
+  /** 换票建连中的中止控制器，用于在弹窗快速关闭/切换图片时取消未完成的签票请求 */
+  private pendingConnection: AbortController | null = null
+  /** 按消息类型注册的回调列表 */
+  private eventHandlers = new Map<string, Array<(data?: any) => void>>()
 
-  constructor(pictureId: number) {
-    this.pictureId = pictureId // 当前编辑的图片 ID
-    this.socket = null // WebSocket 实例
-    this.eventHandlers = {} // 自定义事件处理器
-  }
+  constructor(private readonly pictureId: number | string) {}
 
   /**
-   * 初始化 WebSocket 连接
+   * 申请一次性协同编辑票据并建立 WebSocket 连接
    */
-  connect() {
-    const DEV_BASE_URL = "ws://localhost:9527";
-    // 线上地址
-    // const PROD_BASE_URL = "ws://81.69.229.63";
-    const url = `${DEV_BASE_URL}/api/ws/picture/edit?pictureId=${this.pictureId}`
-    this.socket = new WebSocket(url)
+  async connect() {
+    if (this.socket || this.pendingConnection) return
 
-    // 设置携带 cookie
-    this.socket.binaryType = 'blob'
+    const pending = new AbortController()
+    this.pendingConnection = pending
+    try {
+      // 1. 先走带 JWT 的 HTTP 接口换取 30s 一次性票据（避免浏览器 WS 无法传 Authorization 且不暴露 AT）
+      const { data } = await request.post<API.BaseResponseString>(
+        `/picture/${encodeURIComponent(this.pictureId)}/edit-ticket`,
+        null,
+        { signal: pending.signal },
+      )
+      // 换票期间若已调用 disconnect() 中止，直接退出不再建连
+      if (pending.signal.aborted) return
+      if (data.code !== 0 || !data.data) {
+        throw new Error(data.message || '无法获取协同编辑票据')
+      }
 
-    // 监听连接成功事件
-    this.socket.onopen = () => {
-      console.log('WebSocket 连接已建立')
-      this.triggerEvent('open')
-    }
+      // 2. 拼接 WebSocket 握手地址（优先读环境变量，默认跟随当前页面协议与域名走代理）
+      const baseUrl = import.meta.env.VITE_PICTURE_EDIT_WS_BASE_URL || window.location.origin
+      const url = new URL('/api/ws/picture/edit', baseUrl)
+      if (url.protocol === 'http:') url.protocol = 'ws:'
+      if (url.protocol === 'https:') url.protocol = 'wss:'
+      url.searchParams.set('ticket', data.data)
 
-    // 监听消息事件
-    this.socket.onmessage = (event) => {
-      const message = JSON.parse(event.data)
-      console.log('收到消息:', message)
-
-      // 根据消息类型触发对应事件
-      const type = message.type
-      this.triggerEvent(type, message)
-    }
-
-    // 监听连接关闭事件
-    this.socket.onclose = (event) => {
-      console.log('WebSocket 连接已关闭:', event)
-      this.triggerEvent('close', event)
-    }
-
-    // 监听错误事件
-    this.socket.onerror = (error) => {
-      console.error('WebSocket 发生错误:', error)
-      this.triggerEvent('error', error)
+      // 3. 建立连接并绑定事件（全部回调比对 this.socket === socket，防止旧连接迟到事件污染新连接）
+      const socket = new WebSocket(url)
+      this.socket = socket
+      socket.onopen = () => {
+        if (this.socket === socket) this.triggerEvent('open')
+      }
+      socket.onmessage = (event) => {
+        if (this.socket !== socket) return
+        const message = JSON.parse(event.data)
+        this.triggerEvent(message.type, message)
+      }
+      socket.onclose = (event) => {
+        if (this.socket !== socket) return
+        this.socket = null
+        this.triggerEvent('close', event)
+      }
+      socket.onerror = (error) => {
+        if (this.socket === socket) this.triggerEvent('error', error)
+      }
+    } catch (error) {
+      if (!pending.signal.aborted) this.triggerEvent('error', error)
+    } finally {
+      if (this.pendingConnection === pending) this.pendingConnection = null
     }
   }
 
   /**
-   * 关闭 WebSocket 连接
+   * 主动断开连接（同时取消仍在进行的签票请求）
    */
   disconnect() {
-    if (this.socket) {
-      this.socket.close()
-      console.log('WebSocket 连接已手动关闭')
-    }
+    this.pendingConnection?.abort()
+    this.pendingConnection = null
+    const socket = this.socket
+    this.socket = null
+    socket?.close()
   }
 
   /**
-   * 发送消息到后端
-   * @param {Object} message 消息对象
+   * 向服务端发送协同编辑 JSON 消息
    */
   sendMessage(message: object) {
-    if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+    if (this.socket?.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify(message))
-      console.log('消息已发送:', message)
-    } else {
-      console.error('WebSocket 未连接，无法发送消息:', message)
     }
   }
 
   /**
-   * 添加自定义事件监听
-   * @param {string} type 消息类型
-   * @param {Function} handler 消息处理函数
+   * 注册指定消息类型的事件监听器
    */
   on(type: string, handler: (data?: any) => void) {
-    if (!this.eventHandlers[type]) {
-      this.eventHandlers[type] = []
-    }
-    this.eventHandlers[type].push(handler)
+    const handlers = this.eventHandlers.get(type) ?? []
+    handlers.push(handler)
+    this.eventHandlers.set(type, handlers)
   }
 
   /**
-   * 触发事件
-   * @param {string} type 消息类型
-   * @param {Object} data 消息数据
+   * 分发指定类型的事件给所有已注册监听器
    */
-  triggerEvent(type: string, data?: any) {
-    const handlers = this.eventHandlers[type]
-    if (handlers) {
-      handlers.forEach((handler: any) => handler(data))
-    }
+  private triggerEvent(type: string, data?: any) {
+    this.eventHandlers.get(type)?.forEach((handler) => handler(data))
   }
 }

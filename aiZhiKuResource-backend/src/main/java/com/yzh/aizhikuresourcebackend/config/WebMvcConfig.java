@@ -38,6 +38,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
                         "/user/captcha",
                         "/user/refresh-token",  // 刷新 Token：不走 JWT 拦截，由业务自行验证 RT Cookie
                         "/user/register",
+                        // 仅协同编辑升级请求使用一次性票据，签发接口继续校验 JWT。
+                        "/ws/picture/edit",
                         // ⚠️ /user/logout 不排除：需要 JWT 验证当前是谁在退出，防止越权吊销他人 Token
                         // AT 过期时前端拦截器会先刷新再重试；RT 也过期则用户已实际登出
                         "/wechat/**",

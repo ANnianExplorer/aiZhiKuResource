@@ -46,7 +46,7 @@
                     <ShareAltOutlined />
                   </button>
                 </a-tooltip>
-                <a-tooltip v-if="canEdit" title="编辑">
+                <a-tooltip v-if="canEdit" :title="getEditTooltip(resource.raw)">
                   <button class="action-btn" @click="doEdit(resource.raw, $event)">
                     <EditOutlined />
                   </button>
@@ -105,6 +105,7 @@ import ShareModal from '@/components/ShareModal.vue'
 import { pictureListToResourceCards } from '@/utils/resourceAdapter'
 import type { ResourceType } from '@/types/resource'
 import { listCategoryForUser } from '@/api/categoryController'
+import { useLoginUserStore } from '@/stores/useLoginUserStore'
 
 // ========== 启用分类集合（用于判断分类是否可用） ==========
 const enabledCategoryIds = ref<Set<number>>(new Set())
@@ -142,6 +143,10 @@ interface Props {
   canSearch?: boolean
   canEdit?: boolean
   canDelete?: boolean
+  /** 当前所在空间 ID（用于在团队空间中识别跨空间共享进来的私人图片） */
+  currentSpaceId?: number | string
+  /** 当前是否处于团队空间 */
+  isTeamSpace?: boolean
   onReload?: () => void
 }
 /*
@@ -156,9 +161,11 @@ const props = withDefaults(defineProps<Props>(), {
   canSearch: false,
   canEdit: false,
   canDelete: false,
+  isTeamSpace: false,
 })
 
 const router = useRouter()
+const loginUserStore = useLoginUserStore()
 const resourceList = computed(() => pictureListToResourceCards(props.dataList))
 const resourceTypeMap: Record<ResourceType, string> = {
   picture: '图片',
@@ -188,9 +195,42 @@ const doSearch = (picture: API.PictureVO, e: MouseEvent) => {
     query: { pictureId: picture.id }
   })
 }
+/** 判断图片是否是从私人空间跨空间共享到当前团队空间的资源 */
+const isSharedFromPrivate = (picture: API.PictureVO) => {
+  return (
+    props.isTeamSpace &&
+    props.currentSpaceId != null &&
+    picture.spaceId != null &&
+    String(picture.spaceId) !== String(props.currentSpaceId)
+  )
+}
+
+/** 判断当前登录用户是否为图片原属主 */
+const isPictureOwner = (picture: API.PictureVO) => {
+  const loginUserId = loginUserStore.loginUser.id
+  return loginUserId != null && picture.userId != null && String(loginUserId) === String(picture.userId)
+}
+
+/** 获取编辑按钮悬停提示（区分原生团队图与私人空间共享图） */
+const getEditTooltip = (picture: API.PictureVO) => {
+  if (!isSharedFromPrivate(picture)) {
+    return '编辑'
+  }
+  return isPictureOwner(picture)
+    ? '来自私人空间的共享图片，不支持团队协同编辑（仅原图所有人可按私人空间单人编辑）'
+    : '来自私人空间的共享图片，不支持团队协同编辑'
+}
+
 // 编辑
 const doEdit = (picture: API.PictureVO, e: MouseEvent) => {
   e.stopPropagation()
+  if (isSharedFromPrivate(picture)) {
+    if (!isPictureOwner(picture)) {
+      message.warning('共享到团队空间的私人图片不支持协同编辑，仅原图所有人可编辑')
+      return
+    }
+    message.info('该图片来自私人空间共享，不支持团队协同编辑，已按私人空间单人模式打开')
+  }
   router.push({
     path: '/add_picture',
     query: {

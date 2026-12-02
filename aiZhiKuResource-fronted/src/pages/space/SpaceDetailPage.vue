@@ -117,6 +117,8 @@
       :loading="loading"
       :can-edit="canEditResource"
       :can-delete="canDeleteResource"
+      :current-space-id="id"
+      :is-team-space="space.spaceType === SPACE_TYPE_ENUM.TEAM"
       :on-reload="fetchResources"
       can-search
       show-op
@@ -210,7 +212,7 @@ import { getPictureVoList, searchPictureByColor } from '@/api/pictureController'
 import { getDocumentVoList } from '@/api/documentController'
 import { getVideoVoList } from '@/api/videoController'
 import { listWorkflowInstances } from '@/api/adminWorkflowController'
-import { SPACE_PERMISSION_ENUM, SPACE_TYPE_MAP } from '@/constants/space'
+import { SPACE_PERMISSION_ENUM, SPACE_TYPE_ENUM, SPACE_TYPE_MAP } from '@/constants/space'
 import { RESOURCE_TYPE } from '@/constants/resource'
 import { createSpacePermissionChecker } from '@/utils/spacePermission'
 import { formatSize } from '@/utils'

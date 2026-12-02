@@ -18,6 +18,11 @@ public interface WorkflowInstanceMapper extends BaseMapper<WorkflowInstance> {
      */
     WorkflowInstance selectByIdForUpdate(@Param("id") Long id);
 
+    /**
+     * 按生成列 pendingKey 当前读查询进行中实例（命中唯一索引 uk_biz_pending，避免 RR 快照读看不到并发刚提交的记录）
+     */
+    WorkflowInstance selectPendingByKeyForShare(@Param("pendingKey") String pendingKey);
+
     // 实现原理是：SELECT ... FOR UPDATE NOWAIT
     // 悲观锁的语义是：锁住数据，并等待锁的释放。
     // 解释：悲观锁是指在访问数据时，假设其他事务会修改数据，因此在读取数据时就会加锁，防止其他事务修改数据。悲观锁通常使用数据库的锁机制来实现，例如 SELECT ... FOR UPDATE。

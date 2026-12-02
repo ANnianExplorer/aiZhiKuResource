@@ -10,7 +10,6 @@ import com.yzh.aizhikuresourcebackend.service.UserService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
-import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
 /**
@@ -39,23 +38,31 @@ public class PictureEditEventWorkHandler implements WorkHandler<PictureEditEvent
         User user = event.getUser();
         Long pictureId = event.getPictureId();
 
-        // 拿到处理类型
+        // 拿到处理类型（先判空，避免未知 type 在 switch 中触发 NullPointerException）
         String type = pictureEditRequestMessage.getType();
         PictureEditMessageTypeEnum editMessageTypeEnum = PictureEditMessageTypeEnum.getEnumByValue(type);
+        if (editMessageTypeEnum == null) {
+            sendUnknownTypeError(session, user, type);
+            return;
+        }
 
         switch (editMessageTypeEnum) {
             case ENTER_EDIT -> pictureEditHandler.handleEnterEditMessage(pictureEditRequestMessage, session, user, pictureId);
             case EDIT_ACTION -> pictureEditHandler.handleEditActionMessage(pictureEditRequestMessage, session, user, pictureId);
             case EXIT_EDIT -> pictureEditHandler.handleExitEditMessage(pictureEditRequestMessage, session, user, pictureId);
-            default -> {
-                PictureEditResponseMessage responseMessage = new PictureEditResponseMessage();
-                responseMessage.setType(PictureEditMessageTypeEnum.ERROR.getValue());
-                responseMessage.setUser(userService.getUserVO(user));
-                responseMessage.setMessage("未知的消息类型: " + type);
-                session.sendMessage(new TextMessage(PictureEditHandler.getMessageJson(responseMessage)));
-            }
+            default -> sendUnknownTypeError(session, user, type);
         }
+    }
 
+    /**
+     * 响应未知消息类型错误（复用 PictureEditHandler 全局 ObjectMapper 序列化与安全发送）
+     */
+    private void sendUnknownTypeError(WebSocketSession session, User user, String type) throws Exception {
+        PictureEditResponseMessage responseMessage = new PictureEditResponseMessage();
+        responseMessage.setType(PictureEditMessageTypeEnum.ERROR.getValue());
+        responseMessage.setUser(userService.getUserVO(user));
+        responseMessage.setMessage("未知的消息类型: " + type);
+        pictureEditHandler.sendToSession(session, responseMessage);
     }
 
 }
