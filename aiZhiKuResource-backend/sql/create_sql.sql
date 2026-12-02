@@ -690,3 +690,5 @@ CREATE TABLE content_violation_appeal
     KEY idx_violation_log (violationLogId)
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4 COMMENT ='违规复核申请（用户 → 管理员人工复核）';
+
+-- 上传准入表单独初始化，见同目录 resource_admission.sql。

@@ -179,20 +179,18 @@ public class DocumentServiceImpl extends ServiceImpl<DocumentMapper, Document> i
             oldCosKey = oldDocument.getUrl().replace(cosManager.getObjectUrl() + "/", "");
         }
 
-        // 超时预占恢复：先清理上一轮可能已写入的孤儿对象
-        if (StrUtil.isNotBlank(quota.getPreviousObjectKey())) {
-            cosManager.deleteObjectQuietly(quota.getPreviousObjectKey());
-        }
         // 3. 上传文档 到 COS，事务外
         String pathPrefix = buildPathPrefix(userId, spaceId);
         UploadDocumentResult uploadDocumentResult;
         try {
-            uploadDocumentResult = uploadTemplate.uploadDocument(file, pathPrefix);
+            uploadDocumentResult = uploadQuotaService.uploadObject(quota, pathPrefix,
+                    prefix -> uploadTemplate.uploadDocument(file, prefix));
+        } catch (com.yzh.aizhikuresourcebackend.exception.UploadAdmissionException e) {
+            throw e;
         } catch (Exception e) {
             log.error("文档 COS 上传失败, userId={}", userId, e);
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "上传文档失败");
         }
-        uploadQuotaService.markObjectKey(quota, uploadDocumentResult.getCosKey());
 
         // 4. SHA-256 秒传检查（分布式锁防止并发上传相同文件时重复写记录，§15.1）
         String sha256 = uploadDocumentResult.getSha256();

@@ -1,7 +1,6 @@
 package com.yzh.aizhikuresourcebackend.manager.upload;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -19,6 +18,7 @@ public interface UploadQuotaStore {
 
     String STATUS_RESERVED = "RESERVED";
     String STATUS_SETTLED = "SETTLED";
+    String STATUS_CLEANUP_PENDING = "CLEANUP_PENDING";
     String STATUS_RELEASED = "RELEASED";
 
     String DIM_USER_COUNT = "USER_COUNT";
@@ -47,25 +47,32 @@ public interface UploadQuotaStore {
     /**
      * RESERVED → SETTLED 的条件更新；只有第一次生效。
      */
-    boolean confirm(long recordId, long actualBytes, Long resourceId);
+    boolean confirm(long recordId, long attempt, long actualBytes, Long resourceId);
 
     /**
      * RESERVED → RELEASED 的条件更新并退还额度；只有第一次生效。
      */
-    boolean release(long recordId, String reason);
+    boolean release(long recordId, long attempt, String reason);
+
+    /** Atomically claims an expired attempt and refunds its reservation. */
+    boolean expire(long recordId, long attempt, int staleSeconds);
+
+    List<UploadRequestRecord> findPendingCleanup(int limit);
+
+    void finishCleanup(long recordId, long attempt);
+
+    void deferCleanup(long recordId, long attempt);
 
     /**
      * 记录已写入 COS 的对象 key（用于超时预占重试清理）。
      */
-    void markObjectKey(long recordId, String objectKey);
+    boolean markObjectKey(long recordId, long attempt, String objectKey);
 
     /**
      * 查询超过指定时间仍停留在 RESERVED 的记录（超时预占对账）。
      *
-     * <p>结算与资源落库在同一事务内完成，因此 RESERVED 只可能意味着
-     * 业务事务未提交：对账时可以安全释放并清理已写入的孤儿对象。
      */
-    List<UploadRequestRecord> findStaleReserved(LocalDateTime before, int limit);
+    List<UploadRequestRecord> findStaleReserved(int staleSeconds, int limit);
 
     /**
      * 查询日用量（次数维度）。

@@ -8,6 +8,8 @@ import com.yzh.aizhikuresourcebackend.domain.enums.UploadOperationEnum;
 import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.UploadAdmissionException;
 import com.yzh.aizhikuresourcebackend.exception.UploadQuotaExceededException;
+import com.yzh.aizhikuresourcebackend.manager.CosManager;
+import java.util.function.Function;
 import com.yzh.aizhikuresourcebackend.utils.RateLimitUtils;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -56,6 +58,9 @@ public class UploadQuotaService {
     private UploadQuotaStore quotaStore;
 
     @Resource
+    private CosManager cosManager;
+
+    @Resource
     private RateLimitUtils rateLimitUtils;
 
     @Resource
@@ -101,6 +106,7 @@ public class UploadQuotaService {
                 .targetId(request.getTargetId())
                 .spaceId(request.getSpaceId())
                 .fingerprint(fingerprint)
+                .sharedSubmission(request.isSharedSubmission())
                 .reservedBytes(reservedBytes)
                 .usageDate(usageDate)
                 .userCountUsage(userCountUsage)
@@ -133,10 +139,12 @@ public class UploadQuotaService {
             return;
         }
         try {
-            boolean settled = quotaStore.confirm(admission.getRecordId(), Math.max(0L, actualBytes), resourceId);
+            boolean settled = quotaStore.confirm(admission.getRecordId(), admission.getAttempt(), Math.max(0L, actualBytes), resourceId);
             if (!settled) {
-                log.warn("上传额度确认未生效（可能已结算或释放）: recordId={}", admission.getRecordId());
+                throw conflict("上传预占已失效，请重试");
             }
+        } catch (UploadAdmissionException e) {
+            throw e;
         } catch (RuntimeException e) {
             log.error("上传额度确认失败 recordId={}", admission.getRecordId(), e);
             throw new UploadAdmissionException(HttpStatus.SERVICE_UNAVAILABLE, ErrorCode.SERVICE_UNAVAILABLE,
@@ -166,25 +174,50 @@ public class UploadQuotaService {
             return;
         }
         try {
-            quotaStore.release(admission.getRecordId(), truncate(reason == null ? "upload failed" : reason, 200));
+            quotaStore.release(admission.getRecordId(), admission.getAttempt(), truncate(reason == null ? "upload failed" : reason, 200));
         } catch (RuntimeException e) {
             log.error("释放上传额度失败 recordId={}", admission.getRecordId(), e);
         }
     }
 
-    /**
-     * 记录已写入 COS 的对象 key（供超时预占恢复时清理孤儿对象）。
-     */
-    public void markObjectKey(UploadAdmission admission, String objectKey) {
-        if (admission == null || admission.isNoop() || admission.isAlreadyCompleted()
-                || !StringUtils.hasText(objectKey)) {
+    /** Register the attempt's own prefix before COS writes and verify ownership as I/O returns. */
+    public <T> T uploadObject(UploadAdmission admission, String basePrefix, Function<String, T> upload) {
+        if (admission == null || admission.isNoop()) {
+            return upload.apply(basePrefix);
+        }
+        String prefix = basePrefix + "/upload-" + admission.getRecordId() + "-" + admission.getAttempt();
+        String cleanupPrefix = prefix + "/";
+        if (!quotaStore.markObjectKey(admission.getRecordId(), admission.getAttempt(), cleanupPrefix)) {
+            throw conflict("上传预占已失效，请重试");
+        }
+
+        T result;
+        try {
+            result = upload.apply(prefix);
+        } catch (RuntimeException e) {
+            try {
+                checkObjectOwnership(admission, cleanupPrefix);
+            } catch (RuntimeException ownershipError) {
+                e.addSuppressed(ownershipError);
+            }
+            throw e;
+        }
+        checkObjectOwnership(admission, cleanupPrefix);
+        return result;
+    }
+
+    private void checkObjectOwnership(UploadAdmission admission, String cleanupPrefix) {
+        if (quotaStore.markObjectKey(admission.getRecordId(), admission.getAttempt(), cleanupPrefix)) {
             return;
         }
+        // The expired attempt can no longer settle, so deleting its private prefix is safe.
         try {
-            quotaStore.markObjectKey(admission.getRecordId(), objectKey);
+            cosManager.deleteObjectsByPrefix(cleanupPrefix);
         } catch (RuntimeException e) {
-            log.warn("记录上传对象 key 失败 recordId={}, key={}", admission.getRecordId(), objectKey, e);
+            log.warn("清理晚到的上传对象失败 recordId={}, attempt={}",
+                    admission.getRecordId(), admission.getAttempt(), e);
         }
+        throw conflict("上传预占已失效，请重试");
     }
 
     // ───────────────────────── 内部流程 ─────────────────────────
@@ -227,12 +260,9 @@ public class UploadQuotaService {
         if (UploadQuotaStore.STATUS_SETTLED.equals(record.getStatus())) {
             return UploadAdmission.completed(record.getResourceId(), record.getRequestId());
         }
-        if (UploadQuotaStore.STATUS_RESERVED.equals(record.getStatus())) {
-            if (isStale(record)) {
-                log.warn("恢复超时预占 recordId={}, requestId={}", record.getId(), record.getRequestId());
-                return UploadAdmission.active(record);
-            }
-            throw conflict("相同上传请求正在处理中，请稍后查询结果");
+        if (UploadQuotaStore.STATUS_RESERVED.equals(record.getStatus())
+                || UploadQuotaStore.STATUS_CLEANUP_PENDING.equals(record.getStatus())) {
+            throw conflict("相同上传请求正在处理或清理，请稍后重试");
         }
         if (UploadQuotaStore.STATUS_RELEASED.equals(record.getStatus()) && allowReacquire) {
             UploadReserveOutcome again = quotaStore.reacquire(record.getId(), command);
@@ -250,14 +280,13 @@ public class UploadQuotaService {
                 && record.getOperation() == request.getOperation()
                 && Objects.equals(record.getTargetId(), request.getTargetId())
                 && Objects.equals(record.getSpaceId(), request.getSpaceId())
-                && Objects.equals(record.getFingerprint(), command.getFingerprint());
+                && Objects.equals(record.getFingerprint(), command.getFingerprint())
+                && (record.getSharedSubmission() == null
+                        ? record.isSiteCountReserved() == command.isSiteCountUsage()
+                        : record.getSharedSubmission() == command.isSharedSubmission());
     }
 
-    private boolean isStale(UploadRequestRecord record) {
-        LocalDateTime updatedAt = record.getUpdatedAt();
-        return updatedAt != null && updatedAt.plusSeconds(properties.getStaleReservationSeconds())
-                .isBefore(LocalDateTime.now(clock));
-    }
+
 
     private void checkRateLimit(UploadAdmissionRequest request) {
         if (!properties.getRateLimit().isEnabled()) {

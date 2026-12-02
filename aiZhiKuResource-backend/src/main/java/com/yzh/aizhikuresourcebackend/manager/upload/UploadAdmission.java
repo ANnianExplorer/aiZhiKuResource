@@ -31,11 +31,11 @@ public final class UploadAdmission {
 
     private final LocalDate usageDate;
 
-    /** 超时预占恢复时，上一轮已写入的 COS key（上传前清理）。 */
-    private final String previousObjectKey;
+    private final long attempt;
 
-    private UploadAdmission(Long recordId, String requestId, Long existingResourceId, boolean completed,
-                            boolean noop, long reservedBytes, LocalDate usageDate, String previousObjectKey) {
+    private UploadAdmission(Long recordId, String requestId, Long existingResourceId,
+                            boolean completed, boolean noop, long reservedBytes,
+                            LocalDate usageDate, long attempt) {
         this.recordId = recordId;
         this.requestId = requestId;
         this.existingResourceId = existingResourceId;
@@ -43,14 +43,14 @@ public final class UploadAdmission {
         this.noop = noop;
         this.reservedBytes = reservedBytes;
         this.usageDate = usageDate;
-        this.previousObjectKey = previousObjectKey;
+        this.attempt = attempt;
     }
 
     /**
      * 总开关关闭：跳过所有额度与幂等逻辑。
      */
     public static UploadAdmission noop() {
-        return new UploadAdmission(null, null, null, false, true, 0L, null, null);
+        return new UploadAdmission(null, null, null, false, true, 0L, null, 0L);
     }
 
     /**
@@ -65,14 +65,14 @@ public final class UploadAdmission {
                 false,
                 record.getReservedBytes(),
                 record.getUsageDate(),
-                record.getObjectKey());
+                record.getAttempt());
     }
 
     /**
      * 相同请求 ID 已成功落库：直接返回原资源，不得再次写 COS。
      */
     public static UploadAdmission completed(Long resourceId, String requestId) {
-        return new UploadAdmission(null, requestId, resourceId, true, false, 0L, null, null);
+        return new UploadAdmission(null, requestId, resourceId, true, false, 0L, null, 0L);
     }
 
     public boolean isAlreadyCompleted() {

@@ -179,21 +179,19 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
             oldFileSize = oldVideo.getFileSize();
         }
 
-        // 超时预占恢复：先清理上一轮可能已写入的孤儿对象
-        if (StrUtil.isNotBlank(quota.getPreviousObjectKey())) {
-            cosManager.deleteObjectQuietly(quota.getPreviousObjectKey());
-        }
         // 3. 上传视频到 cos，事务外
         String pathPrefix = buildPathPrefix(userId, spaceId);
 
         UploadVideoResult uploadResult;
         try {
-            uploadResult = videoUploadTemplate.uploadVideo(file, pathPrefix);
+            uploadResult = uploadQuotaService.uploadObject(quota, pathPrefix,
+                    prefix -> videoUploadTemplate.uploadVideo(file, prefix));
+        } catch (com.yzh.aizhikuresourcebackend.exception.UploadAdmissionException e) {
+            throw e;
         } catch (Exception e) {
             log.error("视频 COS 上传失败: userId={}", userId, e);
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "上传视频失败");
         }
-        uploadQuotaService.markObjectKey(quota, uploadResult.getCosKey());
         // 4. MD5 秒传去重 + 数据库持久化（事务内）
         String fileMd5 = uploadResult.getFileMd5();
         RLock lock = redissonClient.getLock(CAS_LOCK_PREFIX + fileMd5);

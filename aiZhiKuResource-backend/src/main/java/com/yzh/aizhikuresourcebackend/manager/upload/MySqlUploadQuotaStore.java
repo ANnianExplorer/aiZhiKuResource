@@ -1,5 +1,7 @@
 package com.yzh.aizhikuresourcebackend.manager.upload;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.yzh.aizhikuresourcebackend.config.ResourceAdmissionProperties;
 import com.yzh.aizhikuresourcebackend.domain.entity.ResourceAdmissionRequest;
 import com.yzh.aizhikuresourcebackend.domain.entity.ResourceUsageDaily;
@@ -13,7 +15,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -46,12 +47,12 @@ public class MySqlUploadQuotaStore implements UploadQuotaStore {
         ResourceAdmissionRequest row = newRequestRow(command);
         int inserted = requestMapper.insertIgnore(row);
         if (inserted == 0) {
-            ResourceAdmissionRequest existing = requestMapper.selectByUserAndRequest(
+            ResourceAdmissionRequest existing = selectRequest(
                     command.getUserId(), command.getRequestId());
             return new UploadReserveOutcome(toRecord(existing), false);
         }
         consume(command);
-        ResourceAdmissionRequest saved = requestMapper.selectByUserAndRequest(
+        ResourceAdmissionRequest saved = selectRequest(
                 command.getUserId(), command.getRequestId());
         return new UploadReserveOutcome(toRecord(saved), true);
     }
@@ -63,7 +64,22 @@ public class MySqlUploadQuotaStore implements UploadQuotaStore {
         if (row == null || !STATUS_RELEASED.equals(row.getStatus())) {
             return new UploadReserveOutcome(toRecord(row), false);
         }
-        int updated = requestMapper.reacquire(recordId, command.getReservedBytes());
+        int updated = requestMapper.update(null, new LambdaUpdateWrapper<ResourceAdmissionRequest>()
+                .eq(ResourceAdmissionRequest::getId, recordId)
+                .eq(ResourceAdmissionRequest::getStatus, STATUS_RELEASED)
+                .set(ResourceAdmissionRequest::getStatus, STATUS_RESERVED)
+                .setSql("attempt = attempt + 1")
+                .set(ResourceAdmissionRequest::getUsageDate, command.getUsageDate())
+                .set(ResourceAdmissionRequest::getReservedBytes, command.getReservedBytes())
+                .set(ResourceAdmissionRequest::getUserCountReserved, command.isUserCountUsage())
+                .set(ResourceAdmissionRequest::getSiteBytesReserved, command.isSiteBytesUsage())
+                .set(ResourceAdmissionRequest::getSiteCountReserved, command.isSiteCountUsage())
+                .set(ResourceAdmissionRequest::getSharedSubmission, command.isSharedSubmission())
+                .set(ResourceAdmissionRequest::getActualBytes, 0L)
+                .set(ResourceAdmissionRequest::getObjectKey, null)
+                .set(ResourceAdmissionRequest::getResourceId, null)
+                .set(ResourceAdmissionRequest::getFailReason, null)
+                .setSql("updateTime = NOW()"));
         if (updated == 0) {
             return new UploadReserveOutcome(toRecord(requestMapper.selectById(recordId)), false);
         }
@@ -73,21 +89,27 @@ public class MySqlUploadQuotaStore implements UploadQuotaStore {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public boolean confirm(long recordId, long actualBytes, Long resourceId) {
+    public boolean confirm(long recordId, long attempt, long actualBytes, Long resourceId) {
         ResourceAdmissionRequest row = requestMapper.selectById(recordId);
         if (row == null) {
             return false;
         }
-        int updated = requestMapper.settle(recordId, actualBytes, resourceId);
+        int updated = requestMapper.update(null, requestUpdate(recordId, attempt, STATUS_RESERVED)
+                .set(ResourceAdmissionRequest::getStatus, STATUS_SETTLED)
+                .set(ResourceAdmissionRequest::getActualBytes, actualBytes)
+                .set(ResourceAdmissionRequest::getResourceId, resourceId)
+                .setSql("updateTime = NOW()"));
         if (updated == 0) {
             return false;
         }
         long reservedBytes = row.getReservedBytes() == null ? 0L : row.getReservedBytes();
         long delta = actualBytes - reservedBytes;
         if (Boolean.TRUE.equals(row.getSiteBytesReserved()) && delta != 0L && row.getUsageDate() != null) {
-            int adjusted = usageMapper.adjustBytes(
-                    row.getUsageDate(), DIM_SITE_BYTES, SITE_SUBJECT, SITE_BYTES_TYPE,
-                    delta, properties.getDaily().getSiteBytes());
+            int adjusted = usageMapper.update(null,
+                    usageUpdate(row.getUsageDate(), DIM_SITE_BYTES, SITE_SUBJECT, SITE_BYTES_TYPE)
+                            .setSql("usedBytes = usedBytes + {0}", delta)
+                            .setSql("updateTime = NOW()")
+                            .apply("usedBytes + {0} BETWEEN 0 AND {1}", delta, properties.getDaily().getSiteBytes()));
             if (adjusted == 0) {
                 throw new UploadQuotaExceededException(DIM_SITE_BYTES, 0L);
             }
@@ -97,58 +119,99 @@ public class MySqlUploadQuotaStore implements UploadQuotaStore {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public boolean release(long recordId, String reason) {
+    public boolean release(long recordId, long attempt, String reason) {
+        return release(recordId, attempt, reason, null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public boolean expire(long recordId, long attempt, int staleSeconds) {
+        return release(recordId, attempt, "stale reservation", staleSeconds);
+    }
+
+    private boolean release(long recordId, long attempt, String reason, Integer staleSeconds) {
         ResourceAdmissionRequest row = requestMapper.selectById(recordId);
         if (row == null) {
             return false;
         }
-        int updated = requestMapper.release(recordId, reason);
+        int updated = requestMapper.update(null, requestUpdate(recordId, attempt, STATUS_RESERVED)
+                .setSql("status = IF(objectKey IS NULL, {0}, {1})", STATUS_RELEASED, STATUS_CLEANUP_PENDING)
+                .set(ResourceAdmissionRequest::getFailReason, reason)
+                .setSql("updateTime = NOW()")
+                .apply(staleSeconds != null, "updateTime < TIMESTAMPADD(SECOND, -{0}, NOW())", staleSeconds));
         if (updated == 0) {
             return false;
         }
         if (Boolean.TRUE.equals(row.getUserCountReserved())) {
-            usageMapper.refund(row.getUsageDate(), DIM_USER_COUNT, String.valueOf(row.getUserId()),
+            refund(row.getUsageDate(), DIM_USER_COUNT, String.valueOf(row.getUserId()),
                     row.getResourceType(), 1L, 0L);
         }
         long reservedBytes = row.getReservedBytes() == null ? 0L : row.getReservedBytes();
         if (Boolean.TRUE.equals(row.getSiteBytesReserved()) && reservedBytes > 0L) {
-            usageMapper.refund(row.getUsageDate(), DIM_SITE_BYTES, SITE_SUBJECT, SITE_BYTES_TYPE,
+            refund(row.getUsageDate(), DIM_SITE_BYTES, SITE_SUBJECT, SITE_BYTES_TYPE,
                     0L, reservedBytes);
         }
         if (Boolean.TRUE.equals(row.getSiteCountReserved())) {
-            usageMapper.refund(row.getUsageDate(), DIM_SITE_COUNT, SITE_SUBJECT,
+            refund(row.getUsageDate(), DIM_SITE_COUNT, SITE_SUBJECT,
                     row.getResourceType(), 1L, 0L);
         }
         return true;
     }
 
     @Override
-    public void markObjectKey(long recordId, String objectKey) {
-        requestMapper.updateObjectKey(recordId, objectKey);
+    public boolean markObjectKey(long recordId, long attempt, String objectKey) {
+        return requestMapper.update(null, requestUpdate(recordId, attempt, STATUS_RESERVED)
+                .set(ResourceAdmissionRequest::getObjectKey, objectKey)
+                .setSql("updateTime = NOW()")) == 1;
     }
 
     @Override
     public Optional<UploadRequestRecord> findRequest(long userId, String requestId) {
-        return Optional.ofNullable(requestMapper.selectByUserAndRequest(userId, requestId))
+        return Optional.ofNullable(selectRequest(userId, requestId))
                 .map(this::toRecord);
     }
 
     @Override
-    public List<UploadRequestRecord> findStaleReserved(LocalDateTime before, int limit) {
-        return requestMapper.selectStaleReserved(before, limit).stream()
-                .map(this::toRecord)
-                .toList();
+    public List<UploadRequestRecord> findStaleReserved(int staleSeconds, int limit) {
+        return requestMapper.selectList(new LambdaQueryWrapper<ResourceAdmissionRequest>()
+                        .eq(ResourceAdmissionRequest::getStatus, STATUS_RESERVED)
+                        .apply("updateTime < TIMESTAMPADD(SECOND, -{0}, NOW())", staleSeconds)
+                        .orderByAsc(ResourceAdmissionRequest::getUpdateTime)
+                        .last("LIMIT " + limit))
+                .stream().map(this::toRecord).toList();
+    }
+
+    @Override
+    public List<UploadRequestRecord> findPendingCleanup(int limit) {
+        return requestMapper.selectList(new LambdaQueryWrapper<ResourceAdmissionRequest>()
+                        .eq(ResourceAdmissionRequest::getStatus, STATUS_CLEANUP_PENDING)
+                        .orderByAsc(ResourceAdmissionRequest::getUpdateTime, ResourceAdmissionRequest::getId)
+                        .last("LIMIT " + limit))
+                .stream().map(this::toRecord).toList();
+    }
+
+    @Override
+    public void finishCleanup(long recordId, long attempt) {
+        requestMapper.update(null, requestUpdate(recordId, attempt, STATUS_CLEANUP_PENDING)
+                .set(ResourceAdmissionRequest::getStatus, STATUS_RELEASED)
+                .set(ResourceAdmissionRequest::getObjectKey, null));
+    }
+
+    @Override
+    public void deferCleanup(long recordId, long attempt) {
+        requestMapper.update(null, requestUpdate(recordId, attempt, STATUS_CLEANUP_PENDING)
+                .setSql("updateTime = NOW()"));
     }
 
     @Override
     public long usedCount(LocalDate usageDate, String dimension, String subject, String resourceType) {
-        ResourceUsageDaily row = usageMapper.selectByKey(usageDate, dimension, subject, resourceType);
+        ResourceUsageDaily row = selectUsage(usageDate, dimension, subject, resourceType);
         return row == null || row.getUsedCount() == null ? 0L : row.getUsedCount();
     }
 
     @Override
     public long usedBytes(LocalDate usageDate, String subject, String resourceType) {
-        ResourceUsageDaily row = usageMapper.selectByKey(usageDate, DIM_SITE_BYTES, subject, resourceType);
+        ResourceUsageDaily row = selectUsage(usageDate, DIM_SITE_BYTES, subject, resourceType);
         return row == null || row.getUsedBytes() == null ? 0L : row.getUsedBytes();
     }
 
@@ -171,10 +234,10 @@ public class MySqlUploadQuotaStore implements UploadQuotaStore {
     private void consumeCount(LocalDate usageDate, String dimension, String subject,
                               String resourceType, long maxCount) {
         usageMapper.ensureRow(usageDate, dimension, subject, resourceType);
-        int updated = usageMapper.tryConsume(usageDate, dimension, subject, resourceType,
+        int updated = tryConsume(usageDate, dimension, subject, resourceType,
                 1L, 0L, maxCount, Long.MAX_VALUE);
         if (updated == 0) {
-            ResourceUsageDaily row = usageMapper.selectByKey(usageDate, dimension, subject, resourceType);
+            ResourceUsageDaily row = selectUsage(usageDate, dimension, subject, resourceType);
             long used = row == null || row.getUsedCount() == null ? 0L : row.getUsedCount();
             throw new UploadQuotaExceededException(dimension, Math.max(0L, maxCount - used));
         }
@@ -182,14 +245,64 @@ public class MySqlUploadQuotaStore implements UploadQuotaStore {
 
     private void consumeBytes(LocalDate usageDate, long bytes, long maxBytes) {
         usageMapper.ensureRow(usageDate, DIM_SITE_BYTES, SITE_SUBJECT, SITE_BYTES_TYPE);
-        int updated = usageMapper.tryConsume(usageDate, DIM_SITE_BYTES, SITE_SUBJECT, SITE_BYTES_TYPE,
+        int updated = tryConsume(usageDate, DIM_SITE_BYTES, SITE_SUBJECT, SITE_BYTES_TYPE,
                 0L, bytes, Long.MAX_VALUE, maxBytes);
         if (updated == 0) {
-            ResourceUsageDaily row = usageMapper.selectByKey(
+            ResourceUsageDaily row = selectUsage(
                     usageDate, DIM_SITE_BYTES, SITE_SUBJECT, SITE_BYTES_TYPE);
             long used = row == null || row.getUsedBytes() == null ? 0L : row.getUsedBytes();
             throw new UploadQuotaExceededException(DIM_SITE_BYTES, Math.max(0L, maxBytes - used));
         }
+    }
+
+    private ResourceAdmissionRequest selectRequest(long userId, String requestId) {
+        return requestMapper.selectOne(new LambdaQueryWrapper<ResourceAdmissionRequest>()
+                .eq(ResourceAdmissionRequest::getUserId, userId)
+                .eq(ResourceAdmissionRequest::getRequestId, requestId));
+    }
+
+    private LambdaUpdateWrapper<ResourceAdmissionRequest> requestUpdate(long recordId, long attempt, String status) {
+        return new LambdaUpdateWrapper<ResourceAdmissionRequest>()
+                .eq(ResourceAdmissionRequest::getId, recordId)
+                .eq(ResourceAdmissionRequest::getAttempt, attempt)
+                .eq(ResourceAdmissionRequest::getStatus, status);
+    }
+
+    private ResourceUsageDaily selectUsage(LocalDate date, String dimension, String subject, String resourceType) {
+        return usageMapper.selectOne(new LambdaQueryWrapper<ResourceUsageDaily>()
+                .eq(ResourceUsageDaily::getUsageDate, date)
+                .eq(ResourceUsageDaily::getDimension, dimension)
+                .eq(ResourceUsageDaily::getSubject, subject)
+                .eq(ResourceUsageDaily::getResourceType, resourceType));
+    }
+
+    private LambdaUpdateWrapper<ResourceUsageDaily> usageUpdate(LocalDate date, String dimension,
+                                                               String subject, String resourceType) {
+        return new LambdaUpdateWrapper<ResourceUsageDaily>()
+                .eq(ResourceUsageDaily::getUsageDate, date)
+                .eq(ResourceUsageDaily::getDimension, dimension)
+                .eq(ResourceUsageDaily::getSubject, subject)
+                .eq(ResourceUsageDaily::getResourceType, resourceType);
+    }
+
+    private int tryConsume(LocalDate date, String dimension, String subject, String resourceType,
+                           long count, long bytes, long maxCount, long maxBytes) {
+        return usageMapper.update(null, usageUpdate(date, dimension, subject, resourceType)
+                .setSql("usedCount = usedCount + {0}", count)
+                .setSql("usedBytes = usedBytes + {0}", bytes)
+                .setSql("updateTime = NOW()")
+                .apply("usedCount + {0} <= {1}", count, maxCount)
+                .apply("usedBytes + {0} <= {1}", bytes, maxBytes));
+    }
+
+    private void refund(LocalDate date, String dimension, String subject, String resourceType,
+                        long count, long bytes) {
+        usageMapper.update(null, usageUpdate(date, dimension, subject, resourceType)
+                .setSql("usedCount = usedCount - {0}", count)
+                .setSql("usedBytes = usedBytes - {0}", bytes)
+                .setSql("updateTime = NOW()")
+                .ge(ResourceUsageDaily::getUsedCount, count)
+                .ge(ResourceUsageDaily::getUsedBytes, bytes));
     }
 
     private ResourceAdmissionRequest newRequestRow(UploadReserveCommand command) {
@@ -201,6 +314,7 @@ public class MySqlUploadQuotaStore implements UploadQuotaStore {
         row.setTargetId(command.getTargetId());
         row.setSpaceId(command.getSpaceId());
         row.setFingerprint(command.getFingerprint());
+        row.setSharedSubmission(command.isSharedSubmission());
         row.setStatus(STATUS_RESERVED);
         row.setReservedBytes(command.getReservedBytes());
         row.setActualBytes(0L);
@@ -225,6 +339,8 @@ public class MySqlUploadQuotaStore implements UploadQuotaStore {
         }
         return UploadRequestRecord.builder()
                 .id(row.getId())
+                .attempt(row.getAttempt())
+                .sharedSubmission(row.getSharedSubmission())
                 .userId(row.getUserId())
                 .requestId(row.getRequestId())
                 .resourceType(row.getResourceType())
@@ -241,7 +357,7 @@ public class MySqlUploadQuotaStore implements UploadQuotaStore {
                 .userCountReserved(Boolean.TRUE.equals(row.getUserCountReserved()))
                 .siteBytesReserved(Boolean.TRUE.equals(row.getSiteBytesReserved()))
                 .siteCountReserved(Boolean.TRUE.equals(row.getSiteCountReserved()))
-                .updatedAt(row.getUpdatedAt())
+                .updatedAt(row.getUpdateTime())
                 .build();
     }
 }

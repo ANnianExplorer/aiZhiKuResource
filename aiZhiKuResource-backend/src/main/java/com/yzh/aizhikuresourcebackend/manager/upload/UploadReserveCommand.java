@@ -19,6 +19,7 @@ import java.time.LocalDate;
 public class UploadReserveCommand {
 
     private Long userId;
+    private boolean sharedSubmission;
 
     private String requestId;
 

@@ -7,6 +7,8 @@ import com.yzh.aizhikuresourcebackend.exception.ErrorCode;
 import com.yzh.aizhikuresourcebackend.exception.GlobalExceptionHandler;
 import com.yzh.aizhikuresourcebackend.exception.UploadAdmissionException;
 import com.yzh.aizhikuresourcebackend.exception.UploadQuotaExceededException;
+import com.yzh.aizhikuresourcebackend.manager.CosManager;
+import com.yzh.aizhikuresourcebackend.manager.upload.UploadReservationReconciler;
 import com.yzh.aizhikuresourcebackend.manager.upload.UploadAdmission;
 import com.yzh.aizhikuresourcebackend.manager.upload.UploadAdmissionRequest;
 import com.yzh.aizhikuresourcebackend.manager.upload.UploadBoundedStreams;
@@ -61,6 +63,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -191,6 +194,77 @@ class ResourceAdmissionTest {
         assertEquals(1, store.requestCount());
         assertEquals(1, store.usedCount(LocalDate.of(2026, 11, 20),
                 UploadQuotaStore.DIM_USER_COUNT, "7", ResourceTypeEnum.DOCUMENT.getValue()));
+    }
+
+    @Test
+    void retriesAfterMidnightChargeAndRefundTheNewReservationDay() {
+        clock.setInstant(Instant.parse("2026-11-20T15:59:00Z"));
+        var first = quotaService.begin(documentRequest(7L, "retry-midnight", 100L, "abc"));
+        quotaService.release(first, "failed");
+        clock.setInstant(Instant.parse("2026-11-20T16:01:00Z"));
+
+        var retry = quotaService.begin(documentRequest(7L, "retry-midnight", 100L, "abc"));
+        assertEquals(first.getAttempt() + 1, retry.getAttempt());
+        assertEquals(LocalDate.of(2026, 11, 21), retry.getUsageDate());
+        assertEquals(3, store.usedBytes(retry.getUsageDate(), UploadQuotaStore.SITE_SUBJECT,
+                UploadQuotaStore.SITE_BYTES_TYPE));
+        quotaService.release(retry, "failed again");
+        for (var day : List.of(first.getUsageDate(), retry.getUsageDate())) {
+            assertEquals(0, store.usedBytes(day, UploadQuotaStore.SITE_SUBJECT, UploadQuotaStore.SITE_BYTES_TYPE));
+            assertEquals(0, store.usedCount(day, UploadQuotaStore.DIM_USER_COUNT, "7", "document"));
+        }
+    }
+
+    @Test
+    void staleScanCannotClaimAnAttemptThatSettledSinceTheScan() {
+        var active = quotaService.begin(documentRequest(7L, "stale-scan", 100L, "abc"));
+        quotaService.uploadObject(active, "space/100", prefix -> prefix);
+        clock.setInstant(clock.instant().plusSeconds(601));
+        assertEquals(1, store.findStaleReserved(600, 100).size());
+        quotaService.confirm(active, 3, 99L);
+        assertFalse(store.expire(active.getRecordId(), active.getAttempt(), 600));
+        assertTrue(store.findPendingCleanup(100).isEmpty());
+    }
+
+    @Test
+    void cleanupRetainsFailedDeletesAndFencesAnEarlierAttempt() {
+        var previous = quotaService.begin(documentRequest(7L, "cleanup-retry", 100L, "abc"));
+        var cos = mock(CosManager.class);
+        var worker = new UploadReservationReconciler();
+        ReflectionTestUtils.setField(worker, "quotaStore", store);
+        ReflectionTestUtils.setField(worker, "cosManager", cos);
+        ReflectionTestUtils.setField(worker, "properties", properties);
+        String prefix = quotaService.uploadObject(previous, "space/100", value -> value) + "/";
+        doThrow(new IllegalStateException("COS unavailable")).doNothing().when(cos).deleteObjectsByPrefix(prefix);
+
+        clock.setInstant(clock.instant().plusSeconds(601));
+        worker.reconcileStaleReservations();
+        assertThrows(UploadAdmissionException.class,
+                () -> quotaService.confirm(previous, 3, 99L));
+        assertEquals(1, store.findPendingCleanup(100).size());
+        assertThrows(UploadAdmissionException.class,
+                () -> quotaService.begin(documentRequest(7L, "cleanup-retry", 100L, "abc")));
+
+        worker.reconcileStaleReservations();
+        var current = quotaService.begin(documentRequest(7L, "cleanup-retry", 100L, "abc"));
+        String currentPrefix = quotaService.uploadObject(current, "space/100", value -> value) + "/";
+        assertNotEquals(prefix, currentPrefix);
+        assertFalse(store.markObjectKey(previous.getRecordId(), previous.getAttempt(), prefix));
+        assertThrows(UploadAdmissionException.class, () -> quotaService.confirm(previous, 3, 99L));
+        quotaService.release(previous, "late failure");
+        quotaService.confirm(current, 3, 100L);
+        verify(cos, times(2)).deleteObjectsByPrefix(prefix);
+        verify(cos, never()).deleteObjectsByPrefix(currentPrefix);
+        assertEquals(1, store.usedCount(current.getUsageDate(), UploadQuotaStore.DIM_USER_COUNT, "7", "document"));
+    }
+
+    @Test
+    void publicSubmissionIntentIsBoundToTheRequestId() {
+        var request = documentRequest(7L, "visibility-change", 100L, "abc");
+        var active = quotaService.begin(request);
+        quotaService.confirm(active, 3, 99L);
+        request.setSharedSubmission(true);
+        assertThrows(UploadAdmissionException.class, () -> quotaService.begin(request));
     }
 
     @Test
@@ -719,10 +793,10 @@ class ResourceAdmissionTest {
         }
 
         @Override
-        public synchronized List<UploadRequestRecord> findStaleReserved(LocalDateTime before, int limit) {
+        public synchronized List<UploadRequestRecord> findStaleReserved(int staleSeconds, int limit) {
             return requestsById.values().stream()
                     .filter(record -> STATUS_RESERVED.equals(record.getStatus()))
-                    .filter(record -> record.getUpdatedAt() != null && record.getUpdatedAt().isBefore(before))
+                    .filter(record -> record.getUpdatedAt() != null && record.getUpdatedAt().isBefore(LocalDateTime.now(clock).minusSeconds(staleSeconds)))
                     .limit(limit)
                     .toList();
         }
@@ -753,6 +827,10 @@ class ResourceAdmissionTest {
             checkUsage(command);
             applyUsage(command);
             record.setStatus(STATUS_RESERVED);
+            record.setAttempt(record.getAttempt() + 1);
+            record.setUsageDate(command.getUsageDate());
+            record.setObjectKey(null);
+            record.setSharedSubmission(command.isSharedSubmission());
             record.setReservedBytes(command.getReservedBytes());
             record.setActualBytes(0);
             record.setResourceId(null);
@@ -764,9 +842,9 @@ class ResourceAdmissionTest {
         }
 
         @Override
-        public synchronized boolean confirm(long recordId, long actualBytes, Long resourceId) {
+        public synchronized boolean confirm(long recordId, long attempt, long actualBytes, Long resourceId) {
             UploadRequestRecord record = requestsById.get(recordId);
-            if (record == null || !STATUS_RESERVED.equals(record.getStatus())) {
+            if (record == null || record.getAttempt() != attempt || !STATUS_RESERVED.equals(record.getStatus())) {
                 return false;
             }
             long reservedBytes = record.getReservedBytes();
@@ -781,12 +859,12 @@ class ResourceAdmissionTest {
         }
 
         @Override
-        public synchronized boolean release(long recordId, String reason) {
+        public synchronized boolean release(long recordId, long attempt, String reason) {
             UploadRequestRecord record = requestsById.get(recordId);
-            if (record == null || !STATUS_RESERVED.equals(record.getStatus())) {
+            if (record == null || record.getAttempt() != attempt || !STATUS_RESERVED.equals(record.getStatus())) {
                 return false;
             }
-            record.setStatus(STATUS_RELEASED);
+            record.setStatus(record.getObjectKey() == null ? STATUS_RELEASED : STATUS_CLEANUP_PENDING);
             record.setUpdatedAt(LocalDateTime.now(clock));
             if (record.isUserCountReserved()) {
                 addCount(userCountKey(record.getUsageDate(), record.getUserId(), record.getResourceType()), -1);
@@ -801,12 +879,41 @@ class ResourceAdmissionTest {
         }
 
         @Override
-        public synchronized void markObjectKey(long recordId, String objectKey) {
+        public synchronized boolean markObjectKey(long recordId, long attempt, String objectKey) {
             UploadRequestRecord record = requestsById.get(recordId);
-            if (record != null) {
-                record.setObjectKey(objectKey);
-                record.setUpdatedAt(LocalDateTime.now(clock));
+            if (record == null || record.getAttempt() != attempt || !STATUS_RESERVED.equals(record.getStatus())) {
+                return false;
             }
+            record.setObjectKey(objectKey);
+            record.setUpdatedAt(LocalDateTime.now(clock));
+            return true;
+        }
+
+        @Override
+        public synchronized boolean expire(long recordId, long attempt, int staleSeconds) {
+            UploadRequestRecord record = requestsById.get(recordId);
+            return record != null && record.getUpdatedAt().isBefore(LocalDateTime.now(clock).minusSeconds(staleSeconds))
+                    && release(recordId, attempt, "stale reservation");
+        }
+
+        @Override
+        public synchronized List<UploadRequestRecord> findPendingCleanup(int limit) {
+            return requestsById.values().stream()
+                    .filter(record -> STATUS_CLEANUP_PENDING.equals(record.getStatus())).limit(limit).toList();
+        }
+
+        @Override
+        public synchronized void finishCleanup(long id, long attempt) {
+            UploadRequestRecord record = requestsById.get(id);
+            if (record.getAttempt() == attempt && STATUS_CLEANUP_PENDING.equals(record.getStatus())) {
+                record.setObjectKey(null);
+                record.setStatus(STATUS_RELEASED);
+            }
+        }
+
+        @Override
+        public void deferCleanup(long id, long attempt) {
+            // The in-memory store has no cleanup ordering.
         }
 
         @Override
@@ -863,6 +970,8 @@ class ResourceAdmissionTest {
         private UploadRequestRecord newRecord(UploadReserveCommand command) {
             return UploadRequestRecord.builder()
                     .id(nextId++)
+                    .attempt(1L)
+                    .sharedSubmission(command.isSharedSubmission())
                     .userId(command.getUserId())
                     .requestId(command.getRequestId())
                     .resourceType(command.getResourceType())

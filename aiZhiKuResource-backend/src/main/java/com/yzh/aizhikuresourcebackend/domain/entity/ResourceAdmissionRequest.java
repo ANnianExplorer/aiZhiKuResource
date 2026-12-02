@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
+import java.io.Serializable;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
@@ -19,10 +20,13 @@ import java.time.LocalDateTime;
  */
 @Data
 @TableName("resource_admission_request")
-public class ResourceAdmissionRequest {
+public class ResourceAdmissionRequest implements Serializable {
 
     @TableId(value = "id", type = IdType.AUTO)
     private Long id;
+    private Long attempt;
+    @TableField("sharedSubmission")
+    private Boolean sharedSubmission;
 
     @TableField("userId")
     private Long userId;
@@ -46,7 +50,7 @@ public class ResourceAdmissionRequest {
     @TableField("fingerprint")
     private String fingerprint;
 
-    /** RESERVED / SETTLED / RELEASED。 */
+    /** RESERVED / SETTLED / CLEANUP_PENDING / RELEASED。 */
     @TableField("status")
     private String status;
 
@@ -77,9 +81,12 @@ public class ResourceAdmissionRequest {
     @TableField("failReason")
     private String failReason;
 
-    @TableField("createdAt")
-    private LocalDateTime createdAt;
+    @TableField("createTime")
+    private LocalDateTime createTime;
 
-    @TableField("updatedAt")
-    private LocalDateTime updatedAt;
+    @TableField("updateTime")
+    private LocalDateTime updateTime;
+
+    @TableField(exist = false)
+    private static final long serialVersionUID = 1L;
 }

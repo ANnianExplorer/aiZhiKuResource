@@ -18,6 +18,8 @@ import java.time.LocalDateTime;
 public class UploadRequestRecord {
 
     private Long id;
+    private long attempt;
+    private Boolean sharedSubmission;
 
     private Long userId;
 

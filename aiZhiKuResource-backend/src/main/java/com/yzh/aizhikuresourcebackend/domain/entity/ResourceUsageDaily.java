@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
+import java.io.Serializable;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 
@@ -20,7 +21,7 @@ import java.time.LocalDateTime;
  */
 @Data
 @TableName("resource_usage_daily")
-public class ResourceUsageDaily {
+public class ResourceUsageDaily implements Serializable {
 
     @TableId(value = "id", type = IdType.AUTO)
     private Long id;
@@ -47,9 +48,12 @@ public class ResourceUsageDaily {
     @TableField("usedBytes")
     private Long usedBytes;
 
-    @TableField("createdAt")
-    private LocalDateTime createdAt;
+    @TableField("createTime")
+    private LocalDateTime createTime;
 
-    @TableField("updatedAt")
-    private LocalDateTime updatedAt;
+    @TableField("updateTime")
+    private LocalDateTime updateTime;
+
+    @TableField(exist = false)
+    private static final long serialVersionUID = 1L;
 }

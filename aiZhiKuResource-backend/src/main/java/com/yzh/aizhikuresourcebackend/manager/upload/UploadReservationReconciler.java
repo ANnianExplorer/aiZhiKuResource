@@ -9,8 +9,6 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
-import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.List;
 
 /**
@@ -30,7 +28,6 @@ import java.util.List;
 @Slf4j
 public class UploadReservationReconciler {
 
-    private static final ZoneId SHANGHAI = ZoneId.of("Asia/Shanghai");
 
     /** 单轮最多处理的记录数，避免一次扫描过大。 */
     private static final int BATCH_SIZE = 100;
@@ -50,26 +47,32 @@ public class UploadReservationReconciler {
     @Scheduled(fixedDelay = 300_000L, initialDelay = 60_000L)
     @DistributedScheduledLock(key = "upload:staleReservation", leaseSeconds = 300)
     public void reconcileStaleReservations() {
-        LocalDateTime before = LocalDateTime.now(SHANGHAI)
-                .minusSeconds(properties.getStaleReservationSeconds());
-        List<UploadRequestRecord> stale = quotaStore.findStaleReserved(before, BATCH_SIZE);
-        if (stale.isEmpty()) {
-            return;
-        }
-        int released = 0;
+        int staleSeconds = properties.getStaleReservationSeconds();
+        List<UploadRequestRecord> stale = quotaStore.findStaleReserved(staleSeconds, BATCH_SIZE);
         for (UploadRequestRecord record : stale) {
             try {
-                if (StringUtils.hasText(record.getObjectKey())) {
-                    cosManager.deleteObjectQuietly(record.getObjectKey());
-                }
-                if (quotaStore.release(record.getId(), "stale reservation")) {
-                    released++;
-                }
+                quotaStore.expire(record.getId(), record.getAttempt(), staleSeconds);
             } catch (RuntimeException e) {
-                // 单条失败不阻断整轮，下一轮继续对账
-                log.warn("清理超时上传预占失败 recordId={}", record.getId(), e);
+                log.warn("释放超时上传预占失败 recordId={}", record.getId(), e);
             }
         }
-        log.info("超时上传预占清理完成: scanned={}, released={}", stale.size(), released);
+
+        for (UploadRequestRecord record : quotaStore.findPendingCleanup(BATCH_SIZE)) {
+            try {
+                String key = record.getObjectKey();
+                if (StringUtils.hasText(key)) {
+                    if (key.endsWith("/")) {
+                        cosManager.deleteObjectsByPrefix(key);
+                    } else {
+                        cosManager.deleteObject(key);
+                    }
+                }
+                quotaStore.finishCleanup(record.getId(), record.getAttempt());
+            } catch (RuntimeException e) {
+                log.warn("清理上传对象失败，将再次尝试 recordId={}", record.getId(), e);
+                quotaStore.deferCleanup(record.getId(), record.getAttempt());
+            }
+        }
+
     }
 }

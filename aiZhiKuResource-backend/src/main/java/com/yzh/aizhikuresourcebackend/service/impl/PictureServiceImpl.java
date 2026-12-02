@@ -232,18 +232,15 @@ public class PictureServiceImpl extends ServiceImpl<PictureMapper, Picture> impl
                 uploadPicPrefix = String.format("privateSpace/%s", spaceId);
             }
         }
-        // 超时预占恢复：先清理上一轮可能已写入的孤儿对象
-        if (StrUtil.isNotBlank(quota.getPreviousObjectKey())) {
-            cosManager.deleteObjectQuietly(quota.getPreviousObjectKey());
-        }
         // ! 要根据图片的来源分配到具体的上传逻辑
         PictureUploadTemplate pictureUploadTemplate = filePictureUpload;
         if (inputResource instanceof String) {
             // 如果是 URL 链接的方式
             pictureUploadTemplate = urlPictureUpload;
         }
-        UploadPictureResultParsing pictureResultParsing = pictureUploadTemplate.uploadPicture(inputResource, uploadPicPrefix);
-        uploadQuotaService.markObjectKey(quota, fileAccessService.toCosKey(pictureResultParsing.getUrl()));
+        PictureUploadTemplate template = pictureUploadTemplate;
+        UploadPictureResultParsing pictureResultParsing = uploadQuotaService.uploadObject(quota, uploadPicPrefix,
+                prefix -> template.uploadPicture(inputResource, prefix));
         //UploadPictureResultParsing resultParsing = fileManager.uploadPicture(multipartFile, uploadPicPrefix);
         // 4. 保存图片信息到数据库
         // 获取图片信息
