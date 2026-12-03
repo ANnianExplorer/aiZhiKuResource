@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <title>aiZhiKuResource · 立体书介绍片</title>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./assets/vendor/three/three.module.js"
+        }
+      }
+    </script>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body {
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: #130d09;
+      }
+      #root {
+        position: relative;
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: #130d09;
+      }
+      #stage {
+        position: absolute;
+        inset: 0;
+        width: 1920px;
+        height: 1080px;
+        display: block;
+      }
+      #caption-wrap {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 24px;
+        height: 82px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        pointer-events: none;
+      }
+      #caption-paper {
+        display: inline-block;
+        opacity: 0;
+        font-family: "Noto Serif SC", "STZhongsong", "SimSun", serif;
+        font-weight: 900;
+        font-size: 38px;
+        line-height: 54px;
+        letter-spacing: 0.04em;
+        color: #1f1b17;
+        background: #f4ecde;
+        padding: 10px 34px 12px;
+        box-shadow: 0 8px 24px rgba(12, 8, 4, 0.48);
+        clip-path: polygon(
+          0.6% 6%, 12% 0%, 31% 4%, 52% 1%, 73% 5%, 91% 0%, 99.4% 7%,
+          100% 52%, 98.8% 94%, 82% 100%, 61% 96%, 40% 100%, 18% 95%, 1.4% 100%, 0% 48%
+        );
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <canvas id="stage" width="1920" height="1080"></canvas>
+      <div id="caption-wrap">
+        <span id="caption-paper"></span>
+      </div>
+    </div>
+    <script type="module" src="./src/scene.js"></script>
+  </body>
+</html>

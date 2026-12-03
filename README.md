@@ -10,11 +10,18 @@
   <img src="https://img.shields.io/badge/Tencent_COS_%26_IMS-存储与审核-0052CC" alt="COS & IMS" />
   <img src="https://img.shields.io/badge/Spring_AI_Alibaba-多Agent审核-FF6A00" alt="SAA" />
   <img src="https://img.shields.io/badge/Version-v10.1-FF6600" alt="v10.1" />
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-2563EB" alt="Apache 2.0" /></a>
 </div>
 
 <br />
 
 面向个人与团队的**多类型资源管理、共享与内容治理平台**，支持图片、文档、视频三类资源的上传、检索、协作与审核全链路。
+
+<p align="center">
+  <img src="./Z-picture/aiZhiKu-intro-preview.webp" width="820" alt="aiZhiKuResource 3D 立体书项目介绍" />
+  <br />
+  <sub>32 秒 3D 定格纸艺立体书介绍 · 1080p 有声完整版见 <a href="./video-intro/renders/aiZhiKu-intro.mp4">aiZhiKu-intro.mp4</a>（制作工程位于 <a href="./video-intro/">video-intro/</a>）</sub>
+</p>
 
 ---
 
@@ -119,3 +126,10 @@
 - **后端启动**：在 `aiZhiKuResource-backend/` 下执行 `mvn spring-boot:run -Dspring-boot.run.profiles=local`（默认端口 `9527`，接口文档 `http://localhost:9527/api/doc.html`）
 - **前端启动**：在 `aiZhiKuResource-fronted/` 下执行 `npm install && npm run dev`（跨域部署 WebSocket 协同编辑配置见 [前端 README](aiZhiKuResource-fronted/README.md)）
 - **安全提醒**：`application-local.yml` 存放本地云存储与模型密钥，已被 `.gitignore` 忽略，请勿提交到公开仓库；生产环境统一通过环境变量注入
+
+---
+
+## 开源协议与贡献
+
+- **许可协议**：本项目基于 [Apache License 2.0](./LICENSE) 开源，分发、修改或二次开发时须严格保留原作者版权声明、[LICENSE](./LICENSE) 与 [NOTICE](./NOTICE) 归属信息，且不得未经书面授权使用「aiZhiKu / aiZhiKuResource」品牌名称及截图进行商业推广、课程售卖或套壳转售。
+- **参与贡献**：`main` 分支受保护，所有代码合入须通过 Pull Request 经维护者审核，详见 [CONTRIBUTING.md](./CONTRIBUTING.md)。

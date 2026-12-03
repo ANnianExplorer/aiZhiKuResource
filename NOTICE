@@ -1,0 +1,19 @@
+aiZhiKuResource
+Copyright 2026 ANnianExplorer (https://github.com/ANnianExplorer/aiZhiKuResource)
+
+This product includes software developed by ANnianExplorer.
+
+Attribution & Redistribution Notice (Apache License 2.0, Section 4(d) & Section 6):
+1. Any redistribution, fork, derivative work, course material, or deployed
+   derivative version based on this project MUST retain a readable copy of
+   this NOTICE file, the LICENSE file, and the original copyright and source
+   repository attribution (https://github.com/ANnianExplorer/aiZhiKuResource).
+2. Any modified files MUST carry prominent notices stating that you changed
+   the files (Apache License 2.0, Section 4(b)).
+3. This License does NOT grant permission to use the project name "aiZhiKu",
+   "aiZhiKuResource", its logo, or related branding/screenshots for commercial
+   promotion, paid courses, or resale without prior written permission from
+   the copyright holder (Apache License 2.0, Section 6).
+4. Third-party open-source components bundled in this repository (including
+   Three.js under the MIT License in video-intro/assets/vendor/three/) retain
+   their respective original licenses and copyright notices.

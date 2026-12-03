@@ -1,0 +1,10 @@
+{
+  "name": "aizhiku-video-intro",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sound": "node scripts/sound.mjs",
+    "keyframes": "node --experimental-websocket scripts/render.mjs --keyframes",
+    "render": "node --experimental-websocket scripts/render.mjs"
+  }
+}
