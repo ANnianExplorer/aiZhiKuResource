@@ -225,15 +225,6 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
             // 6. 事务内控制完成视频保持和空间信息更新（要判断是否有空间）
             // DB 落库 + 容量更新 + 标签等关联
             persisted = doPersistUpload(req, userId, uploadResult, videoId, oldFileSize, spaceId, oldCosKey, quota);
-
-            // ↓ 新增：失效资源信息缓存（新上传无旧缓存，invalidate 无害）
-            commonCacheManager.invalidate(
-                    CommonCacheManager.CACHE_RESOURCE_INFO,
-                    ResourceTypeEnum.VIDEO.getValue() + ":" + persisted.getId(),
-                    CommonCacheManager.CacheLevel.BOTH
-            );
-            // ↑ 新增: 布隆过滤器登记，避免查询"确实不存在"的资源 ID 时反复穿透缓存打到 DB。
-            resourceExistenceBloomFilter.register(ResourceTypeEnum.VIDEO.getValue(), persisted.getId());
         } finally {
             if (lock.isHeldByCurrentThread()) {
                 lock.unlock();
@@ -335,8 +326,13 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
                         new TransactionSynchronization() {
                             @Override
                             public void afterCommit() {
-                                video.setTranscodeStatus(TranscodeStatusEnum.PROCESSING.getValue());
-                                updateById(video);
+                                // 审核通过资源路由读取信息，派发转码前先登记资源并失效旧缓存。
+                                commonCacheManager.invalidate(
+                                        CommonCacheManager.CACHE_RESOURCE_INFO,
+                                        ResourceTypeEnum.VIDEO.getValue() + ":" + video.getId(),
+                                        CommonCacheManager.CacheLevel.BOTH
+                                );
+                                resourceExistenceBloomFilter.register(ResourceTypeEnum.VIDEO.getValue(), video.getId());
                                 videoStrategy.triggerTranscode(video);
                             }
                         });
@@ -958,7 +954,7 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
     }
 
     /**
-     * 每一个小时扫描 processing 的视频，检查转码状态，超过 30 分钟，若失败则标记为失败
+     * 每小时扫描等待超过 30 分钟的待转码视频。达到重试上限后标记失败。
      */
     @Scheduled(fixedRate = 3600000)
     @DistributedScheduledLock(key = "video:retryStuckTransCodes", leaseSeconds = 1800) // 转码任务耗时较长，租期给足
@@ -976,10 +972,18 @@ public class VideoServiceImpl extends ServiceImpl<VideoMapper, Video> implements
             } else {
                 video.setRetryCount(retry + 1);
                 video.setTranscodeStatus(TranscodeStatusEnum.PENDING.getValue());
-                // 触发转码
+            }
+            // 保存待重试状态后再派发，且只更新本次扫描时仍待处理的源文件。
+            boolean updated = this.lambdaUpdate()
+                    .eq(Video::getId, video.getId())
+                    .eq(Video::getTranscodeStatus, TranscodeStatusEnum.PENDING.getValue())
+                    .eq(Video::getUpdateTime, video.getUpdateTime())
+                    .set(Video::getTranscodeStatus, video.getTranscodeStatus())
+                    .set(Video::getRetryCount, video.getRetryCount())
+                    .update();
+            if (updated && retry < 3) {
                 videoStrategy.triggerTranscode(video);
             }
-            this.updateById(video);
         });
         if (!stuck.isEmpty()) {
             log.info("扫描到 {} 个卡住的转码视频，已处理", stuck.size());

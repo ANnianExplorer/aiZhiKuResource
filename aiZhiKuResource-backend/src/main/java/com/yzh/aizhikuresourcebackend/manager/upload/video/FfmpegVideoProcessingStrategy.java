@@ -1,6 +1,7 @@
 package com.yzh.aizhikuresourcebackend.manager.upload.video;
 
 import cn.hutool.core.util.StrUtil;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import cn.hutool.crypto.SecureUtil;
 import cn.hutool.json.JSONArray;
 import cn.hutool.json.JSONObject;
@@ -20,12 +21,13 @@ import org.jetbrains.annotations.NotNull;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.scheduling.annotation.Async;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.File;
 import java.io.IOException;
-import java.util.ArrayList;
+import java.nio.file.Files;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -49,6 +51,9 @@ public class FfmpegVideoProcessingStrategy implements VideoProcessingStrategy {
 
     @Resource
     private ApplicationEventPublisher eventPublisher;
+
+    @Resource
+    private PlatformTransactionManager transactionManager;
 
     public FfmpegVideoProcessingStrategy(
             String ffmpegPath,
@@ -83,15 +88,59 @@ public class FfmpegVideoProcessingStrategy implements VideoProcessingStrategy {
     @Override
     public void triggerTranscode(Video video) {
         executor.execute(() -> {
+            String sourceKey = video.getUrl();
+            TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+            // 线程池饱和时任务可能在上传事务的 afterCommit 回调中执行，完成状态仍需独立提交。
+            transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+            Integer claimed = transaction.execute(status -> videoMapper.update(null, new LambdaUpdateWrapper<Video>()
+                    .eq(Video::getId, video.getId())
+                    .eq(Video::getUrl, sourceKey)
+                    .eq(Video::getTranscodeStatus, TranscodeStatusEnum.PENDING.getValue())
+                    .set(Video::getTranscodeStatus, TranscodeStatusEnum.PROCESSING.getValue())));
+            if (!Integer.valueOf(1).equals(claimed)) {
+                return;
+            }
+
             try {
-                transcodeToHls(video);
+                List<String> frames = transcodeToHls(video);
+                transaction.executeWithoutResult(status -> persistCompletion(video, sourceKey, frames));
             } catch (Exception e) {
                 log.error("FFmpeg转码失败: videoId={}", video.getId(), e);
-                handleTranscodeFailure(video);
-            } finally {
-                videoMapper.updateById(video);
+                transaction.executeWithoutResult(status -> handleTranscodeFailure(video, sourceKey));
+                return;
+            }
+
+            // 保留源文件直到完成事务提交成功，落库失败仍可使用原文件重试。
+            try {
+                cosManager.deleteObjectAsync(sourceKey);
+            } catch (RuntimeException e) {
+                log.warn("提交转码结果后无法调度源文件清理: videoId={}, key={}", video.getId(), sourceKey, e);
             }
         });
+    }
+
+    private void persistCompletion(Video video, String sourceKey, List<String> frames) {
+        int updated = videoMapper.update(null, new LambdaUpdateWrapper<Video>()
+                .eq(Video::getId, video.getId())
+                .eq(Video::getUrl, sourceKey)
+                .eq(Video::getTranscodeStatus, TranscodeStatusEnum.PROCESSING.getValue())
+                .setSql("metadata = JSON_SET(COALESCE(metadata, JSON_OBJECT()), '$.auditFrameKeys', CAST({0} AS JSON))",
+                        JSONUtil.toJsonStr(frames))
+                .set(Video::getHlsUrl, video.getHlsUrl())
+                .set(Video::getThumbnailUrl, video.getThumbnailUrl())
+                .set(video.getWidth() != null, Video::getWidth, video.getWidth())
+                .set(video.getHeight() != null, Video::getHeight, video.getHeight())
+                .set(video.getDuration() != null, Video::getDuration, video.getDuration())
+                .set(video.getBitrate() != null, Video::getBitrate, video.getBitrate())
+                .set(Video::getTranscodeStatus, TranscodeStatusEnum.COMPLETED.getValue())
+                .set(Video::getUrl, null));
+        if (updated != 1) {
+            throw new IllegalStateException("未更新视频转码状态: videoId=" + video.getId());
+        }
+
+        eventPublisher.publishEvent(new VideoTranscodeCompletedEvent(
+                video.getId(), video.getThumbnailUrl(), video.getHlsUrl(), frames));
     }
 
     /**
@@ -104,20 +153,17 @@ public class FfmpegVideoProcessingStrategy implements VideoProcessingStrategy {
      *      -hls_time 10 -hls_list_size 0 \
      *      -hls_segment_filename seg_%03d.ts \
      *      index.m3u8
-     * 3. 上传 m3u8 + ts 回 COS
-     * 4. 截封面图
+     * 3. 采样审核帧，首张作为封面
+     * 4. 将 HLS 和去重后的 JPEG 上传至 COS
      * 5. 清理本地临时文件
      */
-    private void transcodeToHls(Video video) throws Exception {
+    private List<String> transcodeToHls(Video video) throws Exception {
         // 1. 从 COS 下载原始文件到本地临时目录（CosManager.downloadToFile 参见 §〇.1）
         File localInput = cosManager.downloadToFile(video.getUrl());
         File outputDir = null;
         try {
             // 2. 准备输出目录
-            outputDir = new File(localInput.getParent(), "hls_" + video.getId());
-            if (!outputDir.mkdirs() && !outputDir.exists()) {
-                throw new IOException("创建转码输出目录失败: " + outputDir.getAbsolutePath());
-            }
+            outputDir = Files.createTempDirectory(localInput.getParentFile().toPath(), "hls_" + video.getId() + "_").toFile();
             String m3u8Path = new File(outputDir, "index.m3u8").getAbsolutePath();
 
             // 执行 FFmpeg HLS 转码，返回 Process 对象以便读取输出日志。
@@ -132,18 +178,7 @@ public class FfmpegVideoProcessingStrategy implements VideoProcessingStrategy {
             }
             log.info("FFmpeg 转码完成: videoId={}, output={}", video.getId(), m3u8Path);
 
-            // 4. 提取封面图（第 1 秒帧）—— 检查 exitCode
-            String coverPath = new File(outputDir, "cover.jpg").getAbsolutePath();
-            Process coverProcess = new ProcessBuilder(ffmpegPath,
-                    "-i", localInput.getAbsolutePath(),
-                    "-ss", "00:00:01", "-vframes", "1",
-                    coverPath
-            ).redirectErrorStream(true).start();
-            int coverExitCode = coverProcess.waitFor();
-            if (coverExitCode != 0) {
-                log.warn("封面截帧失败（非致命）: videoId={}, exitCode={}", video.getId(), coverExitCode);
-                // 不抛异常——封面缺失不影响视频播放
-            }
+            List<File> frames = VideoFrameSampler.sample(ffmpegPath, localInput, outputDir);
 
             // 5. 提取视频元数据（FFprobe：时长/宽高/码率）
             extractMetadata(video, localInput);
@@ -156,30 +191,10 @@ public class FfmpegVideoProcessingStrategy implements VideoProcessingStrategy {
                 }
             }
 
-            // 7. 更新 DB
+            // 7. 收集产物地址，供后续短事务写入。
             video.setHlsUrl(hlsPrefix + "index.m3u8");
-            if (new File(coverPath).exists()) {
-                video.setThumbnailUrl(hlsPrefix + "cover.jpg");
-            }
-            video.setTranscodeStatus(TranscodeStatusEnum.COMPLETED.getValue());
-
-            // 转码完成、字段回写完毕后：
-            List<String> extractedKeyFrames = new ArrayList<>();
-            // TODO: 提取关键帧 临时占位，后续可改为真实关键帧列表
-            extractedKeyFrames.add(video.getThumbnailUrl()); // 临时占位，后续可改为真实关键帧列表
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    eventPublisher.publishEvent(new VideoTranscodeCompletedEvent(
-                            video.getId(), video.getThumbnailUrl(), video.getHlsUrl(), extractedKeyFrames));
-                }
-            });
-
-            // 8. 转码完成，原始文件已无用（播放只走 HLS），清理 COS 并置空 url
-            //    这样 deleteMediaAsync 删视频时不会重复删，COS 也不存死文件
-            // TODO: 后续如需支持下载或多分辨率转码，需保留原始文件，注释掉下面两行，同时参考文档完成下载代码逻辑
-            cosManager.deleteObjectAsync(video.getUrl());
-            video.setUrl(null);
+            video.setThumbnailUrl(hlsPrefix + "cover.jpg");
+            return frames.stream().map(file -> hlsPrefix + file.getName()).toList();
 
         } finally {
             // 9. 清理本地临时文件（finally 确保即使异常也清理）
@@ -204,7 +219,6 @@ public class FfmpegVideoProcessingStrategy implements VideoProcessingStrategy {
             }
         }
 
-        log.info("FFmpeg 转码全部完成: videoId={}, hlsUrl={}", video.getId(), video.getHlsUrl());
     }
 
     /**
@@ -357,7 +371,7 @@ public class FfmpegVideoProcessingStrategy implements VideoProcessingStrategy {
     }
 
     // ─── 失败处理 ───
-    private void handleTranscodeFailure(Video video) {
+    private void handleTranscodeFailure(Video video, String sourceKey) {
         int retry = Optional.ofNullable(video.getRetryCount()).orElse(0);
         if (retry >= 3) {
             video.setTranscodeStatus(TranscodeStatusEnum.FAILED.getValue());
@@ -368,5 +382,11 @@ public class FfmpegVideoProcessingStrategy implements VideoProcessingStrategy {
             video.setTranscodeStatus(TranscodeStatusEnum.PENDING.getValue()); // 回退，等待定时任务重试
             log.warn("FFmpeg 转码失败第 {} 次: videoId={}", retry + 1, video.getId());
         }
+        videoMapper.update(null, new LambdaUpdateWrapper<Video>()
+                .eq(Video::getId, video.getId())
+                .eq(Video::getUrl, sourceKey)
+                .eq(Video::getTranscodeStatus, TranscodeStatusEnum.PROCESSING.getValue())
+                .set(Video::getTranscodeStatus, video.getTranscodeStatus())
+                .set(video.getRetryCount() != null, Video::getRetryCount, video.getRetryCount()));
     }
 }
