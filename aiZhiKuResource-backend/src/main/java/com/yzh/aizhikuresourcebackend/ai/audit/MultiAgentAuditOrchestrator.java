@@ -10,6 +10,7 @@ import com.yzh.aizhikuresourcebackend.ai.audit.model.AuditContext;
 import com.yzh.aizhikuresourcebackend.ai.audit.model.AuditDecision;
 import com.yzh.aizhikuresourcebackend.ai.audit.utils.LenientJsonExtractor;
 import com.yzh.aizhikuresourcebackend.domain.enums.ai.AiAuditSuggestionEnum;
+import com.yzh.aizhikuresourcebackend.domain.enums.ai.AiAuditFinalVerdictEnum;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RLock;
@@ -99,7 +100,7 @@ public class MultiAgentAuditOrchestrator {
             // 1. 第一层：三子Agent 并行执行（同一个 aiAuditExecutor 线程池）
             // 通过 CompletableFuture.supplyAsync 显式指定线程池
             CompletableFuture<AuditAgentResult> safetyF =
-                    CompletableFuture.supplyAsync(() -> callAgent(contentSafetyAgent, prompt, bizType, bizId), auditExecutor);
+                    CompletableFuture.supplyAsync(() -> callAgent(contentSafetyAgent, buildSafetyPrompt(context, prompt), bizType, bizId), auditExecutor);
             CompletableFuture<AuditAgentResult> semanticF =
                     CompletableFuture.supplyAsync(() -> callAgent(semanticAuditAgent, prompt, bizType, bizId), auditExecutor);
             CompletableFuture<AuditAgentResult> metaF =
@@ -132,6 +133,14 @@ public class MultiAgentAuditOrchestrator {
 
             // 定义失败阈值，超过则 escalate
             long failedCount = subResults.stream().filter(AuditAgentResult::isFailed).count();
+            if (context.getExtraFrameUrls() != null && subResults.get(0).isFailed()) {
+                AuditDecision manual = new AuditDecision();
+                manual.setFinalVerdict(AiAuditFinalVerdictEnum.ESCALATE.getValue());
+                manual.setReason("视频安全检测失败，需人工复核");
+                manual.setConfidence(0d);
+                auditDecisionService.execute(bizType, bizId, context, subResults, manual);
+                return;
+            }
             if (failedCount >= 2) {
                 // 失败 ≥ 2/3：不调决策，直接转人工
                 log.warn("[aiAudit] 子 Agent 失败 {} 个，直接转人工: bizType={}, bizId={}", failedCount, bizType, bizId);
@@ -240,6 +249,14 @@ public class MultiAgentAuditOrchestrator {
         return String.format("请审核以下资源：图片/封面URL=%s，标题=%s，描述=%s，分类=%s，标签=%s",
                 context.getResourceUrl(), context.getTitle(), context.getDescription(),
                 context.getCategoryName(), context.getTags());
+    }
+
+    // 仅向内容安全 Agent 提供额外画面，语义和元数据 Agent 不需要批量签名链接。
+    static String buildSafetyPrompt(AuditContext context, String prompt) {
+        List<String> frames = context.getExtraFrameUrls();
+        if (frames == null || frames.isEmpty()) return prompt;
+        return prompt + "\n视频采样帧（已含封面），请调用 check_video_frames 一次检查以下全部地址：\n"
+                + String.join("\n", frames);
     }
 
     /**

@@ -124,7 +124,7 @@ public class ContentSafetyRetryScheduler {
             contentSafetyScanExecutor.executeScan(targetType, targetId, mediaUrls, scanType);
             // 成功（IMS pass 或违规落库）：清计数，队列自然清空
             clearRetryCount(targetType, targetId);
-            log.info("[Layer0] 补扫完成: {}#{}, scanType={}, urls={}", targetType, targetId, scanType, mediaUrls);
+            log.info("[Layer0] 补扫完成: {}#{}, scanType={}, count={}", targetType, targetId, scanType, mediaUrls.size());
         } catch (Exception e) {
             // IMS 调用失败或熔断拒绝：计数重入，超限丢弃（防 IMS 长期不可用时无限重试）
             int retry = incrementRetryCount(targetType, targetId);
@@ -141,8 +141,7 @@ public class ContentSafetyRetryScheduler {
     /**
      * 现场重建扫描媒体 URL（替代旧 URL 快照——预签名 2h 过期是 ImageDownloadError 死循环根因）
      *
-     * <p>picture → 原图 url；video → 封面 thumbnailUrl（关键帧列表只存在于转码事件、不入库，
-     * 补扫退化为封面扫描，IMS 对封面的检出足以兜底主要内容安全风险）。
+     * <p>picture → 原图；video → 从 metadata 恢复全部采样帧，旧视频回退封面。
      * 公开性判断复用 reviewService.isResourcePublic（与上传即扫路径一致）。
      *
      * @return 新鲜可访问 URL 列表；资源不存在/类型不支持/无媒体可扫时返回 null
@@ -170,11 +169,7 @@ public class ContentSafetyRetryScheduler {
                 if (video == null) {
                     yield null;
                 }
-                if (!StringUtils.hasText(video.getThumbnailUrl())) {
-                    yield null;
-                }
-                yield List.of(fileAccessService.resolveAccessUrl(
-                        video.getThumbnailUrl(), reviewService.isResourcePublic(video)));
+                yield fileAccessService.resolveVideoFrames(video, null, reviewService.isResourcePublic(video));
             }
             default -> {
                 log.warn("[Layer0] 补扫暂不支持的类型: {}", targetType);

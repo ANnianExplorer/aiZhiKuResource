@@ -52,23 +52,25 @@ public class ImageModerateTool {
                 "label", r.getLabel()));
     }
 
-    @Tool(description = "批量检测视频帧，返回汇总的最严重结果（含帧级明细）")
+    @Tool(name = "check_video_frames", description = "批量检测视频帧，返回汇总的最严重结果，检测不完整时返回 Review")
     public String checkVideoFrames(@ToolParam(description = "视频帧 URL 列表") List<String> frameUrls) {
-        if (frameUrls == null || frameUrls.isEmpty()) {
-            return "{\"suggestion\":\"Pass\",\"score\":0,\"label\":\"NoFrame\"}";
+        if (frameUrls == null || frameUrls.isEmpty() || frameUrls.size() > 12) {
+            return "{\"suggestion\":\"Review\",\"score\":0,\"label\":\"InvalidFrameCount\"}";
         }
         TencentImsClient.ImsResult worst = null;
+        boolean incomplete = false;
         for (String url : frameUrls) {
             try {
                 TencentImsClient.ImsResult r = imsClient.checkImage(url);
                 if (worst == null || severity(r.getSuggestion()) > severity(worst.getSuggestion())) worst = r;
                 if ("Block".equalsIgnoreCase(r.getSuggestion())) break;   // Block 提前退出
             } catch (Exception e) {
-                log.warn("[Audit] 帧检测失败，跳过: {}", url, e);
+                incomplete = true;
+                log.warn("[Audit] 视频帧检测异常: {}", e.getClass().getSimpleName());
             }
         }
-        return worst == null
-                ? "{\"suggestion\":\"Review\",\"score\":0,\"label\":\"AllFramesFailed\"}"
+        return worst == null || (incomplete && severity(worst.getSuggestion()) < 1)
+                ? "{\"suggestion\":\"Review\",\"score\":0,\"label\":\"IncompleteFrames\"}"
                 : JsonUtils.toJson(worst);
     }
 

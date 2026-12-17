@@ -1,6 +1,8 @@
 package com.yzh.aizhikuresourcebackend.manager.upload;
 
 import cn.hutool.core.util.StrUtil;
+import cn.hutool.json.JSONUtil;
+import com.yzh.aizhikuresourcebackend.domain.entity.Video;
 import com.yzh.aizhikuresourcebackend.config.CosClientConfig;
 import com.yzh.aizhikuresourcebackend.manager.CosManager;
 import jakarta.annotation.Resource;
@@ -9,6 +11,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
+import java.util.LinkedHashSet;
+import java.util.List;
 
 /**
  * 文件访问服务 — 统一管理资源 URL 生成策略（依赖 §17.2 补齐的 CosManager 方法）
@@ -49,6 +53,29 @@ public class FileAccessService {
         }
         // 私有资源：预签名 URL，2 小时有效
         return cosManager.generatePresignedUrl(cosKey, Duration.ofHours(2));
+    }
+
+    /** 首次扫描用事件中的 Key，补扫和重新送审从持久化元数据恢复；旧视频只扫描封面。 */
+    public List<String> resolveVideoFrames(Video video, List<String> eventKeys, boolean isPublic) {
+        var keys = new LinkedHashSet<String>();
+        if (StrUtil.isNotBlank(video.getThumbnailUrl())) keys.add(video.getThumbnailUrl());
+        List<String> samples = eventKeys;
+        if (samples == null && video.getMetadata() != null) {
+            var metadata = JSONUtil.parseObj(video.getMetadata());
+            var stored = metadata.getJSONArray("auditFrameKeys");
+            if (stored != null) samples = stored.toList(String.class);
+        }
+        if (samples != null) {
+            String prefix = "video/hls/" + video.getId() + "/";
+            for (String key : samples) {
+                // 仅允许本视频转码产生的文件参与签名。
+                if (key != null && key.startsWith(prefix)
+                        && key.substring(prefix.length()).matches("(cover|audit_0[2-9]|audit_1[0-2])[.]jpg")) {
+                    keys.add(key);
+                }
+            }
+        }
+        return keys.stream().map(key -> resolveAccessUrl(key, isPublic)).toList();
     }
 
     /**

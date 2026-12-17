@@ -58,7 +58,8 @@ public class AuditAgentConfig {
                 .instruction(
                         """
                         你是内容安全检测助手。
-                        使用 check_image_content 工具检测图片/视频封面是否含有 NSFW、广告引流、暴恐等违规内容。
+                        有视频采样帧时使用 check_video_frames 批量检测全部帧，其他图片使用 check_image_content。
+                        检测 NSFW、广告引流、暴恐等违规内容。帧检测不完整时应给出 Review，明确 Block 优先。
                         综合工具返回的 suggestion 和 score，给出最终判断。
                         按输出格式要求返回结构化结果（suggestion 取值 Pass/Block/Review，confidence 0.0~1.0，附 reason；metadata 用 JSON 对象描述违规标签 label 与分数 score）。
                         ⚠️ instruction 会经 ST4 模板渲染：禁止出现左花括号、方括号等模板特殊字符（历史事故：JSON 字面量示例导致模板渲染异常，3 子 Agent 全部降级转人工）。

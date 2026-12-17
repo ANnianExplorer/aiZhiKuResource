@@ -18,6 +18,9 @@ import com.yzh.aizhikuresourcebackend.domain.enums.ai.ContentViolationActionEnum
 import com.yzh.aizhikuresourcebackend.domain.enums.ai.ImsLabelEnum;
 import com.yzh.aizhikuresourcebackend.ai.audit.model.AuditContext;
 import com.yzh.aizhikuresourcebackend.manager.ResourceRouter;
+import com.yzh.aizhikuresourcebackend.manager.upload.FileAccessService;
+import com.yzh.aizhikuresourcebackend.mapper.VideoMapper;
+import com.yzh.aizhikuresourcebackend.domain.enums.ResourceTypeEnum;
 import com.yzh.aizhikuresourcebackend.mapper.AiAuditRecordMapper;
 import com.yzh.aizhikuresourcebackend.service.ContentViolationLogService;
 import com.yzh.aizhikuresourcebackend.service.UserService;
@@ -55,6 +58,12 @@ import java.util.List;
 @Component
 @Slf4j
 public class ContentViolationRecheckScheduler {
+    @Resource
+    private VideoMapper videoMapper;
+
+    @Resource
+    private FileAccessService fileAccessService;
+
 
     /** 复核状态：待复核 / 复核中 / 已复核 */
     private static final String RECHECK_PENDING = "pending";
@@ -215,6 +224,14 @@ public class ContentViolationRecheckScheduler {
             ctx.setDescription(info.getDescription());
             ctx.setCategoryName(info.getCategoryName());
             ctx.setTags(info.getTags());
+        }
+        if (ResourceTypeEnum.VIDEO.getValue().equals(violationLog.getTargetType())) {
+            var video = videoMapper.selectById(violationLog.getTargetId());
+            if (video != null) {
+                List<String> frames = fileAccessService.resolveVideoFrames(video, null, false);
+                if (!frames.isEmpty()) ctx.setResourceUrl(frames.get(0));
+                ctx.setExtraFrameUrls(frames);
+            }
         }
         return ctx;
     }

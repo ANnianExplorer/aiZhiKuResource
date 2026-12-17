@@ -27,7 +27,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
@@ -95,7 +94,7 @@ public class ReviewWorkflowBridge {
                     // 编辑已转码视频：转码完成 → 直接触发（封面已落库，无需等事件）
                     Video v = videoMapper.selectById(resource.getTargetId());
                     if (v != null && Objects.equals(v.getTranscodeStatus(), TranscodeStatusEnum.COMPLETED.getValue())) {
-                        triggerVideoAudit(v);
+                        triggerVideoAudit(v, fileAccessService.resolveVideoFrames(v, null, reviewService.isResourcePublic(v)));
                     }
                     // processing/pending：转码事件稍后会触发，这里跳过，不会丢审核
                     // failed：无帧可审，跳过（正确行为）
@@ -156,62 +155,30 @@ public class ReviewWorkflowBridge {
      * @param event 视频转码完成事件
      */
     @Async("aiAuditExecutor")
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)  // 双重保障：事件本身也是 afterCommit 发的
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onTranscodeCompleted(VideoTranscodeCompletedEvent event) {
         if (!aiAuditEnabled) return;
         Video video = videoMapper.selectById(event.getVideoId());
-        if (video == null) return;
+        if (video == null || !TranscodeStatusEnum.COMPLETED.getValue().equals(video.getTranscodeStatus())
+                || !Objects.equals(video.getHlsUrl(), event.getHlsUrl())) return;
 
-        // Layer 2：AI 审核仅随审核入口触发（此处只审待审视频）
-        if (Objects.equals(video.getReviewStatus(), ReviewStatusEnum.REVIEWING.getValue())) {
-            AuditContext ctx = buildAuditContext(video);
-            ctx.setResourceUrl(event.getCoverUrl());                // 主图 = 封面
-            ctx.setExtraFrameUrls(event.getKeyFrameUrls());         // ContentSafetyAgent 逐帧检测
-            multiAgentAuditOrchestrator.auditAsync(ResourceTypeEnum.VIDEO.getValue(), video.getId(), ctx);
+        List<String> frames = fileAccessService.resolveVideoFrames(video, event.getKeyFrameUrls(),
+                reviewService.isResourcePublic(video));
+        if (frames.isEmpty()) {
+            log.warn("视频无有效审核帧，跳过自动审核: videoId={}", video.getId());
+            return;
         }
-
-        // Layer 0：收集所有帧 URL（封面 + 关键帧），与审核状态无关
-        // 封面截帧失败时 coverUrl/keyFrameUrls 可能含 null，过滤后再扫描
-        // ⚠️ 2026-08-07 修复：纯 COS key 转公网访问 URL（公开→CDN 直链 / 私有→预签名 2h / 外部→直通），
-        //    否则 IMS 云端无法下载图片（ResourceUnavailable.ImageDownloadError）
-        boolean isPublic = reviewService.isResourcePublic(video);
-        List<String> frameUrls = new ArrayList<>();
-        if (event.getCoverUrl() != null) {
-            frameUrls.add(fileAccessService.resolveAccessUrl(event.getCoverUrl(), isPublic));
-        }
-        if (event.getKeyFrameUrls() != null) {
-            event.getKeyFrameUrls().stream().filter(Objects::nonNull)
-                    .map(f -> fileAccessService.resolveAccessUrl(f, isPublic))
-                    .forEach(frameUrls::add);
-        }
-        contentSafetyScanService.scanAsync(
-                ResourceTypeEnum.VIDEO.getValue(),
-                event.getVideoId(),
-                frameUrls,
-                "video_frame");
+        // 先提交基础扫描，避免 AI 上下文构建失败导致 IMS 漏扫。
+        contentSafetyScanService.scanAsync(ResourceTypeEnum.VIDEO.getValue(), video.getId(), frames, "video_frame");
+        triggerVideoAudit(video, frames);
     }
 
-    /**
-     * 视频 AI 审核统一入口（仅 Layer 2 AI 预审，不含 Layer 0 IMS 扫描）
-     * <p>
-     * 适用：编辑已转码视频（transcodeStatus=completed，封面已落库 thumbnailUrl，无需等转码事件）。
-     * 约定：
-     * 1. 只审 reviewStatus=REVIEWING（与 onTranscodeCompleted 的 REVIEWING 门控一致）；
-     * 2. 不做 IMS 扫描——转码完成时（onTranscodeCompleted）已扫过同一批帧，编辑不换文件，重复扫无意义；
-     * 3. 关键帧目前只有封面（keyFrame 提取为 TODO 占位，见 FfmpegVideoProcessingStrategy），
-     *    将来关键帧落库后改读 DB 字段即可。
-     *
-     * @param video 视频实体（已转码完成）
-     */
-    private void triggerVideoAudit(Video video) {
-        if (!aiAuditEnabled) return;
-        if (video == null || !Objects.equals(video.getReviewStatus(), ReviewStatusEnum.REVIEWING.getValue())) {
-            return; // 只审待审视频
-        }
+    /** 首次公开、已转码视频转公开共用相同的审核画面。 */
+    private void triggerVideoAudit(Video video, List<String> frames) {
+        if (frames.isEmpty() || !Objects.equals(video.getReviewStatus(), ReviewStatusEnum.REVIEWING.getValue())) return;
         AuditContext ctx = buildAuditContext(video);
-        ctx.setResourceUrl(video.getThumbnailUrl());   // 主图 = 封面（DB 已持久化）
-        // 关键帧：目前仅封面（FfmpegVideoProcessingStrategy 中 keyFrame 提取是 TODO 占位）
-        ctx.setExtraFrameUrls(video.getThumbnailUrl() == null ? List.of() : List.of(video.getThumbnailUrl()));
+        ctx.setResourceUrl(frames.get(0));
+        ctx.setExtraFrameUrls(frames);
         multiAgentAuditOrchestrator.auditAsync(ResourceTypeEnum.VIDEO.getValue(), video.getId(), ctx);
     }
 
